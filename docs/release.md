@@ -35,8 +35,9 @@ being tested and what the evidence does and does not show. It is for testers who
   an image. The package version in `pyproject.toml` / `src/modelsaar/__init__.py` is **not** bumped for
   a candidate (`modelsaar --version` keeps printing the base version, `0.1.0` for `v0.1.0-rc.1`); the
   tag is the only marker. Steps 2–7 above are for the stable tag that may follow.
-* **The installer pin does not move.** `site/static/install.sh` keeps pinning the stable candidate
-  commit; a release candidate is tried from a source install at the tag, in its own directory and with
+* **The installer pin does not move for a candidate.** `site/static/install.sh` keeps pinning the commit of
+  the latest stable tag (`v0.2.0` since 2026-12-05; before that, a reviewed commit of `main`); a release
+  candidate is tried from a source install at the tag, in its own directory and with
   its own `MODELSAAR_HOME`, side by side with a stable installation (README, "Release candidate").
 * **How it is created** (owner or owner-authorised): on the exact `main` commit, after its push CI is
   green — `git tag -a vX.Y.Z-rc.N <commit>`, push that one tag (never force), confirm that no
@@ -100,10 +101,11 @@ previous environment is retained. Manual rollback is the same command with the p
 touched by either direction; `CONFIG_VERSION` is 1 in both 0.1 and 0.2, and the state database is only added
 to (new tables are created on first use of an opt-in feature), so a rollback finds the files it wrote.
 
-## Readiness for the first versioned alpha release (checked 2026-10-14)
+## Readiness for the first versioned alpha release (checked 2026-10-14; historical)
 
-A list against the steps above. Tagging, PyPI and GHCR publication remain separate owner decisions;
-`release.yml` is not triggered by anything in this list.
+A list against the steps above as it stood on 2026-10-14, kept for the record. At that time tagging, PyPI
+and GHCR publication were separate owner decisions and `release.yml` was not triggered by anything in this
+list; the first version, `v0.2.0`, was tagged and published on 2026-12-05.
 
 | step | state | what remains |
 |---|---|---|

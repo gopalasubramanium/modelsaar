@@ -6,7 +6,8 @@
 Checks: every internal link and asset resolves; exactly one <h1>, a <title>, a description and a
 canonical on every page; JSON-LD parses; the sitemap lists every indexable page and only those; robots
 and 404 exist; no placeholder text; the installer embeds the pinned SHA and passes `sh -n`; the
-commands the pages show match site/facts.py; the CLI commands mentioned in copy exist in the real CLI.
+commands the pages show match site/facts.py; the CLI commands mentioned in copy exist in the real CLI;
+no page contradicts the recorded release state (stale "nothing is published" claims).
 Exit 1 on any failure. This is the durable regression check for the website.
 """
 
@@ -220,6 +221,39 @@ if "client-config open-webui | " in _html.unescape(home + gs):
 for c in facts.CLIENT_CONFIG_COMMANDS.values():
     if not shown(c, gs):
         err(f"client command not shown on get-started: {c}")
+# Current-state claims must not contradict the published release. Once a version tag and a PyPI version are
+# recorded in facts, no page, llms.txt or the installer may still say (in the present tense) that nothing is
+# tagged or published, or that the installer predates released features. Dated history is exempt by page
+# (the changelog and the review/progress records), not by phrase.
+STALE_CLAIMS = (
+    "no stable release", "no release has been tagged", "no package is published", "no pypi package is published",
+    "no package or image is published", "is published yet", "not published yet", "still predates",
+    "installer pin is unchanged", "installer still pins", "remain separate owner decisions", "remains a separate owner decision",
+    "pinned candidate commit", "pins one candidate commit", "newer candidate commit", "staged candidate",
+    # protocol surfaces that exist since 0.2 must not be described as missing
+    "anthropic messages return an explicit 501", "anthropic messages (explicit 501)", "returns 501 for /v1/responses",
+    "which modelsaar does not implement", "ocr and decision-model pipelines not implemented", "not run with a real model or a real agent client",
+)
+DATED_HISTORY = ("changelog", "review-", "progress", "verification-report", "backlog")
+if getattr(facts, "STABLE_TAG", "") and getattr(facts, "PYPI_VERSION", ""):
+    def _plain(text: str) -> str:
+        return re.sub(r"\s+", " ", _html.unescape(re.sub(r"<[^>]+>", " ", text))).lower()
+    targets = [f for f in sorted(DIST.rglob("*.html")) if not any(h in f.relative_to(DIST).as_posix() for h in DATED_HISTORY)]
+    targets += [DIST / "llms.txt", DIST / "install.sh"]
+    for f in targets:
+        if not f.exists():
+            continue
+        body = _plain(f.read_text(encoding="utf-8"))
+        for phrase in STALE_CLAIMS:
+            if phrase in body:
+                k = body.index(phrase)
+                err(f"stale release claim in {f.relative_to(DIST)}: \"{phrase}\" (…{body[max(0, k - 60):k + len(phrase) + 40]}…)")
+    llms = (DIST / "llms.txt").read_text(encoding="utf-8") if (DIST / "llms.txt").exists() else ""
+    for must in (facts.STABLE_TAG, f"modelsaar=={facts.PYPI_VERSION}", facts.STABLE_COMMIT):
+        if must not in llms:
+            err(f"llms.txt does not state {must}")
+    if f"modelsaar=={facts.PYPI_VERSION}" not in gs:
+        err("get-started does not show the PyPI install command for the recorded version")
 # test counts quoted on the site must equal what pytest collects at this revision
 collect = subprocess.run([sys.executable, "-m", "pytest", "--collect-only", "-q", "-m", "not live", "-p", "no:cacheprovider", "-o", "addopts="],
                          capture_output=True, text=True, cwd=ROOT)

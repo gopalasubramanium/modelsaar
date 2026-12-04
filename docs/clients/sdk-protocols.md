@@ -2,7 +2,10 @@
 
 Checked 2026-12-05 against `openai` 3.63.0 and `anthropic` 2.17.0 (Python), with **simulated** models
 (`scripts/protocol_sdk_check.py`; record in `docs/live-runs/2026-12-04-roadmap/protocol-sdk-check.txt`).
-Status: **wire-compatible with both SDKs' own parsers; not run with a real model or a real agent client.**
+Status: **wire-compatible with both SDKs' own parsers.** With a real model: one `responses.create(store=False)`
+and one `messages.create` completed through these SDK versions on 2026-12-05 (GX10, Ollama 0.40.16, `qwen3.8`,
+the commit tagged `v0.2.0`; operator-reported, `docs/live-runs/2026-12-05-gx10-0.2.0-canary/`). Streaming, tools
+and images through the SDKs, and any real agent client, have not been run with a real model.
 The exact contract — what is translated, what is refused — is `docs/protocols.md`.
 
 ## OpenAI SDK (Chat Completions or Responses)

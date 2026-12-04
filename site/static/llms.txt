@@ -2,7 +2,7 @@
 
 > ModelSaar is an open-source gateway that connects the AI apps you already use to the models you already run. Each request goes to a suitable available model, chosen from the task, verified model capabilities and the limits you set — with a decision you can inspect.
 
-ModelSaar is Apache-2.0-licensed open source (https://github.com/gopalasubramanium/modelsaar). Status: public alpha; current release v0.2.0 (https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0), available through the pinned installer, PyPI and the public container registry. It is an OpenAI-compatible HTTP gateway (Chat Completions incl. streaming, /v1/models, /v1/embeddings) that routes each request to one of the model deployments you run (Ollama first; any OpenAI-compatible server with declared models) using the request's requirements, verified capability evidence, locality/privacy policy, health and capacity, and records a decision you can inspect. It never downloads models and never executes a client's tools.
+ModelSaar is Apache-2.0-licensed open source (https://github.com/gopalasubramanium/modelsaar). Status: public alpha; current release v0.2.0 (https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0), available through the pinned installer, PyPI and the public container registry (`pip install modelsaar==0.2.0` in a virtual environment; tagged commit 31b8dc68de6a5a14b93a959391702920ac423f5d). It is an OpenAI-compatible HTTP gateway (Chat Completions incl. streaming, /v1/models, /v1/embeddings; from 0.2 also a stateless /v1/responses subset and Anthropic-style /v1/messages) that routes each request to one of the model deployments you run (Ollama first; any OpenAI-compatible server with declared models) using the request's requirements, verified capability evidence, locality/privacy policy, health and capacity, and records a decision you can inspect. It never downloads models and never executes a client's tools.
 
 ## Pages
 
@@ -31,6 +31,7 @@ ModelSaar is Apache-2.0-licensed open source (https://github.com/gopalasubramani
 - [Managed model lifecycle](https://modelsaar.com/docs/lifecycle/): Load and unload models under leases and inspect which deployment is resident.
 - [Cascades and adaptive learning](https://modelsaar.com/docs/cascades-and-learning/): Configure optional routing policies and review their activation and rollback rules.
 - [Roadmap acceptance and live coverage](https://modelsaar.com/docs/roadmap-matrix/): Implementation and verification status for the gateway, client protocols, release artifacts and production rollout.
+- [Release notes: 0.2.0](https://modelsaar.com/docs/releases/v0.2.0/): What ModelSaar 0.2.0 adds, how to upgrade and roll back, and what was and was not verified.
 - [Roadmap (repository)](https://modelsaar.com/docs/roadmap-detail/): Planned work as recorded in the repository.
 - [Plan: Measured Routing Quality](https://modelsaar.com/docs/plans/measured-routing-quality/): The measured-routing milestone, completed in October 2026: the current revision's routing evaluated on the GX10 with separate calibration and held-out splits and fixed-model, rule, random and oracle baselines; the optional classifier comparison was run once on 2026-10-25 — the tested configuration failed its timeout criteria and stays off (not a causal on-versus-off result).
 - [Release process and readiness](https://modelsaar.com/docs/release/): How releases are built, published, verified and rolled back.
@@ -38,6 +39,7 @@ ModelSaar is Apache-2.0-licensed open source (https://github.com/gopalasubramani
 - [OpenClaw](https://modelsaar.com/docs/clients/openclaw/): Connecting OpenClaw to ModelSaar.
 - [OpenCode](https://modelsaar.com/docs/clients/opencode/): Connecting OpenCode (V1 and V2 config schemas) to ModelSaar.
 - [Hermes Agent](https://modelsaar.com/docs/clients/hermes/): Connecting NousResearch Hermes Agent to ModelSaar.
+- [OpenAI and Anthropic SDKs](https://modelsaar.com/docs/clients/sdk-protocols/): Using the official OpenAI (Chat Completions or Responses) and Anthropic SDKs against ModelSaar 0.2, and what has been run.
 - [Odysseus](https://modelsaar.com/docs/clients/odysseus/): Connecting Odysseus to ModelSaar: the session_id / cache_prompt compatibility contract.
 - [Changelog](https://modelsaar.com/docs/changelog/): What changed in each ModelSaar revision.
 - [Contributing](https://modelsaar.com/docs/contributing/): How to report problems, propose changes and run the test suite.
