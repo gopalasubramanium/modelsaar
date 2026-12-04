@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=6e3c2ea1">
+<link rel="stylesheet" href="/assets/site.css?v=6f5d2858">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Release process and readiness", "description": "How a versioned release is produced and what is ready for the first tagged alpha release.", "url": "https://modelsaar.com/docs/release/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Release process and readiness", "item": "https://modelsaar.com/docs/release/"}]}</script>
 </head>
 <body>
@@ -49,7 +49,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 </header>
 <main id="main" class="docs">
 <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Release process and readiness</li></ol></nav>
-<article class="doc"><header class="doc-head"><h1>Release process and readiness</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/6e3c2ea12b56fd40af1742dcf3ac237fa120eee5/docs/release.md"><code>docs/release.md</code></a> at commit <code>6e3c2ea12b56</code>. The repository file is authoritative.</p></header><ol>
+<article class="doc"><header class="doc-head"><h1>Release process and readiness</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/6f5d28583c613a95e022a935b14aefd5b299e6f5/docs/release.md"><code>docs/release.md</code></a> at commit <code>6f5d28583c61</code>. The repository file is authoritative.</p></header><ol>
 <li><code>python -m pytest</code> green locally; CI (<code>ci.yml</code>) green on <code>main</code> (lint, tests on 3.10/3.12/3.13,
    pip-audit of runtime dependencies, gitleaks secret scan, local Docker image build + smoke).</li>
 <li>Update <code>CHANGELOG.md</code>; bump <code>version</code> in <code>pyproject.toml</code> and <code>src/modelsaar/__init__.py</code>
@@ -93,9 +93,93 @@ being tested and what the evidence does and does not show. It is for testers who
   live smoke test of three requests (<code>docs/live-runs/2026-10-28-decision-preview-smoke/</code>); no quality
   or routing-benefit claim. <code>v0.1.0-rc.2</code> (2026-10-29) — rc.1 plus the <code>continuation</code> capability probe
   (<code>modelsaar probe &lt;id&gt; --which continuation</code>; protocol acceptance, not semantic continuity) and the
-  corrected <code>422</code> remedy; fixture-tested (294 tests); the probe has not yet been run against a live
-  backend from this tag. rc.1 remains available unchanged.</li>
+  corrected <code>422</code> remedy; fixture-tested (294 tests); the probe was run live exactly once from this tag on
+  2026-10-29 against <code>ollama/qwen3.8:latest</code> (Ollama 0.40.5) and reported <code>supported</code> — protocol acceptance of
+  <code>reasoning_content</code> in the history, not semantic continuity (<code>docs/live-runs/2026-10-29-rc2-continuation-probe/</code>).
+  rc.1 remains available unchanged.</li>
 </ul>
+<h2 id="stable-release-v020-procedure-of-2026-12-05">Stable release <code>v0.2.0</code> (procedure of 2026-12-05)</h2>
+<p>One writer per resource; each step names what it changes and how it is verified. Nothing is forced, no tag is
+ever moved, and a failed publication is followed by a new patch version, not by re-tagging.</p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>#</th>
+<th>step</th>
+<th>resource</th>
+<th>gate / verification</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>Merge the reviewed feature PR pinned to its head (<code>PUT …/merge</code> with <code>sha</code>)</td>
+<td><code>main</code></td>
+<td>all checks green on the exact head; tree of the merge commit identical to the reviewed head</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Release-preparation PR: stable-stamped changelog and notes (<code>docs/releases/v0.2.0.md</code>), release workflow fixes, CI job <code>package</code></td>
+<td><code>main</code></td>
+<td>CI green incl. <code>package</code> (fresh wheel + sdist installs) and <code>container</code> on amd64 and arm64</td>
+</tr>
+<tr>
+<td>3</td>
+<td><strong>Stable tag candidate = the <code>main</code> commit after step 2.</strong> Announce its SHA; confirm PyPI Trusted Publisher (<code>gopalasubramanium/modelsaar</code>, workflow <code>release.yml</code>, environment <code>pypi</code>) and the isolated on-host validation below</td>
+<td>—</td>
+<td>owner/operator confirmation; nothing is pushed in this step</td>
+</tr>
+<tr>
+<td>4</td>
+<td><code>git tag -a v0.2.0 &lt;candidate&gt;</code>; push that one tag</td>
+<td>tag <code>v0.2.0</code></td>
+<td><code>release.yml</code> runs: <code>build</code> (version check, tests, artifacts, fresh installs) → <code>pypi</code>, <code>image</code> (amd64, arm64) → <code>image-manifest</code></td>
+</tr>
+<tr>
+<td>5</td>
+<td>GitHub release for <code>v0.2.0</code> from <code>docs/releases/v0.2.0.md</code>, with the built <code>dist/</code> attached and the publication results stated as they actually are</td>
+<td>GitHub release</td>
+<td><code>pip download modelsaar==0.2.0</code> hash equals the workflow's <code>sha256sum</code>; <code>docker buildx imagetools inspect</code> lists both architectures</td>
+</tr>
+<tr>
+<td>6</td>
+<td>Site/installer PR: <code>site/facts.py</code> <code>INSTALL_SHA</code> = the tagged commit, stable wording; then <code>gh-pages</code> built by <code>site/publish_pages.py</code> from that merge commit and pushed fast-forward</td>
+<td><code>main</code>, then <code>gh-pages</code></td>
+<td>CI <code>installer</code> job installs the new pin on a real systemd user unit (x86_64, arm64) and upgrades from the previous pin; uncached fetch of <code>BUILD-INFO</code> and <code>install.sh</code> after publication</td>
+</tr>
+<tr>
+<td>7</td>
+<td>Production rollout (GX10) with the published installer; previous environment retained for rollback</td>
+<td>the owner's service</td>
+<td>below</td>
+</tr>
+</tbody>
+</table>
+<p>If PyPI's Trusted Publisher is not configured when the tag is pushed, the <code>pypi</code> job fails and the image jobs
+still run (they depend on <code>build</code> only); re-running the failed job after configuring the publisher publishes the
+same artifacts. The tag, the GitHub release and the image never depend on PyPI.</p>
+<h3 id="isolated-validation-on-the-target-host-before-cutover">Isolated validation on the target host before cutover</h3>
+<p>Never against the production home or port. A second installation next to production:</p>
+<pre tabindex="0"><code class="language-bash">git clone https://github.com/gopalasubramanium/modelsaar.git ~/modelsaar-0.2-candidate &amp;&amp; cd ~/modelsaar-0.2-candidate
+git checkout --detach &lt;candidate-sha&gt; &amp;&amp; python3 -m venv .venv &amp;&amp; . .venv/bin/activate &amp;&amp; pip install .
+export MODELSAAR_HOME=~/.modelsaar-0.2-candidate
+modelsaar init --endpoint http://127.0.0.1:11434 --type ollama --port 8487      # binds 127.0.0.1
+modelsaar doctor &amp;&amp; (setsid nohup modelsaar serve &gt; &quot;$MODELSAAR_HOME/serve.log&quot; 2&gt;&amp;1 &amp;)
+modelsaar test                                           # one routed chat on a real model
+modelsaar probe &lt;deployment&gt; --which continuation        # bounded: one inference
+</code></pre>
+<p>then one request per client-facing protocol against <code>http://127.0.0.1:8487</code> (Chat Completions, a follow-up turn
+that replays <code>reasoning_content</code>, <code>/v1/responses</code>, <code>/v1/messages</code> — <code>scripts/live_candidate_check.py</code> does this
+with bounded <code>max_tokens</code>), <code>modelsaar decisions --limit 10</code>, and confirmation that the production service, its
+home and its port are unchanged. Stop the candidate with the recorded pid; remove its two directories.</p>
+<h3 id="cutover-and-rollback-existing-installer">Cutover and rollback (existing installer)</h3>
+<p>The one-line installer upgrades an installation in place: it builds a new environment under
+<code>~/.local/share/modelsaar/envs/&lt;sha&gt;</code>, switches <code>envs/current</code> atomically, restarts a matching active user
+service, verifies the running revision and <strong>rolls back by itself</strong> if the replacement does not start; the
+previous environment is retained. Manual rollback is the same command with the previous revision:
+<code>MODELSAAR_REF=&lt;previous-sha&gt; sh install.sh</code>. Configuration, keys and state under <code>~/.modelsaar</code> are not
+touched by either direction; <code>CONFIG_VERSION</code> is 1 in both 0.1 and 0.2, and the state database is only added
+to (new tables are created on first use of an opt-in feature), so a rollback finds the files it wrote.</p>
 <h2 id="readiness-for-the-first-versioned-alpha-release-checked-2026-10-14">Readiness for the first versioned alpha release (checked 2026-10-14)</h2>
 <p>A list against the steps above. Tagging, PyPI and GHCR publication remain separate owner decisions;
 <code>release.yml</code> is not triggered by anything in this list.</p>
@@ -154,7 +238,7 @@ pin the tagged commit. The GX10 and the owner's service are not part of the rele
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/6e3c2ea12b56fd40af1742dcf3ac237fa120eee5">6e3c2ea12b56</a> on 2026-10-29. Development preview; no stable release has been tagged (GitHub pre-release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.1.0-rc.2">v0.1.0-rc.2</a> only).</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/6f5d28583c613a95e022a935b14aefd5b299e6f5">6f5d28583c61</a> on 2026-12-04. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0">v0.2.0</a> (commit 31b8dc68de6a), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -166,6 +250,6 @@ pin the tagged commit. The GX10 and the owner's service are not part of the rele
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=6e3c2ea1" defer></script>
+<script src="/assets/site.js?v=6f5d2858" defer></script>
 </body>
 </html>

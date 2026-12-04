@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=6e3c2ea1">
+<link rel="stylesheet" href="/assets/site.css?v=6f5d2858">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Changelog", "description": "What changed in each ModelSaar revision.", "url": "https://modelsaar.com/docs/changelog/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Changelog", "item": "https://modelsaar.com/docs/changelog/"}]}</script>
 </head>
 <body>
@@ -49,7 +49,79 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 </header>
 <main id="main" class="docs">
 <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Changelog</li></ol></nav>
-<article class="doc"><header class="doc-head"><h1>Changelog</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/6e3c2ea12b56fd40af1742dcf3ac237fa120eee5/CHANGELOG.md"><code>CHANGELOG.md</code></a> at commit <code>6e3c2ea12b56</code>. The repository file is authoritative.</p></header><h2 id="unreleased-website-and-docs-for-the-github-pre-release-v010-rc2-2026-10-29">Unreleased — website and docs for the GitHub pre-release v0.1.0-rc.2, 2026-10-29</h2>
+<article class="doc"><header class="doc-head"><h1>Changelog</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/6f5d28583c613a95e022a935b14aefd5b299e6f5/CHANGELOG.md"><code>CHANGELOG.md</code></a> at commit <code>6f5d28583c61</code>. The repository file is authoritative.</p></header><h2 id="020-2026-12-05">0.2.0 — 2026-12-05</h2>
+<p>First stable version tag (<code>v0.2.0</code>), following the GitHub-only candidates <code>v0.1.0-rc.1</code> and <code>v0.1.0-rc.2</code>; the
+package stays classified alpha. Everything new is additive or opt-in; existing defaults and the configuration
+version (1) are unchanged, so a 0.1 configuration loads as it is. Release mechanics added for this version:
+the release workflow now tests with the same isolation backend as CI, installs both built artifacts fresh
+(<code>scripts/artifact-check.sh</code>, also CI job <code>package</code>) and publishes a multi-architecture image (linux/amd64 +
+linux/arm64, built natively). Evidence for every item is fixture-level (scripted fixture backends over
+real HTTP) unless stated; nothing in this entry has been run on real models. Per-item evidence and the
+reconciliation with the original first-release acceptance: <code>docs/roadmap-matrix.md</code>.</p>
+<ul>
+<li><strong>Protocols</strong> (<code>docs/protocols.md</code>): <code>POST /v1/responses</code> (stateless subset) and <code>POST /v1/messages</code>
+  (Anthropic Messages) as fail-closed translations onto the chat path — same routing, admission, failover
+  and commitment rules; streaming re-encoded as <code>response.*</code> / <code>message_*</code> events; post-commit failures end
+  as <code>response.failed</code> / an <code>error</code> event. Stateful and hosted features are refused with typed <code>400</code>s before
+  dispatch. Also checked with the official <code>openai</code> and <code>anthropic</code> Python SDKs against the installed
+  <code>modelsaar serve</code> (simulated models; <code>scripts/protocol_sdk_check.py</code>, CI job <code>sdk</code>).
+  <code>/v1/responses/*</code>, <code>/v1/messages/count_tokens|batches</code> and <code>/v1/completions</code> stay an explicit <code>501</code>.</li>
+<li><strong>Token counts and served context</strong> (<code>docs/routing.md</code>): chat-template-exact input counts for vLLM
+  (<code>/tokenize</code> with messages) and llama.cpp (<code>/apply-template</code> + <code>/tokenize</code>), addressed at the server root;
+  served context from vLLM <code>max_model_len</code>, llama.cpp <code>/props</code>, Ollama <code>/api/ps</code> on the residency refresh;
+  <code>backends[].default_context_length</code>; opt-in <code>backends[].remember_served_context</code>; <code>doctor</code> fails when the
+  runtime serves less context than configured; <code>context_source</code> in the registry summary.</li>
+<li><strong>Managed lifecycle, opt-in</strong> (<code>docs/lifecycle.md</code>): <code>backends[].lifecycle.managed</code>; explicit
+  load/unload through <code>/admin/lifecycle</code> and <code>modelsaar lifecycle</code> under per-deployment locks, implicit and
+  explicit leases, draining, and the pool memory budget; llama-swap residency (<code>/running</code>) and per-model
+  unload. No automatic eviction.</li>
+<li><strong>Pipelines</strong> (<code>docs/pipelines.md</code>): <code>POST /v1/guardrails</code> (judge verdicts as a separate object),
+  <code>POST /v1/ocr</code> (recognition stage; inline images; regions), probe <code>audio_in</code>, typed image/audio embedding
+  items bound to <code>embeddings[].modalities</code> and forwarded through vLLM's chat-style embeddings request.
+  Multimodal embeddings through Ollama are refused (its embed API is text-only). Video stays rejected.</li>
+<li><strong>Cascades and learning, opt-in</strong> (<code>docs/cascades-and-learning.md</code>): <code>aliases.&lt;name&gt;.cascade</code>
+  (structural escalation, non-streaming only); <code>learning.enabled</code> with metadata-only outcomes,
+  <code>POST /v1/feedback</code>, versioned policies, holdout-gated activation, rollback, purge (<code>modelsaar learn</code>).</li>
+<li><strong>LLM judge</strong> (<code>docs/evaluation.md</code>): <code>modelsaar judge</code>, a separate report with the judge's identity,
+  bias disclosures, cost and agreement with the exact scorers; the harness and scorer are unchanged.</li>
+<li><strong>Second pass, same candidate</strong> (review request: close the open matrix items where a documented runtime
+  or a principled subset exists; reconcile claims with the brief):</li>
+<li><em>Stateful Responses</em> — the brief lists it as later work and forbids emulating it by renaming fields, so it
+    is real, opt-in state: <code>protocols.responses_store</code> (<code>store: true</code>, <code>previous_response_id</code>,
+    <code>GET</code>/<code>DELETE /v1/responses/{id}</code>; caller-scoped, TTL, deletable; a chain is one affinity session). The
+    earlier wording "refused by design, not planned" was wrong and is corrected; the Conversations API,
+    background runs, hosted tools, <code>/cancel</code> and <code>/input_items</code> stay refused.</li>
+<li><em>Bounded ensembles over closed choices</em> — <code>POST /v1/vote</code> (schema-constrained ballots from distinct
+    eligible deployments; plurality/majority/unanimous; ties and invalid ballots reported, never repaired)
+    and <code>ensemble</code> on <code>/v1/guardrails</code>. Free text is never aggregated.</li>
+<li><em>Scheduling across hosts</em> — <code>routing.replica_scheduling: least_loaded</code>: verified replicas (same model
+    identity on different backends) share load by occupancy, with spill-over when admission refuses.</li>
+<li><em>Video</em> — inline <code>video_url</code> chat parts and video embedding items on the forms vLLM documents;
+    capability <code>video_in</code> (declared; the Ollama path is <code>unsupported</code>); <code>token_estimate.video_tokens</code>.</li>
+<li><em>OCR layout stage</em> — <code>"layout": true</code> calls an operator-run layout service, crops with Pillow
+    (<code>modelsaar[ocr-layout]</code>) and recognises regions in reading order. Answer shapes: PaddleX's documented
+    <code>POST /object-detection</code> serving answer (<code>result.detectedObjects[]</code>) and its Python/CLI result format
+    (<code>boxes[]</code>, for an operator's own wrapper).</li>
+<li><em>Layout-stage resource bounds (review correction)</em> — the decoded page is limited by its header
+    dimensions before any decode or outbound call (<code>max_page_pixels</code>, <code>413 image_too_large</code>); the region
+    count and the summed crop area are checked before the page is decoded, the summed encoded crop size
+    while cropping (<code>413 layout_regions</code> / <code>layout_budget_exceeded</code>); the layout answer is bounded in bytes
+    and boxes; non-finite or non-numeric coordinates and scores are rejected (<code>502
+    layout_contract_violation</code>). Previously the page was fully decoded before any dimension check and crops
+    accumulated without an aggregate budget.</li>
+<li>Package version <code>0.2.0</code>. Tests 294 → 381 → 401 → 405.
+  Includes the PR #24 evidence branch (entry below) as a merge.</li>
+</ul>
+<h2 id="unreleased-evidence-the-rc2-continuation-probe-run-live-once-2026-10-29">Unreleased — evidence: the rc.2 continuation probe run live once, 2026-10-29</h2>
+<ul>
+<li><code>docs/live-runs/2026-10-29-rc2-continuation-probe/</code>: one bounded run of <code>modelsaar probe ollama/qwen3.8:latest
+  --which continuation</code> from an isolated checkout at <code>v0.1.0-rc.2</code> (commit <code>7e757982</code>) on the GX10 (Ollama 0.40.5),
+  no operator override: <code>continuation: supported</code>, probe provenance, HTTP 200, 9.7 s including the model load.
+  Protocol acceptance only — not semantic use of the replayed reasoning, not other models, not a real-client turn.
+  <code>/preview/decision-models/</code> ("Run once live"), README and <code>docs/release.md</code> now describe that single result instead
+  of "not yet run live". No code, installer-pin, tag or evaluator change.</li>
+</ul>
+<h2 id="unreleased-website-and-docs-for-the-github-pre-release-v010-rc2-2026-10-29">Unreleased — website and docs for the GitHub pre-release v0.1.0-rc.2, 2026-10-29</h2>
 <ul>
 <li><code>/preview/decision-models/</code> installs from <code>v0.1.0-rc.2</code>, gains the section "Agentic clients that replay
   reasoning" (probe command, what it establishes — protocol acceptance — and the operator override), and keeps
@@ -356,7 +428,7 @@ served context, <code>eval --deployments</code> subset filter.</p></article>
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/6e3c2ea12b56fd40af1742dcf3ac237fa120eee5">6e3c2ea12b56</a> on 2026-10-29. Development preview; no stable release has been tagged (GitHub pre-release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.1.0-rc.2">v0.1.0-rc.2</a> only).</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/6f5d28583c613a95e022a935b14aefd5b299e6f5">6f5d28583c61</a> on 2026-12-04. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0">v0.2.0</a> (commit 31b8dc68de6a), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -368,6 +440,6 @@ served context, <code>eval --deployments</code> subset filter.</p></article>
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=6e3c2ea1" defer></script>
+<script src="/assets/site.js?v=6f5d2858" defer></script>
 </body>
 </html>

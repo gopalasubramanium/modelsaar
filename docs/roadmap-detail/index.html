@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=6e3c2ea1">
+<link rel="stylesheet" href="/assets/site.css?v=6f5d2858">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Roadmap (repository)", "description": "Planned work as recorded in the repository.", "url": "https://modelsaar.com/docs/roadmap-detail/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Roadmap (repository)", "item": "https://modelsaar.com/docs/roadmap-detail/"}]}</script>
 </head>
 <body>
@@ -49,7 +49,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 </header>
 <main id="main" class="docs">
 <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Roadmap (repository)</li></ol></nav>
-<article class="doc"><header class="doc-head"><h1>Roadmap (repository)</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/6e3c2ea12b56fd40af1742dcf3ac237fa120eee5/docs/roadmap.md"><code>docs/roadmap.md</code></a> at commit <code>6e3c2ea12b56</code>. The repository file is authoritative.</p></header><h2 id="status-2026-10-14">Status, 2026-10-14</h2>
+<article class="doc"><header class="doc-head"><h1>Roadmap (repository)</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/6f5d28583c613a95e022a935b14aefd5b299e6f5/docs/roadmap.md"><code>docs/roadmap.md</code></a> at commit <code>6f5d28583c61</code>. The repository file is authoritative.</p></header><h2 id="status-2026-10-14">Status, 2026-10-14</h2>
 <p>Done (evidence in <code>CHANGELOG.md</code>, <code>docs/verification-report.md</code> and the repository's CI runs):</p>
 <ul>
 <li>Hardening accepted and merged on 2026-10-13 (PR #1); the three independent reviews covered
@@ -87,15 +87,26 @@ classification does not demonstrate value.</p>
   <code>continuation</code> probe and the corrected <code>422</code> remedy; README "Release candidate: decision
   models"; modelsaar.com/preview/decision-models/); the default
   installer pin is unchanged.</li>
-<li>Audio/video inputs; multimodal embeddings (EmbeddingGemma 2 image/video/audio); OCR pipeline
-  (GLM-OCR with layout stage) and guardrail pipelines (Granite Guardian) as separate results.</li>
-<li>Responses API and Anthropic Messages with fail-closed translation (currently explicit 501).</li>
-<li>Exact tokenization for more runtimes; Ollama served-context detection improvements.</li>
-<li>Managed model lifecycle (keep-alive/unload) under leases and locks; composition with llama-swap.</li>
-<li>Cascades/ensembles; distributed scheduling across hosts.</li>
-<li>Opt-in adaptive learning from outcomes with versioning, holdout evaluation, privacy controls and
-  rollback.</li>
-<li>Optional LLM-judge scorers in the evaluation harness (identity, bias and cost disclosed).</li>
+<li><strong>Implemented on branch <code>roadmap/v0.2</code> (staged candidate <code>v0.2.0-rc.1</code>, 2026-12-05; fixture-tested, nothing
+  run on real models; evidence per item in <code>docs/roadmap-matrix.md</code>):</strong></li>
+<li>Responses API (stateless subset) and Anthropic Messages as fail-closed translations (<code>docs/protocols.md</code>).</li>
+<li>Exact chat-template tokenization for vLLM and llama.cpp; served-context detection (vLLM, llama.cpp, Ollama
+    <code>/api/ps</code> on the residency refresh, <code>default_context_length</code>, opt-in <code>remember_served_context</code>).</li>
+<li>Managed model lifecycle under leases and locks (opt-in per backend); llama-swap composition (<code>docs/lifecycle.md</code>).</li>
+<li>Guardrail and OCR pipelines as separate results; audio input with an <code>audio_in</code> probe; image/audio
+    embedding items through vLLM's chat-style embeddings request (<code>docs/pipelines.md</code>).</li>
+<li>Cascades (opt-in per alias) and opt-in adaptive learning with versioning, holdout gate, privacy controls
+    and rollback (<code>docs/cascades-and-learning.md</code>).</li>
+<li>Optional LLM-judge pass as a separate report (<code>docs/evaluation.md</code>).</li>
+<li>Stateful Responses through an opt-in local response store (<code>store</code>, <code>previous_response_id</code>, retrieval,
+    deletion); inline video input and video embedding items on the vLLM-documented forms; an optional OCR
+    layout stage through an operator-run layout service; bounded ensembles over closed choices
+    (<code>POST /v1/vote</code>, guardrail ensembles); replica scheduling across hosts.</li>
+<li><strong>Blocked by the runtime:</strong> multimodal embeddings and video through Ollama (its embed API is text-only and
+  its OpenAI layer documents no video parts).</li>
+<li><strong>Explicit non-goals:</strong> hosted tools, the Conversations API and background Responses; running a layout
+  model inside the gateway; free-text ensembles; a cluster scheduler; automatic model eviction or
+  downloads; exploration (bandits) in learning.</li>
 <li>PyPI package and container image publication (requires separate authorization).</li>
 </ul></article>
 </main>
@@ -104,7 +115,7 @@ classification does not demonstrate value.</p>
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/6e3c2ea12b56fd40af1742dcf3ac237fa120eee5">6e3c2ea12b56</a> on 2026-10-29. Development preview; no stable release has been tagged (GitHub pre-release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.1.0-rc.2">v0.1.0-rc.2</a> only).</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/6f5d28583c613a95e022a935b14aefd5b299e6f5">6f5d28583c61</a> on 2026-12-04. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0">v0.2.0</a> (commit 31b8dc68de6a), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -116,6 +127,6 @@ classification does not demonstrate value.</p>
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=6e3c2ea1" defer></script>
+<script src="/assets/site.js?v=6f5d2858" defer></script>
 </body>
 </html>

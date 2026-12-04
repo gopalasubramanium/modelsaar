@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=6e3c2ea1">
+<link rel="stylesheet" href="/assets/site.css?v=6f5d2858">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Routing: requirements, eligibility, ranking", "description": "How ModelSaar analyses a request, which hard filters apply, how candidates are ranked and how embeddings, memory budgets and failover behave.", "url": "https://modelsaar.com/docs/routing/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Routing: requirements, eligibility, ranking", "item": "https://modelsaar.com/docs/routing/"}]}</script>
 </head>
 <body>
@@ -49,7 +49,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 </header>
 <main id="main" class="docs">
 <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Routing: requirements, eligibility, ranking</li></ol></nav>
-<article class="doc"><header class="doc-head"><h1>Routing: requirements, eligibility, ranking</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/6e3c2ea12b56fd40af1742dcf3ac237fa120eee5/docs/routing.md"><code>docs/routing.md</code></a> at commit <code>6e3c2ea12b56</code>. The repository file is authoritative.</p></header><h2 id="a-requirements">A. Requirements</h2>
+<article class="doc"><header class="doc-head"><h1>Routing: requirements, eligibility, ranking</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/6f5d28583c613a95e022a935b14aefd5b299e6f5/docs/routing.md"><code>docs/routing.md</code></a> at commit <code>6f5d28583c61</code>. The repository file is authoritative.</p></header><h2 id="a-requirements">A. Requirements</h2>
 <p><code>routing/requirements.py</code> reads the whole request structurally (never the model's output, never
 instructions inside prompts):</p>
 <ul>
@@ -80,7 +80,7 @@ fields the backend path cannot honour, and admission feasibility (non-reserving)
 <p>Capability values: <code>supported</code> passes; <code>unsupported</code> fails; <strong><code>unknown</code> fails</strong> (conservative). The
 remedy names the probe that can establish the capability — <code>modelsaar probe &lt;id&gt; --which &lt;capability&gt;</code>
 for <code>streaming</code>, <code>tools</code>, <code>parallel_tools</code>, <code>json_object</code>, <code>json_schema</code>, <code>vision</code> and <code>continuation</code> —
-or, for capabilities no probe covers (<code>tool_choice_required</code>, <code>audio_in</code>, <code>thinking</code>), only the operator
+or, for capabilities no probe covers (<code>tool_choice_required</code>, <code>video_in</code>, <code>thinking</code>), only the operator
 override <code>deployments[] … capabilities: {&lt;capability&gt;: supported}</code>. The remedy never points at a probe
 that does not exist.</p>
 <p><strong>Continuation.</strong> A follow-up turn whose assistant history carries <code>reasoning_content</code> (agentic clients
@@ -321,14 +321,67 @@ are accepted; a data frame that is not a completion structure is not relayed, in
 stream (<code>stream_invalid_after_commit</code>, circuit failure, no pin) and is reported in the <code>error</code>
 frame. The upstream terminal marker is held back: the client receives exactly one <code>data: [DONE]</code>,
 emitted by the gateway after validation, so an error frame always precedes it. An HTTP 200 that is
-not a completion is <code>502 upstream_bad_response</code>.</p></article>
+not a completion is <code>502 upstream_bad_response</code>.</p>
+<h2 id="token-counts-and-served-context-per-runtime">Token counts and served context per runtime</h2>
+<p>The context filter needs two numbers per deployment: how many tokens the request is, and how many the
+runtime actually serves. Both carry their provenance in the decision (<code>requirements_note</code>) and in the
+registry (<code>context_source</code>, shown by <code>modelsaar discover</code>, <code>doctor</code> and <code>/admin/status</code>).</p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>runtime</th>
+<th>input-token count</th>
+<th>served context</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>vLLM (detected: <code>/v1/models</code> reports <code>max_model_len</code>)</td>
+<td><strong>exact</strong>: <code>POST /tokenize</code> at the server root with the request's messages and tools — the runtime's own chat template (<code>tokenize:&lt;backend&gt; vllm chat template (exact)</code>)</td>
+<td><code>max_model_len</code> from <code>/v1/models</code></td>
+</tr>
+<tr>
+<td>llama.cpp <code>llama-server</code> (detected: <code>GET /props</code>)</td>
+<td><strong>exact</strong>: <code>POST /apply-template</code>, then <code>POST /tokenize</code> of the rendered prompt (<code>… llama.cpp apply-template (exact)</code>)</td>
+<td><code>/props</code> <code>default_generation_settings.n_ctx</code> when the server lists exactly one model; router-mode servers need <code>backends[].models[].context_length</code></td>
+</tr>
+<tr>
+<td>other OpenAI-compatible servers</td>
+<td>text count from <code>/tokenize</code> if it exists, plus the template/overhead estimate (<code>tokenize:&lt;backend&gt;+template-estimate</code>); otherwise the conservative estimate</td>
+<td>must be declared (<code>backends[].models[].context_length</code>); unknown stays a hard exclusion</td>
+</tr>
+<tr>
+<td>Ollama</td>
+<td>conservative estimate (Ollama exposes no tokenizer endpoint)</td>
+<td>Modelfile <code>num_ctx</code> → operator override → <code>/api/ps</code> while the model is loaded (also picked up on the residency refresh) → <code>backends[].default_context_length</code> → assumed 4096</td>
+</tr>
+</tbody>
+</table>
+<p>Exact counts replace the text and template estimate entirely; only the per-image allowance
+(<code>token_estimate.image_tokens</code>) is added, because none of these endpoints counts media. Counting stays
+subject to the existing privacy rule: the request text goes only to deployments that already passed every
+policy and capability filter, under one deadline.</p>
+<p>Ollama does not report the server-wide default context (<code>OLLAMA_CONTEXT_LENGTH</code>, or its VRAM-dependent
+default) for a model that is not loaded. Two operator options replace the 4096 assumption:</p>
+<ul>
+<li><code>backends[].default_context_length: 32768</code> — a declaration of the runtime's own default (capped at each
+  model's trained context). Use the value the runtime is actually configured with.</li>
+<li><code>backends[].remember_served_context: true</code> (opt-in) — keep using the context last observed through
+  <code>/api/ps</code> for the same deployment fingerprint after the model unloads. If the runtime's setting is lowered
+  later, the remembered value overstates the context until the model is next seen loaded; <code>doctor</code> lists
+  remembered values, and reports a <strong>failure</strong> whenever <code>/api/ps</code> shows a smaller context than the gateway
+  is configured to assume (requests in between would be truncated by the runtime).</li>
+</ul>
+<p>Evidence: <code>tests/test_tokenization_context.py</code> against fixture servers that emulate the documented endpoint
+shapes (vLLM <code>/tokenize</code>, llama.cpp <code>/props</code>, <code>/apply-template</code>, <code>/tokenize</code>, Ollama <code>/api/ps</code>). A real vLLM
+or llama.cpp server has <strong>not</strong> been run.</p></article>
 </main>
 <footer class="foot">
   <div class="foot-grid">
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/6e3c2ea12b56fd40af1742dcf3ac237fa120eee5">6e3c2ea12b56</a> on 2026-10-29. Development preview; no stable release has been tagged (GitHub pre-release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.1.0-rc.2">v0.1.0-rc.2</a> only).</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/6f5d28583c613a95e022a935b14aefd5b299e6f5">6f5d28583c61</a> on 2026-12-04. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0">v0.2.0</a> (commit 31b8dc68de6a), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -340,6 +393,6 @@ not a completion is <code>502 upstream_bad_response</code>.</p></article>
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=6e3c2ea1" defer></script>
+<script src="/assets/site.js?v=6f5d2858" defer></script>
 </body>
 </html>

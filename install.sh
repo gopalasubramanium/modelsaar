@@ -15,7 +15,7 @@
 #      It NEVER runs `pip install --user` into the OS interpreter, never uses sudo, never touches an
 #      EXTERNALLY-MANAGED marker and never uses --break-system-packages.
 #   2. installs the ModelSaar package from the GitHub source archive of the PINNED COMMIT below (a reviewed
-#      revision of the development preview; no release has been tagged and no package is published). Git is
+#      release revision). Git is
 #      not required.
 #   3. runs `modelsaar init` if you have no configuration yet (looks for Ollama on 127.0.0.1:11434 and the
 #      other documented loopback ports; writes ~/.modelsaar/config.yaml and private keys, mode 600);
@@ -43,7 +43,7 @@
 set -eu
 
 REPO="https://github.com/gopalasubramanium/modelsaar"
-REF="${MODELSAAR_REF:-cf56cdd3416d8c853b64111b9b40211e5b126031}"
+REF="${MODELSAAR_REF:-31b8dc68de6a5a14b93a959391702920ac423f5d}"
 PORT="${MODELSAAR_PORT:-8484}"
 HOME_DIR="${MODELSAAR_HOME:-$HOME/.modelsaar}"
 RUNTIME="${MODELSAAR_RUNTIME_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/modelsaar}"

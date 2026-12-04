@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=6e3c2ea1">
+<link rel="stylesheet" href="/assets/site.css?v=6f5d2858">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Evaluation harness", "description": "How `modelsaar eval` compares automatic routing with fixed, rules, random and oracle policies.", "url": "https://modelsaar.com/docs/evaluation/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Evaluation harness", "item": "https://modelsaar.com/docs/evaluation/"}]}</script>
 </head>
 <body>
@@ -49,7 +49,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 </header>
 <main id="main" class="docs">
 <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Evaluation harness</li></ol></nav>
-<article class="doc"><header class="doc-head"><h1>Evaluation harness</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/6e3c2ea12b56fd40af1742dcf3ac237fa120eee5/docs/evaluation.md"><code>docs/evaluation.md</code></a> at commit <code>6e3c2ea12b56</code>. The repository file is authoritative.</p></header><p><code>modelsaar eval</code> is an executable harness that compares <code>auto</code> against strong fixed policies on a
+<article class="doc"><header class="doc-head"><h1>Evaluation harness</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/6f5d28583c613a95e022a935b14aefd5b299e6f5/docs/evaluation.md"><code>docs/evaluation.md</code></a> at commit <code>6f5d28583c61</code>. The repository file is authoritative.</p></header><p><code>modelsaar eval</code> is an executable harness that compares <code>auto</code> against strong fixed policies on a
 compact, inspectable task set with executable or exact scoring. It reports per-category results with
 95 % Wilson intervals, completion rate, capability violations, latency and routing overhead.</p>
 <h2 id="task-set">Task set</h2>
@@ -305,14 +305,57 @@ thinking model was selected. Context and the defects it exposed: <a href="/docs/
   capability coverage (tools/vision/context across models), flexibility, or installation — and the
   simple mode (request a concrete deployment id) remains.</li>
 <li>Adaptive learning, bandits and online exploration are not part of 0.1 (roadmap).</li>
-</ul></article>
+</ul>
+<h2 id="optional-llm-judge-separate-report">Optional LLM judge (separate report)</h2>
+<p>The harness above uses executable, exact and schema scoring only, and that does not change: <code>harness.py</code>
+and <code>scoring.py</code> are byte-identical to the reviewed evaluator (a test pins their checksums). For tasks
+those scorers can only grade as "non-empty" (conversation, free-form writing) there is an <strong>optional,
+separate</strong> pass:</p>
+<pre tabindex="0"><code>modelsaar judge --judge ollama/gemma4:31b --candidates ollama/qwen3.8:latest ollama/qwen3.6:latest --out judge.json
+</code></pre>
+<p>It runs against a serving gateway, addresses the judge and every candidate by explicit deployment id
+(never through <code>auto</code>), and writes its own report (<code>"kind": "llm_judge_report"</code>). The report always carries:</p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>section</th>
+<th>content</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>judge</code></td>
+<td>deployment id, fingerprint, model, quantization, runtime, identity, rubric text and <code>rubric_revision</code></td>
+</tr>
+<tr>
+<td><code>bias</code></td>
+<td><code>judge_is_candidate</code> (self-preference risk) and the standing caveats: not ground truth, style/verbosity preference, rubric sensitivity</td>
+</tr>
+<tr>
+<td><code>cost</code></td>
+<td>judge calls, judge tokens, judge wall time, candidate calls, unparseable verdicts</td>
+</tr>
+<tr>
+<td><code>judge_reliability</code></td>
+<td>the judge's <strong>agreement with the deterministic scorers</strong> on tasks that do have exact scoring; below 0.8 the report reads "do not use these verdicts"</td>
+</tr>
+<tr>
+<td><code>candidates</code></td>
+<td>judge pass rate with a 95 % interval on the rubric tasks, flagged when self-judged</td>
+</tr>
+</tbody>
+</table>
+<p>A verdict must be exactly one line <code>VERDICT: PASS</code> or <code>VERDICT: FAIL</code>; anything else counts as unparseable,
+not as a pass. Judge verdicts are never merged into <code>modelsaar eval</code> reports, never stored as
+measurements and never used for routing. Evidence: <code>tests/test_judge.py</code> (scripted judge). <strong>Not run</strong> with
+a real judge model.</p></article>
 </main>
 <footer class="foot">
   <div class="foot-grid">
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/6e3c2ea12b56fd40af1742dcf3ac237fa120eee5">6e3c2ea12b56</a> on 2026-10-29. Development preview; no stable release has been tagged (GitHub pre-release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.1.0-rc.2">v0.1.0-rc.2</a> only).</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/6f5d28583c613a95e022a935b14aefd5b299e6f5">6f5d28583c61</a> on 2026-12-04. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0">v0.2.0</a> (commit 31b8dc68de6a), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -324,6 +367,6 @@ thinking model was selected. Context and the defects it exposed: <a href="/docs/
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=6e3c2ea1" defer></script>
+<script src="/assets/site.js?v=6f5d2858" defer></script>
 </body>
 </html>
