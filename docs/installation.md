@@ -33,10 +33,12 @@ Files created by `init` (default `~/.modelsaar`, override with `MODELSAAR_HOME` 
 ~/.modelsaar/state/modelsaar.db   probe evidence, measurements, decision log (metadata only)
 ```
 
-From `v0.2.0` the release workflow also publishes `modelsaar` to PyPI (`pip install modelsaar==0.2.0`) and a
-multi-architecture image (`ghcr.io/gopalasubramanium/modelsaar:v0.2.0`, linux/amd64 and linux/arm64). Check
-that the version exists there before relying on it; installing from the tag (`git checkout v0.2.0 && pip
-install .`) always works and gives the same package.
+`v0.2.0` is on PyPI: `python3 -m venv ~/modelsaar-env && ~/modelsaar-env/bin/pip install modelsaar==0.2.0`
+(checked on 2026-12-05: the published wheel and sdist carry the SHA-256 digests printed by the release
+workflow, and a fresh install reports `modelsaar 0.2.0`). The same workflow pushed a multi-architecture image,
+`ghcr.io/gopalasubramanium/modelsaar:v0.2.0` (linux/amd64 and linux/arm64); the GitHub release page records
+its digest and that it resolved without a login at publication. Installing from the tag (`git checkout v0.2.0
+&& pip install .`) gives the same package.
 
 ## Configuration essentials
 

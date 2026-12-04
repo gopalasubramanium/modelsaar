@@ -2,7 +2,7 @@
 
 > ModelSaar is an open-source gateway that connects the AI apps you already use to the models you already run. Each request goes to a suitable available model, chosen from the task, verified model capabilities and the limits you set — with a decision you can inspect.
 
-ModelSaar is Apache-2.0-licensed open source (https://github.com/gopalasubramanium/modelsaar). Status: public alpha; no stable release has been tagged and no package is published (one GitHub-only pre-release tag, v0.1.0-rc.1, for testing the opt-in decision-model features). It is an OpenAI-compatible HTTP gateway (Chat Completions incl. streaming, /v1/models, /v1/embeddings) that routes each request to one of the model deployments you run (Ollama first; any OpenAI-compatible server with declared models) using the request's requirements, verified capability evidence, locality/privacy policy, health and capacity, and records a decision you can inspect. It never downloads models and never executes a client's tools.
+ModelSaar is Apache-2.0-licensed open source (https://github.com/gopalasubramanium/modelsaar). Status: public alpha. The current version is v0.2.0 (the first stable version tag, on commit 31b8dc68de6a5a14b93a959391702920ac423f5d; release notes: https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0). It is published on PyPI as modelsaar==0.2.0 (https://pypi.org/project/modelsaar/0.2.0/; install with `pip install modelsaar==0.2.0` in a virtual environment), and the one-line installer at https://modelsaar.com/install.sh installs the tagged commit. A multi-architecture container image (linux/amd64, linux/arm64) was pushed by the release workflow as ghcr.io/gopalasubramanium/modelsaar:v0.2.0 (manifest sha256:fb8633d09c6a…, from the workflow log). The release page records that it resolved without a GitHub login at publication; that check was made by the release operator, not by this site's build. Earlier GitHub-only pre-release tags (v0.1.0-rc.1, v0.1.0-rc.2) are historical; their opt-in decision-model features are part of v0.2.0. It is an OpenAI-compatible HTTP gateway (Chat Completions incl. streaming, /v1/models, /v1/embeddings; from 0.2 also stateless /v1/responses and Anthropic-style /v1/messages translations) that routes each request to one of the model deployments you run (Ollama first; any OpenAI-compatible server with declared models) using the request's requirements, verified capability evidence, locality/privacy policy, health and capacity, and records a decision you can inspect. It never downloads models and never executes a client's tools.
 
 ## Pages
 
@@ -13,7 +13,7 @@ ModelSaar is Apache-2.0-licensed open source (https://github.com/gopalasubramani
 - [Benchmarks and evidence](https://modelsaar.com/benchmarks/): Methodology, actual results and limitations of the ModelSaar evaluation, with links to the raw per-request records.
 - [Privacy](https://modelsaar.com/privacy/): What the ModelSaar gateway does with your requests, and what this website collects (nothing beyond the host's access logs).
 - [Roadmap and status](https://modelsaar.com/roadmap/): Current status of ModelSaar and clearly identified future work.
-- [Release candidate: decision models](https://modelsaar.com/preview/decision-models/): Try ModelSaar's opt-in decision-model features (POST /v1/decisions and the decision-model classifier) from the GitHub pre-release v0.1.0-rc.1 — experimental, not a stable release.
+- [Decision models: archived release-candidate guide](https://modelsaar.com/preview/decision-models/): Archived October 2026 guide to the GitHub pre-releases v0.1.0-rc.1 and v0.1.0-rc.2 of ModelSaar's opt-in decision-model features (POST /v1/decisions, the decision-model classifier, the continuation probe). The features are part of v0.2.0.
 - [Documentation](https://modelsaar.com/docs/): ModelSaar documentation: installation, configuration, routing, API, operations, evaluation, clients.
 - [Say thanks](https://modelsaar.com/thanks/): Meet ModelSaar's creator, share useful feedback, or offer optional appreciation via PayPal.
 - [Installation, upgrade, rollback, uninstall](https://modelsaar.com/docs/installation/): Install ModelSaar from source, configure it, run it under Docker Compose, upgrade, roll back and uninstall.
@@ -26,13 +26,20 @@ ModelSaar is Apache-2.0-licensed open source (https://github.com/gopalasubramani
 - [Post-alpha backlog](https://modelsaar.com/docs/backlog-post-alpha/): What the public alpha deliberately leaves unverified or disabled, and the evidence that would close each item.
 - [Troubleshooting](https://modelsaar.com/docs/troubleshooting/): Common failures when installing or running ModelSaar and what to do about them.
 - [Extending ModelSaar](https://modelsaar.com/docs/extending/): Adding backends, probes and clients.
-- [Roadmap (repository)](https://modelsaar.com/docs/roadmap-detail/): Planned work as recorded in the repository.
+- [Protocols: Responses and Messages](https://modelsaar.com/docs/protocols/): The OpenAI Responses subset and the Anthropic Messages translation in ModelSaar 0.2: what is accepted, what is refused, and the opt-in response store.
+- [Pipelines: guardrails, OCR, voting, audio and video](https://modelsaar.com/docs/pipelines/): The guardrail, OCR and vote endpoints, audio and video input and multimodal embedding items in ModelSaar 0.2, with their limits.
+- [Managed model lifecycle](https://modelsaar.com/docs/lifecycle/): Opt-in loading and unloading of models under leases, and llama-swap composition.
+- [Cascades, replica scheduling and learning](https://modelsaar.com/docs/cascades-and-learning/): Opt-in cascades, replica scheduling across backends and learning from recorded outcomes.
+- [Roadmap matrix: evidence per item](https://modelsaar.com/docs/roadmap-matrix/): One table giving, for every acceptance item and roadmap feature, what is implemented and what kind of evidence backs it.
+- [Release notes: 0.2.0](https://modelsaar.com/docs/releases/v0.2.0/): What ModelSaar 0.2.0 adds, how to upgrade and roll back, and what was and was not verified.
+- [Roadmap (repository)](https://modelsaar.com/docs/roadmap-detail/): Status and planned work as recorded in the repository.
 - [Plan: Measured Routing Quality](https://modelsaar.com/docs/plans/measured-routing-quality/): The measured-routing milestone, completed in October 2026: the current revision's routing evaluated on the GX10 with separate calibration and held-out splits and fixed-model, rule, random and oracle baselines; the optional classifier comparison was run once on 2026-10-25 — the tested configuration failed its timeout criteria and stays off (not a causal on-versus-off result).
-- [Release process and readiness](https://modelsaar.com/docs/release/): How a versioned release is produced and what is ready for the first tagged alpha release.
+- [Release process and readiness](https://modelsaar.com/docs/release/): How a versioned release is produced, and the execution record of the first version tag, v0.2.0.
 - [Open WebUI](https://modelsaar.com/docs/clients/open-webui/): Connecting Open WebUI to ModelSaar.
 - [OpenClaw](https://modelsaar.com/docs/clients/openclaw/): Connecting OpenClaw to ModelSaar.
 - [OpenCode](https://modelsaar.com/docs/clients/opencode/): Connecting OpenCode (V1 and V2 config schemas) to ModelSaar.
 - [Hermes Agent](https://modelsaar.com/docs/clients/hermes/): Connecting NousResearch Hermes Agent to ModelSaar.
+- [OpenAI and Anthropic SDKs](https://modelsaar.com/docs/clients/sdk-protocols/): Using the official OpenAI (Chat Completions or Responses) and Anthropic SDKs against ModelSaar 0.2, and what has been run.
 - [Odysseus](https://modelsaar.com/docs/clients/odysseus/): Connecting Odysseus to ModelSaar: the session_id / cache_prompt compatibility contract.
 - [Changelog](https://modelsaar.com/docs/changelog/): What changed in each ModelSaar revision.
 - [Contributing](https://modelsaar.com/docs/contributing/): How to report problems, propose changes and run the test suite.

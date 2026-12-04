@@ -1,5 +1,30 @@
 # Roadmap
 
+## Status, 2026-12-05: version `v0.2.0`
+
+`v0.2.0` is the first stable version tag (annotated tag on `main` commit
+`31b8dc68de6a5a14b93a959391702920ac423f5d`; the project stays alpha — the tag fixes a version, it does not
+change the evidence level of any feature).
+
+* **Distribution:** PyPI `modelsaar==0.2.0` (published by `release.yml` through Trusted Publishing; checked
+  on 2026-12-05 — the wheel `11da689e…4e541c53` and sdist `49c462cc…aabb1944` have the SHA-256 digests the
+  workflow's build job printed, and a fresh `pip install modelsaar==0.2.0` reports `modelsaar 0.2.0`); the
+  one-line installer, which pins the tagged commit; the tag itself. The workflow also pushed a
+  linux/amd64 + linux/arm64 image (`ghcr.io/gopalasubramanium/modelsaar:v0.2.0`, manifest
+  `sha256:fb8633d09c6a666fd024719f0d22557d639e20ee139a0fa3a0377a4bfee01055` in the workflow log); that it
+  resolves without a GitHub login is recorded in the GitHub release text by the release operator.
+* **Run live on the tagged commit** (operator-reported canary on the GX10, isolated from the production
+  service; `docs/live-runs/2026-12-05-gx10-0.2.0-canary/`): installer install → upgrade → rollback with
+  configuration and keys intact, and seven small protocol requests (chat, streamed chat, continuation probe
+  and replay, `/v1/responses`, `/v1/messages`, both official SDKs). No quality or performance claim.
+* **Fixture-tested only:** everything else introduced in 0.2 (list under "Later milestones" below; evidence
+  level per item in `docs/roadmap-matrix.md`).
+* **Known cosmetic defect of the 0.2.0 files:** the README packaged into the release (and so the PyPI
+  project description) still opens with the status line written before the release (it says that nothing is tagged or packaged).
+  Published files are immutable; the repository README is corrected and the next release will carry it.
+
+The sections below are kept as dated history.
+
 ## Status, 2026-10-14
 
 Done (evidence in `CHANGELOG.md`, `docs/verification-report.md` and the repository's CI runs):
@@ -29,7 +54,7 @@ optional classifier off/on comparison. Plan and commands: `docs/plans/measured-r
 run starts only with the owner's approval of a GX10 window; the simpler router stays if extra
 classification does not demonstrate value.
 
-## Later milestones (not implemented)
+## Later milestones (each item states whether it is implemented)
 
 Each with its own tests before being described as supported:
 
@@ -41,10 +66,12 @@ Each with its own tests before being described as supported:
   answer quality, not the classifier decision rule. Offered as the opt-in GitHub-only release candidates
   `v0.1.0-rc.1` (pre-release tag; code identical to `6075cdcf…`) and `v0.1.0-rc.2` (adds the
   `continuation` probe and the corrected `422` remedy; README "Release candidate: decision
-  models"; modelsaar.com/preview/decision-models/); the default
-  installer pin is unchanged.
-* **Implemented on branch `roadmap/v0.2` (staged candidate `v0.2.0-rc.1`, 2026-12-05; fixture-tested, nothing
-  run on real models; evidence per item in `docs/roadmap-matrix.md`):**
+  models"; modelsaar.com/preview/decision-models/, now an archived guide). At the time
+  the installer pin was left unchanged; since `v0.2.0` the installer pins the tagged commit, which includes
+  these features.
+* **Released in `v0.2.0` (2026-12-05). Fixture-tested; of this list only the stateless Responses and
+  Messages translations have also been exercised on real models (seven requests on the tagged commit, see
+  the status section at the top). Evidence per item in `docs/roadmap-matrix.md`:**
   * Responses API (stateless subset) and Anthropic Messages as fail-closed translations (`docs/protocols.md`).
   * Exact chat-template tokenization for vLLM and llama.cpp; served-context detection (vLLM, llama.cpp, Ollama
     `/api/ps` on the residency refresh, `default_context_length`, opt-in `remember_served_context`).
@@ -63,4 +90,3 @@ Each with its own tests before being described as supported:
 * **Explicit non-goals:** hosted tools, the Conversations API and background Responses; running a layout
   model inside the gateway; free-text ensembles; a cluster scheduler; automatic model eviction or
   downloads; exploration (bandits) in learning.
-* PyPI package and container image publication (requires separate authorization).

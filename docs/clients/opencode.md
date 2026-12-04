@@ -11,7 +11,8 @@ Test status: configuration keys **documented**; live OpenCode tool round trip **
 
 File: `~/.config/opencode/opencode.json` (global) or `./opencode.json` (project); JSON or JSONC.
 Top-level **`provider`** (singular). Use `npm: "@ai-sdk/openai-compatible"` → Chat Completions
-(`@ai-sdk/openai` defaults to the Responses API, which ModelSaar does not implement). Include `/v1`.
+(`@ai-sdk/openai` defaults to the Responses API; from 0.2 ModelSaar implements a stateless subset of it —
+`docs/protocols.md` — which has not been run with OpenCode, so this guide stays on Chat Completions). Include `/v1`.
 Models are declared manually.
 
 ```jsonc

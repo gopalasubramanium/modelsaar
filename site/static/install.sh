@@ -15,7 +15,8 @@
 #      It NEVER runs `pip install --user` into the OS interpreter, never uses sudo, never touches an
 #      EXTERNALLY-MANAGED marker and never uses --break-system-packages.
 #   2. installs the ModelSaar package from the GitHub source archive of the PINNED COMMIT below (a reviewed
-#      revision of the development preview; no release has been tagged and no package is published). Git is
+#      revision whose CI checks passed; from v0.2.0 the pin is the commit a version tag points to, and the
+#      same version is on PyPI — this script still installs by commit so the pin is immutable). Git is
 #      not required.
 #   3. runs `modelsaar init` if you have no configuration yet (looks for Ollama on 127.0.0.1:11434 and the
 #      other documented loopback ports; writes ~/.modelsaar/config.yaml and private keys, mode 600);

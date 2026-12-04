@@ -1,6 +1,6 @@
 # ModelSaar
 
-**Status: public alpha** — pinned candidate commits; no stable release, no PyPI package or container image. The GitHub-only **release candidates** `v0.1.0-rc.1` and `v0.1.0-rc.2` (pre-releases for testing the opt-in decision-model features; rc.2 adds the `continuation` probe) are described below; see `docs/verification-report.md` for what has and has not been executed and `docs/roadmap.md` for scope.
+**Status: public alpha.** Current version: **`v0.2.0`** (2026-12-05; the first stable version tag) — on PyPI as [`modelsaar==0.2.0`](https://pypi.org/project/modelsaar/0.2.0/), through the one-line installer on modelsaar.com, or from the tag ([release notes](docs/releases/v0.2.0.md)). "Stable" names the tag, not the maturity: see `docs/roadmap-matrix.md` for what is fixture-tested and what has run on real hardware, `docs/verification-report.md` for what has and has not been executed, and `docs/roadmap.md` for scope. The earlier GitHub-only release candidates `v0.1.0-rc.1` and `v0.1.0-rc.2` are historical; their decision-model features are part of 0.2.0.
 
 [![ci](https://github.com/gopalasubramanium/modelsaar/actions/workflows/ci.yml/badge.svg)](https://github.com/gopalasubramanium/modelsaar/actions/workflows/ci.yml)
 
@@ -51,9 +51,13 @@ what is fixture-tested and what has run on real hardware). Ways to install it:
 git clone https://github.com/gopalasubramanium/modelsaar.git && cd modelsaar && git checkout v0.2.0
 python3 -m venv .venv && . .venv/bin/activate && pip install .
 
-# 2. From PyPI / as a container image — published by the release workflow for the tag; check that the
-#    version exists before relying on it (https://pypi.org/project/modelsaar/, ghcr.io/gopalasubramanium/modelsaar)
-pip install modelsaar==0.2.0
+# 2. From PyPI (https://pypi.org/project/modelsaar/0.2.0/ — checked on 2026-12-05: the published wheel and
+#    sdist have the SHA-256 digests the release workflow printed; a fresh install reports `modelsaar 0.2.0`)
+python3 -m venv ~/modelsaar-env && ~/modelsaar-env/bin/pip install modelsaar==0.2.0
+
+# 3. As a container image — pushed by the release workflow for the tag (linux/amd64, linux/arm64; manifest
+#    sha256:fb8633d09c6a…, from the workflow log). The GitHub release page records that it resolved without a
+#    GitHub login at publication (checked by the release operator).
 docker run -v modelsaar-data:/data -v ./config.yaml:/data/config.yaml:ro -p 127.0.0.1:8484:8484 ghcr.io/gopalasubramanium/modelsaar:v0.2.0
 ```
 
@@ -68,7 +72,11 @@ replica scheduling and `modelsaar learn` ([cascades and learning](docs/cascades-
 `modelsaar judge` ([evaluation](docs/evaluation.md)). All of it is additive or opt-in: a 0.1 configuration
 runs unchanged. One table gives the evidence level of every item: [docs/roadmap-matrix.md](docs/roadmap-matrix.md).
 
-## Release candidate: decision models (`v0.1.0-rc.2`; opt-in, experimental — not a stable release)
+## Decision models: the October 2026 release candidates (historical; the features are in 0.2.0)
+
+> **Archived section.** `v0.1.0-rc.1` and `v0.1.0-rc.2` were GitHub-only pre-releases. Everything they
+> introduced ships in `v0.2.0` and stays opt-in and experimental, so a 0.2.0 installation needs neither the
+> tag nor the separate checkout shown below. The packaging statements in this section describe October 2026.
 
 `POST /v1/decisions` (typed questions answered by a decision model such as Ollama's `nimble`, `clef` or
 `laya` through its native `/v1/systemone` API) and the routing classifier's `mode: decision` were merged on
@@ -80,11 +88,11 @@ requests (`docs/live-runs/2026-10-28-decision-preview-smoke/`); nothing about an
 benefit is claimed. The continuation probe establishes protocol acceptance of `reasoning_content` in the
 assistant history, not semantic continuity; it was run live once from `v0.1.0-rc.2` against `ollama/qwen3.8:latest`
 (Ollama 0.40.5) and reported `supported` (`docs/live-runs/2026-10-29-rc2-continuation-probe/`; one deployment,
-no override, nothing about other models or a real client's follow-up turn). A candidate is GitHub-only: no PyPI package, no container image, and the package
-version stays `0.1.0` (`docs/release.md`, "GitHub-only pre-releases"). The one-line installer still pins
-an earlier commit and is unchanged — do not point it at the candidate, that would replace a stable
-installation. To try the candidate side by side with a stable install, use the ordinary source install
-at the tag with its own home:
+no override, nothing about other models or a real client's follow-up turn). A candidate was GitHub-only: no PyPI package, no container image, and its package
+version stayed `0.1.0` (`docs/release.md`, "GitHub-only pre-releases"); the one-line installer of that time
+pinned an earlier commit (today it pins the commit tagged `v0.2.0`, which contains these features). To
+reproduce a candidate exactly as it was tested, side by side with another installation, use the ordinary
+source install at its tag with its own home:
 
 ```bash
 git clone https://github.com/gopalasubramanium/modelsaar.git modelsaar-preview && cd modelsaar-preview
@@ -105,7 +113,7 @@ Prerequisites: Python 3.10+, and a running local inference server with at least 
 (Ollama is the first-class path; any OpenAI-compatible server works with declared models).
 
 ```bash
-# 1. install from source (no PyPI package is published yet)
+# 1. install from source (or, without a checkout: pip install modelsaar==0.2.0 in a virtual environment)
 git clone https://github.com/gopalasubramanium/modelsaar.git && cd modelsaar
 python3 -m venv .venv && . .venv/bin/activate      # or: uv venv && . .venv/bin/activate
 pip install -e .                                   # or: uv pip install -e .

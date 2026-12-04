@@ -19,7 +19,8 @@
 7. Update `docs/installation.md` to mention `pip install modelsaar` and the image once they exist.
 
 Publishing to PyPI/GHCR and creating the public repository are owner decisions; the repository was
-made public on 2026-10-11 with the owner's authorization.
+made public on 2026-10-11 with the owner's authorization, and the first version, `v0.2.0`, was tagged and
+published on 2026-12-05 with it (procedure and execution record below).
 
 ## GitHub-only pre-releases (`vX.Y.Z-rc.N`)
 
@@ -33,9 +34,11 @@ being tested and what the evidence does and does not show. It is for testers who
   an image. The package version in `pyproject.toml` / `src/modelsaar/__init__.py` is **not** bumped for
   a candidate (`modelsaar --version` keeps printing the base version, `0.1.0` for `v0.1.0-rc.1`); the
   tag is the only marker. Steps 2–7 above are for the stable tag that may follow.
-* **The installer pin does not move.** `site/static/install.sh` keeps pinning the stable candidate
-  commit; a release candidate is tried from a source install at the tag, in its own directory and with
-  its own `MODELSAAR_HOME`, side by side with a stable installation (README, "Release candidate").
+* **The installer pin does not move for a candidate.** `site/static/install.sh` keeps pinning the commit of
+  the latest stable tag (`v0.2.0` since 2026-12-05; before that, a reviewed commit of `main`); a release
+  candidate is tried from a source install at the tag, in its own directory and with its own
+  `MODELSAAR_HOME`, side by side with a stable installation (README, "Decision models: the October 2026
+  release candidates").
 * **How it is created** (owner or owner-authorised): on the exact `main` commit, after its push CI is
   green — `git tag -a vX.Y.Z-rc.N <commit>`, push that one tag (never force), confirm that no
   `release` workflow run was triggered, `gh release create vX.Y.Z-rc.N --verify-tag --prerelease
@@ -69,6 +72,21 @@ If PyPI's Trusted Publisher is not configured when the tag is pushed, the `pypi`
 still run (they depend on `build` only); re-running the failed job after configuring the publisher publishes the
 same artifacts. The tag, the GitHub release and the image never depend on PyPI.
 
+#### Execution record for `v0.2.0` (as of 2026-12-05)
+
+| # | result |
+|---|---|
+| 1 | PR #25 merged as `eecf630` (reviewed head `f2a2cd4`, tree identical) |
+| 2 | PR #26 merged as `31b8dc68de6a5a14b93a959391702920ac423f5d` (reviewed head `c61ae14`, tree identical); push CI on that commit green, 12/12 |
+| 3 | Trusted Publisher and the `pypi` environment confirmed by the operator; isolated install → upgrade → rollback and the seven live checks run on exactly `31b8dc68…` (`docs/live-runs/2026-12-05-gx10-0.2.0-canary/`, operator-reported) |
+| 4 | annotated tag `v0.2.0` (object `8e4e442d546e8023f62e957a0e506b8506ae0d01`) pushed by the operator; `release.yml` run 47398483224: `build`, `pypi`, `image` (amd64), `image` (arm64), `image-manifest` all green |
+| 5 | GitHub release `v0.2.0` published by the operator. PyPI: wheel sha256 `11da689e…4e541c53`, sdist sha256 `49c462cc…aabb1944`, both equal to the build job's `sha256sum`; fresh `pip install modelsaar==0.2.0` → `modelsaar 0.2.0`. Image: manifest `sha256:fb8633d0…fee01055` with linux/amd64 and linux/arm64 in the `image-manifest` log; anonymous resolution stated in the release text by the operator |
+| 6 | site/installer PR #27 (pin = `31b8dc68…`); `gh-pages` publication follows its merge — see `BUILD-INFO.json` on the served site for the commit actually published |
+| 7 | production rollout: the operator's step, after the published installer is verified; not recorded here until done |
+
+One defect found after publication: the README packaged into 0.2.0 (the PyPI project description) still
+opens with the pre-release status line. It is corrected in the repository; published files are not replaced.
+
 ### Isolated validation on the target host before cutover
 
 Never against the production home or port. A second installation next to production:
@@ -98,10 +116,11 @@ previous environment is retained. Manual rollback is the same command with the p
 touched by either direction; `CONFIG_VERSION` is 1 in both 0.1 and 0.2, and the state database is only added
 to (new tables are created on first use of an opt-in feature), so a rollback finds the files it wrote.
 
-## Readiness for the first versioned alpha release (checked 2026-10-14)
+## Readiness for the first versioned alpha release (checked 2026-10-14; historical)
 
-A list against the steps above. Tagging, PyPI and GHCR publication remain separate owner decisions;
-`release.yml` is not triggered by anything in this list.
+**Superseded on 2026-12-05:** the first version tag is `v0.2.0`, published as recorded above. The list below
+is the readiness check as it stood on 2026-10-14, kept for the record; at that time tagging, PyPI and GHCR
+publication were separate owner decisions and `release.yml` was not triggered by anything in the list.
 
 | step | state | what remains |
 |---|---|---|

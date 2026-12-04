@@ -5,8 +5,8 @@ and (2) the later roadmap. Scope is kept separate on purpose: the first release 
 `v0.1.0-rc.*` candidates were cut from; roadmap rows are later work and say exactly what kind of evidence
 they have. Evidence levels: **F** fixture-tested in CI (controlled fake backend, real HTTP), **S** real
 client library or installed entry point against simulated models, **L** live on real models/hardware,
-**NOT RUN** runnable procedure exists but was not executed. Rows changed on branch `roadmap/v0.2` are
-marked ◆ with the commit that introduced them (see `CHANGELOG.md`).
+**NOT RUN** runnable procedure exists but was not executed. Rows added or changed for 0.2 — released as
+`v0.2.0` on 2026-12-05 — are marked ◆ (see `CHANGELOG.md`).
 
 ## 1. First release — milestones A–D (build prompt §17)
 
@@ -58,8 +58,8 @@ official SDKs) on one model. Every other row below remains **F** only.
 | R10 ◆ | Cascades/ensembles; distributed scheduling | **implemented, each opt-in or explicit**: cascades (structural escalation); **bounded ensembles over closed choices** (`POST /v1/vote`, guardrail ensembles; never free text); **replica scheduling across hosts** (`routing.replica_scheduling: least_loaded`, spill-over on admission refusal) | F: `tests/test_cascade.py`, `tests/test_ensembles.py`, `tests/test_replica_scheduling.py` | benefit on real traffic / two real hosts: NOT RUN. Non-goals: free-text ensembles, a cluster scheduler (work stealing, model placement) |
 | R11 ◆ | Opt-in adaptive learning (versioning, holdout, privacy, rollback) | **implemented, opt-in** (`learning.enabled`): metadata-only outcomes (`POST /v1/feedback`, structural failures), versioned policies, holdout-gated activation, rollback, purge; evidence label `learned:v<N>` (`docs/cascades-and-learning.md`) | F: `tests/test_learning.py` | real traffic: NOT RUN; no exploration by design |
 | R12 ◆ | Optional LLM-judge scorers | **implemented as a separate pass** (`modelsaar judge`): identity, bias, cost and the judge's agreement with exact scorers disclosed; never merged into eval scores or routing; the reviewed harness/scorer are byte-identical (`docs/evaluation.md`) | F: `tests/test_judge.py` (scripted judge) | a real judge model: NOT RUN |
-| R13 | PyPI package and container image | **staged, not executed** — needs separate release authority | `release.yml` (stable tags only) | owner: Trusted Publisher + `pypi` environment, then a stable tag |
-| R14 | Stable release / installer pin move / production GX10 cutover | **staged, not executed** | `docs/release.md` | owner decisions |
+| R13 | PyPI package and container image | **published for `v0.2.0`** (2026-12-05, release run 47398483224): PyPI `modelsaar==0.2.0`; `ghcr.io/gopalasubramanium/modelsaar:v0.2.0` (linux/amd64, linux/arm64) | `release.yml`; `scripts/artifact-check.sh`; CI `package`, `container`, `container-arm64` | PyPI digests equal the workflow's and a fresh install was run (checked); the image's anonymous pull is operator-reported in the release text, not re-run by the project's CI |
+| R14 | Stable release / installer pin move / production GX10 cutover | **tag `v0.2.0` and GitHub release: done** (2026-12-05); **installer pin: moved to the tagged commit** (site PR #27; live once `gh-pages` is published); **production cutover: not recorded here** — the operator's step | `docs/release.md` ("Execution record") | production cutover and its post-checks |
 
 Backlog rows that are not features (`docs/backlog-post-alpha.md`): macOS sandbox default, recorded
 real-client workflows, real-model embeddings, vLLM/llama.cpp live run, website copy.
