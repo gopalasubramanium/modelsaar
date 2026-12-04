@@ -16,6 +16,7 @@ if [ ! -d "$DIST" ] || [ -z "$(ls "$DIST" 2>/dev/null)" ]; then
   "$WORK/build/bin/python" -m build -q -o "$DIST" . >/dev/null
   "$WORK/build/bin/twine" check "$DIST"/* | sed 's/\x1b\[[0-9;]*m//g'
 fi
+DIST="$(cd "$DIST" && pwd -P)"   # absolute: the installs below run from another directory
 WHL="$(ls "$DIST"/modelsaar-"$WANT"-*.whl)"; SDIST="$(ls "$DIST"/modelsaar-"$WANT".tar.gz)"
 echo "artifacts: $(basename "$WHL") $(sha256sum "$WHL" | cut -c1-16)…  $(basename "$SDIST") $(sha256sum "$SDIST" | cut -c1-16)…"
 cd "$WORK"   # away from the source tree: only the installed package can be imported
