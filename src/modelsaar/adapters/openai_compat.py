@@ -147,6 +147,20 @@ class OpenAICompatAdapter(BaseAdapter):
             deps.append(dep)
         return deps
 
+    async def embed_media(self, dep: Deployment, part: dict[str, Any], timeout: float | None = None) -> UpstreamResponse:
+        mode = self.cfg.multimodal_embeddings
+        if mode == "none" or (mode == "auto" and self.flavor != "vllm"):
+            raise AdapterError(
+                f"backend {self.cfg.id}: image/audio embeddings are not enabled for this OpenAI-compatible server "
+                f"(detected flavour {self.flavor}); set backends[].multimodal_embeddings: vllm_chat if it implements vLLM's "
+                "chat-style embeddings request",
+                status=501,
+                kind="unsupported",
+            )
+        # vLLM's documented chat-style embeddings request: one prompt (here one media part) -> one vector.
+        body = {"model": dep.model, "messages": [{"role": "user", "content": [part]}], "encoding_format": "float"}
+        return await self._post_json("/embeddings", body, timeout=timeout)
+
     # ---- llama-swap composition: residency from /running, per-model unload ----
     @property
     def reports_residency(self) -> bool:  # type: ignore[override]

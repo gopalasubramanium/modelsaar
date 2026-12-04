@@ -29,7 +29,7 @@ class EligibilityResult:
 # Capabilities a live probe can establish (``modelsaar probe <deployment> --which <capability>``). Kept in
 # step with ``probes.PROBE_NAMES`` minus the latency measurement (checked by a unit test); the remedy text
 # must never point at a probe that does not exist.
-_PROBEABLE = frozenset({"streaming", "tools", "parallel_tools", "json_object", "json_schema", "vision", "continuation"})
+_PROBEABLE = frozenset({"streaming", "tools", "parallel_tools", "json_object", "json_schema", "vision", "continuation", "audio_in"})
 
 
 def _cap_check(dep: Deployment, key: str, label: str, ex: Exclusion) -> None:

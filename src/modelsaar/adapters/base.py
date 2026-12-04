@@ -199,6 +199,14 @@ class BaseAdapter:
     async def embeddings(self, dep: Deployment, body: dict[str, Any], timeout: float | None = None) -> UpstreamResponse:
         raise NotImplementedError
 
+    async def embed_media(self, dep: Deployment, part: dict[str, Any], timeout: float | None = None) -> UpstreamResponse:
+        """Embed ONE inline image or audio content part. Backends without a verified wire contract refuse."""
+        raise AdapterError(
+            f"the {self.type_name} backend path has no verified wire contract for image/audio embeddings",
+            status=501,
+            kind="unsupported",
+        )
+
     async def decide(
         self,
         dep: Deployment,

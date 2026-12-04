@@ -138,6 +138,10 @@ class BackendConfig(StrictModel):
     # observed loaded - leave this off when the runtime's settings change often.
     remember_served_context: bool = False
     lifecycle: LifecycleConfig = LifecycleConfig()
+    # openai_compatible only. How image/audio items are sent to an embedding model: "vllm_chat" is vLLM's
+    # documented chat-style embeddings request (POST /v1/embeddings with `messages`); "auto" uses it when
+    # the server is detected as vLLM; "none" refuses media items for this backend.
+    multimodal_embeddings: Literal["auto", "vllm_chat", "none"] = "auto"
 
     @field_validator("base_url")
     @classmethod
@@ -291,6 +295,9 @@ class EmbeddingContract(StrictModel):
     # Optional expected identity (digest / revision) every member must match.
     identity: str | None = None
     note: str = ""
+    # Input modalities of this index contract. Text-only by default: an image or audio item is refused
+    # unless the contract lists the modality (and the deployment and backend path can embed it).
+    modalities: tuple[Literal["text", "image", "audio"], ...] = ("text",)
 
     @model_validator(mode="after")
     def _check(self) -> EmbeddingContract:
@@ -318,6 +325,48 @@ class AdmissionConfig(StrictModel):
     queue_timeout_s: float = 30.0
 
 
+class GuardrailPipelineConfig(StrictModel):
+    """``POST /v1/guardrails``. The guardian block follows the structure documented for IBM Granite
+    Guardian (mode instruction, ``### Criteria:``, ``### Scoring Schema:``; block sent as the final user
+    message). Its wording belongs to the judge model: adjust it to the model card you verified."""
+
+    # Named criteria the operator vouches for (name -> criterion text). The gateway ships none.
+    criteria: dict[str, str] = Field(default_factory=dict)
+    template: str = (
+        "<guardian>{mode}\n\n### Criteria: {criteria}\n\n"
+        "### Scoring Schema: If the last {target}'s text meets the criteria, return 'yes'; otherwise, return 'no'."
+    )
+    think_instruction: str = "<think>"
+    no_think_instruction: str = "<no-think>"
+    max_criteria: int = Field(default=8, ge=1, le=32)
+    max_output_tokens: int = Field(default=64, ge=8, le=4096)
+    max_output_tokens_think: int = Field(default=1024, ge=64, le=16384)
+
+    @field_validator("template")
+    @classmethod
+    def _tpl(cls, v: str) -> str:
+        for ph in ("{mode}", "{criteria}", "{target}"):
+            if ph not in v:
+                raise ValueError(f"pipelines.guardrail.template must contain {ph}")
+        return v
+
+
+class OcrPipelineConfig(StrictModel):
+    """``POST /v1/ocr``: recognition stage only (no layout analysis). Task -> the model's task-prefix prompt."""
+
+    task_prompts: dict[str, str] = Field(
+        default_factory=lambda: {"text": "Text Recognition:", "table": "Table Recognition:", "formula": "Formula Recognition:"}
+    )
+    max_regions: int = Field(default=16, ge=1, le=256)
+    max_output_tokens: int = Field(default=4096, ge=16, le=65536)
+    max_image_bytes: int = Field(default=8_000_000, ge=1024, le=64_000_000)
+
+
+class PipelinesConfig(StrictModel):
+    guardrail: GuardrailPipelineConfig = GuardrailPipelineConfig()
+    ocr: OcrPipelineConfig = OcrPipelineConfig()
+
+
 class Config(StrictModel):
     version: int = CONFIG_VERSION
     server: ServerConfig = ServerConfig()
@@ -340,6 +389,7 @@ class Config(StrictModel):
     embeddings: tuple[EmbeddingContract, ...] = ()
     admission: AdmissionConfig = AdmissionConfig()
     observability: ObservabilityConfig = ObservabilityConfig()
+    pipelines: PipelinesConfig = PipelinesConfig()
 
     # Set by the loader; not part of the file.
     config_path: str | None = Field(default=None, exclude=True)

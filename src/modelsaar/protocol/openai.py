@@ -250,6 +250,50 @@ def parse_embeddings_request(body: dict[str, Any]) -> EmbeddingsRequest:
         raise ProtocolError(f"invalid embeddings request: {first.get('msg')}") from e
 
 
+def embedding_media_items(body: dict[str, Any]) -> list[dict[str, Any]] | None:
+    """Multimodal embedding input. ``input`` may be a list whose items are strings or typed objects —
+    ``{"type": "text", "text"}``, ``{"type": "image_url", "image_url": {"url": "data:..."}}``,
+    ``{"type": "input_audio", "input_audio": {"data", "format"}}`` — one vector per item. Returns the
+    normalised items when at least one object item is present, None for the plain text contract.
+    Media must be inline: the gateway fetches nothing. Video is not accepted."""
+    inp = body.get("input")
+    if not isinstance(inp, list) or not any(isinstance(x, dict) for x in inp):
+        return None
+    out: list[dict[str, Any]] = []
+    for i, x in enumerate(inp):
+        loc = f"input[{i}]"
+        if isinstance(x, str):
+            out.append({"modality": "text", "text": x})
+            continue
+        if not isinstance(x, dict):
+            raise ProtocolError(f"{loc}: items must be strings or typed objects when media items are present", param=loc)
+        t = x.get("type")
+        if t == "text" and isinstance(x.get("text"), str) and not set(x) - {"type", "text"}:
+            out.append({"modality": "text", "text": x["text"]})
+        elif t == "image_url":
+            iu = x.get("image_url")
+            url = iu.get("url") if isinstance(iu, dict) else None
+            if not isinstance(url, str) or set(x) - {"type", "image_url"} or set(iu) - {"url"}:
+                raise ProtocolError(f"{loc}: image_url item requires image_url.url only", param=loc)
+            if not url.startswith("data:image/"):
+                raise ProtocolError(f"{loc}: only inline data:image/... URLs are embedded; the gateway never fetches media", param=loc, code="unsupported_image_source")
+            out.append({"modality": "image", "part": {"type": "image_url", "image_url": {"url": url}}})
+        elif t == "input_audio":
+            ia = x.get("input_audio")
+            if not isinstance(ia, dict) or not isinstance(ia.get("data"), str) or not isinstance(ia.get("format"), str) or set(ia) - {"data", "format"} or set(x) - {"type", "input_audio"}:
+                raise ProtocolError(f"{loc}: input_audio item requires inline input_audio.data and .format", param=loc)
+            out.append({"modality": "audio", "part": {"type": "input_audio", "input_audio": {"data": ia["data"], "format": ia["format"]}}})
+        else:
+            raise ProtocolError(
+                f"{loc}: unsupported embedding input type {t!r} (supported: text, image_url, input_audio; video and files are not embedded)",
+                param=loc,
+                code="unsupported_content_type",
+            )
+    if len(out) > 64:
+        raise ProtocolError("at most 64 items per multimodal embeddings request", param="input")
+    return out
+
+
 def error_body(message: str, code: str = "invalid_request_error", param: str | None = None, **extra: Any) -> dict:
     err: dict[str, Any] = {"message": message, "type": code, "param": param, "code": code}
     err.update(extra)

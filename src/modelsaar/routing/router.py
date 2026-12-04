@@ -25,6 +25,7 @@ from .decision import Decision
 from .eligibility import filter_deployments
 from .requirements import Requirements, analyze_chat
 from .scoring import rank
+from .tokens import estimate_chat_tokens
 
 log = logging.getLogger("modelsaar.router")
 
@@ -841,6 +842,74 @@ class Router:
         return dec
 
     # ------------------------------------------------------------------ #
+    def route_role(self, role: str, endpoint: str, requested: str, chat_body: dict[str, Any], needs_vision: bool, signal: str) -> Decision:
+        """Choose a special-purpose deployment (``guardrail`` / ``ocr``) for a pipeline endpoint: an explicit
+        deployment id with that role, or ``auto`` -> every deployment of the role that passes the hard
+        filters (enabled, healthy, locality, memory feasibility, effective context for ``chat_body``, vision
+        when images are sent), resident first, then by id. Chat aliases are not valid here and a chat
+        deployment is never substituted: role mismatch is a hard exclusion."""
+        t0 = time.monotonic()
+        dec = Decision(config_hash=self.cfg.config_hash, registry_version=self.registry.version, endpoint=endpoint)
+        dec.requested_model = requested
+        req = Requirements(role=role, needs_vision=needs_vision)
+        req.tokens = estimate_chat_tokens(chat_body, self.cfg.routing.token_estimate, False)
+        req.signals.append(signal)
+
+        def fail(outcome: str, reason: str, remedy: str, record: bool = True) -> NoEligibleDeployment:
+            dec.outcome = outcome
+            dec.reasons.append(reason)
+            dec.remedies.append(remedy)
+            dec.requirements = req.as_dict()
+            dec.overhead_ms = (time.monotonic() - t0) * 1000
+            if record:
+                self._record(dec)
+            return NoEligibleDeployment(dec)
+
+        if requested == "auto":
+            candidates = [d for d in self.registry.all() if d.role == role]
+            if not candidates:
+                raise fail(
+                    "no_eligible",
+                    f"no deployment with role {role} is registered",
+                    f"install a {role} model the catalogue recognises, or set deployments[].role: {role} for the model that serves this purpose",
+                )
+        else:
+            alias_name, explicit = self.resolve_model(requested)
+            if explicit is None:
+                raise fail(
+                    "unknown_model",
+                    f"model {requested!r} is not a known deployment" + (f" (chat aliases are not valid here; use 'auto' or a {role} deployment id)" if alias_name else ""),
+                    f"use 'auto' or the id of a deployment with role {role}",
+                    record=False,
+                )
+            candidates = [explicit]
+            dec.explicit = True
+        res = filter_deployments(candidates, req, self.cfg.security, feasibility=self.admission.feasibility)
+        if needs_vision:
+            keep = []
+            for d in res.eligible:
+                if d.cap("vision") == "supported":
+                    keep.append(d)
+                else:
+                    dec.exclusions[d.id] = [f"request carries an image; capability vision is {d.cap('vision')} for this deployment"]
+            res.eligible = keep
+        dec.exclusions.update(res.blockers_summary())
+        dec.remedies.extend(sorted({r for e in res.exclusions for r in e.remedies}))
+        dec.requirements = req.as_dict()
+        if not res.eligible:
+            raise fail("no_eligible", f"no {role} deployment satisfies all hard requirements", f"see blockers; a chat model is never substituted for a {role} model")
+        res.eligible.sort(key=lambda d: (not d.loaded, d.id))
+        chosen = res.eligible[0]
+        dec.chosen = chosen.id
+        dec.evidence = "explicit" if dec.explicit else "deterministic"
+        dec.reasons.append(
+            f"{role} deployment {'requested explicitly' if dec.explicit else 'selected among ' + str(len(res.eligible)) + ' eligible'}; "
+            f"{chosen.id} ({'resident' if chosen.loaded else 'not resident'})"
+        )
+        dec.overhead_ms = (time.monotonic() - t0) * 1000
+        dec.outcome = "routed"
+        return dec
+
     async def route_decisions(self, body: dict[str, Any], caller_id: str, needs_vision: bool = False) -> Decision:
         """Choose the decision model for ``POST /v1/decisions``: an explicit deployment id (or bare model
         name) with ``role == "decision"``, or ``auto`` → every decision-role deployment that passes the

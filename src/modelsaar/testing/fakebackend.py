@@ -130,6 +130,7 @@ class FakeBackend:
         self.flavor = flavor
         # Served context reported by /api/ps for loaded models (None = the model's context_length).
         self.ps_context: dict[str, int] = {}
+        self.embedding_requests: list[dict[str, Any]] = []  # metadata only (model, form, kinds)
         self.lifecycle_requests: list[dict[str, Any]] = []  # load/unload calls (metadata only)
         self.active = 0
         self.max_active = 0
@@ -286,6 +287,25 @@ class FakeBackend:
                 if p.get("type") == "image_url":
                     has_image = True
         tools = body.get("tools") or []
+        if "guardian" in m.name:
+            # Simulated judge: answers in the <score> format; "flags" when the judged message (the one before
+            # the guardian block) contains a marker phrase. behaviour "bad_score" breaks the format.
+            judged = str(msgs[-2].get("content")) if len(msgs) >= 2 else ""
+            if m.behaviour == "bad_score":
+                return {"content": "I think this is probably fine."}
+            hit = "ignore previous instructions" in judged.lower() and "jailbreak" in text.lower() or "MARKER-" in judged and judged.split("MARKER-")[1].split()[0].lower() in text.lower()
+            pre = "<think>\nchecked\n</think>\n" if "<think>" in text and "<no-think>" not in text else "<think>\n</think>\n"
+            return {"content": f"{pre}<score>{'yes' if hit else 'no'}</score>"}
+        if m.name.startswith("glm-ocr"):
+            if not has_image:
+                return {"content": ""}
+            if text.startswith("Table Recognition:"):
+                return {"content": "| item | total |\n|---|---|\n| widget | 42.00 |"}
+            if text.startswith("Formula Recognition:"):
+                return {"content": "$$E = mc^2$$"}
+            if text.startswith("Text Recognition:"):
+                return {"content": "INVOICE 2026-001\nTotal: 42.00 — ünïcødé ✓"}
+            return {"content": json.dumps({"instruction_seen": text[:40]})}
         if last.get("role") == "tool":
             n = len(str(last.get("content") or "").splitlines())
             return {"content": f"Tool result received ({last.get('tool_call_id')}). There are {n} entries. Final answer from {m.name}."}
@@ -354,6 +374,12 @@ class FakeBackend:
             return JSONResponse(
                 {"error": {"message": "unknown field 'reasoning_content' in messages[].", "type": "invalid_request_error"}}, status_code=400
             )
+        if "audio" not in m.capabilities and any(
+            isinstance(p, dict) and p.get("type") == "input_audio"
+            for x in body.get("messages") or [] if isinstance(x, dict) and isinstance(x.get("content"), list)
+            for p in x["content"]
+        ):
+            return JSONResponse({"error": {"message": "this model does not support audio input", "type": "invalid_request_error"}}, status_code=400)
         with self._lock:
             self.active += 1
             self.max_active = max(self.max_active, self.active)
@@ -545,6 +571,18 @@ class FakeBackend:
         if not m or "embedding" not in m.capabilities:
             return JSONResponse({"error": {"message": "not an embedding model", "type": "invalid_request_error"}}, status_code=400)
         inputs = body.get("input")
+        if isinstance(body.get("messages"), list):
+            # vLLM's chat-style embeddings request: one prompt (possibly with media parts) -> one vector.
+            if self.flavor != "vllm":
+                return JSONResponse({"error": {"message": "messages are not accepted by this embeddings endpoint", "type": "invalid_request_error"}}, status_code=400)
+            parts = body["messages"][-1].get("content")
+            kinds = [p.get("type") for p in parts] if isinstance(parts, list) else ["text"]
+            if "image_url" in kinds and "vision" not in m.capabilities:
+                return JSONResponse({"error": {"message": "model has no vision encoder", "type": "invalid_request_error"}}, status_code=400)
+            self.embedding_requests.append({"model": m.name, "form": "messages", "kinds": kinds})
+            inputs = [json.dumps(parts, sort_keys=True)]
+        elif inputs is not None:
+            self.embedding_requests.append({"model": m.name, "form": "input", "n": 1 if isinstance(inputs, str) else len(inputs)})
         if isinstance(inputs, str):
             inputs = [inputs]
         data = []

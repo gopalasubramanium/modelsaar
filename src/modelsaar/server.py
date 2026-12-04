@@ -28,6 +28,14 @@ from . import __version__
 from .adapters.base import AdapterError, UpstreamResponse, UpstreamStream
 from .config import Config
 from .lifecycle import LifecycleError
+from .pipelines import (
+    guardrail_chat_body,
+    ocr_chat_body,
+    parse_guardrail_answer,
+    parse_guardrail_request,
+    parse_ocr_answer,
+    parse_ocr_request,
+)
 from .protocol.anthropic import (
     MessagesStreamTranslator,
     chat_to_message,
@@ -37,6 +45,7 @@ from .protocol.anthropic import (
 from .protocol.decisions import decision_answers_problem, parse_decisions_request
 from .protocol.openai import (
     ProtocolError,
+    embedding_media_items,
     error_body,
     parse_chat_request,
     parse_embeddings_request,
@@ -499,6 +508,7 @@ async def embeddings(request: Request) -> Response:
         caller = _require_caller(state, request)
         body = await _read_json(request, state.cfg.server.max_request_bytes)
         parse_embeddings_request(body)
+        media = embedding_media_items(body)
     except ProtocolError as e:
         state.requests_failed += 1
         return _json(e.status, e.body())
@@ -518,6 +528,27 @@ async def embeddings(request: Request) -> Response:
         dec.outcome_detail = problem
         router.record(dec)
         return _json(400, error_body(problem, code="unsupported_contract_option", modelsaar={"request_id": dec.request_id}), headers)
+    if media is not None:
+        # Multimodal items: the contract must list each modality and the deployment must be able to take it.
+        used = sorted({it["modality"] for it in media})
+        allowed = set(contract.modalities) if contract else {"text", "image", "audio"}
+        missing = [m for m in used if m not in allowed]
+        cap_for = {"image": "vision", "audio": "audio_in"}
+        lacking = [f"{m} ({cap_for[m]} is {dep.cap(cap_for[m])})" for m in used if m in cap_for and dep.cap(cap_for[m]) != "supported"]
+        problem = (
+            f"embeddings alias {contract.alias!r} is a {'/'.join(contract.modalities)} contract; it does not accept {', '.join(missing)} items "
+            "(add the modality to embeddings[].modalities only if the index was built with this model's multimodal space)"
+            if missing
+            else f"{dep.id} cannot embed {', '.join(lacking)}; a text-only embedding model is never given media"
+            if lacking
+            else None
+        )
+        if problem:
+            state.requests_failed += 1
+            dec.outcome = "unsupported_contract_option"
+            dec.outcome_detail = problem
+            router.record(dec)
+            return _json(400 if missing else 422, error_body(problem, code="unsupported_contract_option" if missing else "no_eligible_deployment", modelsaar={"request_id": dec.request_id, "deployment": dep.id}), headers)
     try:
         reservation = await router.admission.acquire(dep)
     except AdmissionRejected as e:
@@ -526,18 +557,21 @@ async def embeddings(request: Request) -> Response:
         return _json(e.status, error_body(e.message, code="admission_rejected"), headers)
     try:
         # Same deadline rule as chat: the server request timeout or the backend timeout, whichever is tighter.
-        resp = await adapter.embeddings(dep, body, timeout=state.cfg.server.request_timeout_s)
+        if media is None:
+            resp = await adapter.embeddings(dep, body, timeout=state.cfg.server.request_timeout_s)
+        else:
+            resp = await _embed_items(adapter, dep, media, state.cfg.server.request_timeout_s)
     except AdapterError as e:
         if e.kind == "timeout":
             # The backend may still be computing: hold the slot/memory as uncertain, do not release.
             await reservation.mark_uncertain()
         else:
-            await reservation.release(submitted=e.kind != "connect")
+            await reservation.release(submitted=e.kind not in ("connect", "unsupported"))
         state.requests_failed += 1
-        dec.outcome = "upstream_timeout" if e.kind == "timeout" else "upstream_error"
+        dec.outcome = "upstream_timeout" if e.kind == "timeout" else "unsupported_backend" if e.kind == "unsupported" else "upstream_error"
         dec.outcome_detail = redact(e.message)[:200]
         router.record(dec)
-        return _json(e.status, error_body(redact(e.message), code="upstream_timeout" if e.kind == "timeout" else "upstream_error", modelsaar={"request_id": dec.request_id, "deployment": dep.id}), headers)
+        return _json(e.status, error_body(redact(e.message), code=dec.outcome, modelsaar={"request_id": dec.request_id, "deployment": dep.id}), headers)
     except Exception as e:  # noqa: BLE001 - every failure path must account for the slot
         await reservation.release()
         state.requests_failed += 1
@@ -665,6 +699,191 @@ async def decisions(request: Request) -> Response:
     dec.outcome_detail = f"{int(resp.elapsed_ms)}ms"
     router.record(dec)
     return _json(200, out, headers)
+
+
+# --------------------------------------------------------------------------- #
+# Pipelines with separate results: guardrail verdicts, OCR recognition
+# --------------------------------------------------------------------------- #
+async def _role_call(state: GatewayState, router: Router, dec: Decision, chat_body: dict[str, Any]) -> tuple[dict[str, Any] | None, Response | None]:
+    """One non-streaming inference on the role deployment chosen in ``dec`` under normal admission.
+    Returns (chat completion, None) or (None, error response). The decision is NOT recorded here."""
+    dep = router.registry.get(dec.chosen)  # type: ignore[arg-type]
+    adapter = router.adapters[dep.backend_id]
+    headers = {"X-ModelSaar-Request-Id": dec.request_id, "X-ModelSaar-Deployment": dep.id}
+    diag = {"request_id": dec.request_id, "deployment": dep.id}
+    try:
+        reservation = await router.admission.acquire(dep)
+    except AdmissionRejected as e:
+        dec.outcome, dec.outcome_detail = "admission_rejected", e.message
+        return None, _json(e.status, error_body(e.message, code="admission_rejected", modelsaar=diag), {**headers, "Retry-After": "2"})
+    circuit = router.admission.circuit(dep.backend_id)
+    try:
+        resp = await adapter.chat(dep, chat_body, stream=False, timeout=state.cfg.server.request_timeout_s)
+    except AdapterError as e:
+        if e.kind == "timeout":
+            await reservation.mark_uncertain()
+        else:
+            await reservation.release(submitted=e.kind != "connect")
+        if circuit:
+            circuit.record_failure()
+        dec.outcome, dec.outcome_detail = "upstream_error", redact(e.message)[:200]
+        return None, _json(e.status, error_body(redact(e.message), code="upstream_timeout" if e.kind == "timeout" else "upstream_error", modelsaar=diag), headers)
+    except Exception as e:  # noqa: BLE001 - every failure path must account for the slot
+        await reservation.release()
+        dec.outcome, dec.outcome_detail = "internal_error", redact(f"{e.__class__.__name__}: {e}")[:200]
+        log.exception("unexpected error in pipeline dispatch to %s", dep.id)
+        return None, _json(500, error_body("internal gateway error", code="internal_error", modelsaar=diag), headers)
+    await reservation.release()
+    if resp.status != 200 or _envelope_problem(resp.body):
+        if circuit and resp.status >= 500:
+            circuit.record_failure()
+        why = f"upstream HTTP {resp.status}" if resp.status != 200 else f"upstream returned 200 but {_envelope_problem(resp.body)}"
+        dec.outcome, dec.outcome_detail = "upstream_error", why
+        return None, _json(resp.status if 400 <= resp.status < 600 else 502, error_body(why, code="upstream_error", modelsaar=diag), headers)
+    if circuit:
+        circuit.record_success()
+    return resp.body, None
+
+
+def _sum_usage(total: dict[str, int], chat: dict[str, Any]) -> None:
+    u = chat.get("usage") if isinstance(chat.get("usage"), dict) else {}
+    total["input_tokens"] += int(u.get("prompt_tokens") or 0)
+    total["output_tokens"] += int(u.get("completion_tokens") or 0)
+
+
+async def guardrails_endpoint(request: Request) -> Response:
+    """``POST /v1/guardrails``: yes/no verdicts from a guardrail-role judge model, one inference per
+    criterion, returned as their own object. The gateway reports; it does not block anything."""
+    state: GatewayState = request.app.state.gw
+    router = state.router
+    state.requests_total += 1
+    gcfg = state.cfg.pipelines.guardrail
+    try:
+        _require_caller(state, request)
+        body = await _read_json(request, state.cfg.server.max_request_bytes)
+        req = parse_guardrail_request(body, gcfg)
+    except ProtocolError as e:
+        state.requests_failed += 1
+        return _json(e.status, e.body())
+    bodies = [(name, guardrail_chat_body(req, text, gcfg)) for name, text in req["criteria"]]
+    try:
+        dec = router.route_role("guardrail", "guardrails", req["model"], max(bodies, key=lambda b: len(b[1]["messages"][-1]["content"]))[1], False, f"guardrails:{len(bodies)} criteria, target={req['target']}")
+    except NoEligibleDeployment as e:
+        state.requests_failed += 1
+        return _no_eligible_response(e.decision)
+    headers = {"X-ModelSaar-Request-Id": dec.request_id, "X-ModelSaar-Deployment": dec.chosen or ""}
+    results: list[dict[str, Any]] = []
+    usage = {"input_tokens": 0, "output_tokens": 0}
+    for name, chat_body in bodies:
+        chat, err = await _role_call(state, router, dec, chat_body)
+        if err is not None:
+            state.requests_failed += 1
+            router.record(dec)
+            return err
+        verdict, problem = parse_guardrail_answer(chat)
+        if verdict is None:
+            state.requests_failed += 1
+            dec.outcome, dec.outcome_detail = "guardrail_contract_violation", f"{name}: {problem}"
+            router.record(dec)
+            return _json(
+                502,
+                error_body(f"judge answer for criterion {name!r} is not a verdict: {problem}", code="guardrail_contract_violation", modelsaar={"request_id": dec.request_id, "deployment": dec.chosen}),
+                headers,
+            )
+        _sum_usage(usage, chat)
+        results.append({"criterion": name, "flagged": verdict == "yes", "score": verdict})
+    dec.outcome = "ok"
+    dec.outcome_detail = f"{len(results)} verdict(s), {sum(1 for r in results if r['flagged'])} flagged"
+    router.record(dec)
+    return _json(
+        200,
+        {
+            "object": "guardrail.result",
+            "model": dec.requested_model if state.cfg.server.response_model_field == "requested" else dec.chosen,
+            "target": req["target"],
+            "flagged": any(r["flagged"] for r in results),
+            "results": results,
+            "usage": usage,
+        },
+        headers,
+    )
+
+
+async def ocr_endpoint(request: Request) -> Response:
+    """``POST /v1/ocr``: recognition by an OCR-role vision model (task-prefix prompt + one inline image per
+    region). No layout analysis, no fetching. Regions are processed one after another under admission."""
+    state: GatewayState = request.app.state.gw
+    router = state.router
+    state.requests_total += 1
+    ocfg = state.cfg.pipelines.ocr
+    try:
+        _require_caller(state, request)
+        body = await _read_json(request, state.cfg.server.max_request_bytes)
+        req = parse_ocr_request(body, ocfg)
+    except ProtocolError as e:
+        state.requests_failed += 1
+        return _json(e.status, e.body())
+    try:
+        dec = router.route_role("ocr", "ocr", req["model"], ocr_chat_body(req["model"], req["regions"][0], ocfg), True, f"ocr:{len(req['regions'])} region(s)")
+    except NoEligibleDeployment as e:
+        state.requests_failed += 1
+        return _no_eligible_response(e.decision)
+    headers = {"X-ModelSaar-Request-Id": dec.request_id, "X-ModelSaar-Deployment": dec.chosen or ""}
+    out: list[dict[str, Any]] = []
+    usage = {"input_tokens": 0, "output_tokens": 0}
+    for region in req["regions"]:
+        chat, err = await _role_call(state, router, dec, ocr_chat_body(req["model"], region, ocfg))
+        if err is not None:
+            state.requests_failed += 1
+            dec.outcome_detail = f"region {region['id']}: {dec.outcome_detail}"
+            router.record(dec)
+            return err
+        text, problem, truncated = parse_ocr_answer(chat)
+        if text is None:
+            state.requests_failed += 1
+            dec.outcome, dec.outcome_detail = "ocr_contract_violation", f"region {region['id']}: {problem}"
+            router.record(dec)
+            return _json(502, error_body(f"OCR answer for region {region['id']!r} is unusable: {problem}", code="ocr_contract_violation", modelsaar={"request_id": dec.request_id, "deployment": dec.chosen}), headers)
+        _sum_usage(usage, chat)
+        out.append({"id": region["id"], "task": region["task"], "text": text, "truncated": truncated})
+    dec.outcome = "ok"
+    dec.outcome_detail = f"{len(out)} region(s)" + (", truncated output present" if any(r["truncated"] for r in out) else "")
+    router.record(dec)
+    result: dict[str, Any] = {
+        "object": "ocr.result",
+        "model": dec.requested_model if state.cfg.server.response_model_field == "requested" else dec.chosen,
+        "layout_analysis": False,
+        "usage": usage,
+    }
+    if req["single"]:
+        result.update({"task": out[0]["task"], "text": out[0]["text"], "truncated": out[0]["truncated"]})
+    else:
+        result["regions"] = out
+    return _json(200, result, headers)
+
+
+async def _embed_items(adapter: Any, dep: Any, items: list[dict[str, Any]], timeout: float) -> UpstreamResponse:
+    """One vector per item, in order, on ONE deployment (one embedding space): text items through the
+    normal embeddings call, media items through the backend's verified multimodal form. Any failing item
+    fails the whole request; a partial list is never returned."""
+    data: list[dict[str, Any]] = []
+    usage = {"prompt_tokens": 0, "total_tokens": 0}
+    t0 = time.monotonic()
+    for i, it in enumerate(items):
+        if it["modality"] == "text":
+            r = await adapter.embeddings(dep, {"input": it["text"]}, timeout=timeout)
+        else:
+            r = await adapter.embed_media(dep, it["part"], timeout=timeout)
+        rows = r.body.get("data") if isinstance(r.body, dict) else None
+        if r.status != 200 or not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict):
+            if r.status == 200:
+                return UpstreamResponse(status=502, headers={}, body=error_body(f"backend returned no single vector for input[{i}] ({it['modality']})", code="embedding_contract_violation"), elapsed_ms=(time.monotonic() - t0) * 1000)
+            return r
+        data.append({"object": "embedding", "index": i, "embedding": rows[0].get("embedding")})
+        u = r.body.get("usage") if isinstance(r.body.get("usage"), dict) else {}
+        usage["prompt_tokens"] += int(u.get("prompt_tokens") or 0)
+        usage["total_tokens"] += int(u.get("total_tokens") or 0)
+    return UpstreamResponse(status=200, headers={}, body={"object": "list", "data": data, "model": dep.model, "usage": usage}, elapsed_ms=(time.monotonic() - t0) * 1000)
 
 
 def _embedding_input_count(inp: Any) -> int:
@@ -1022,6 +1241,8 @@ def build_app(cfg: Config, router: Router, auth: Auth, store: Store | None) -> S
             Route("/v1/chat/completions", chat_completions, methods=["POST"]),
             Route("/v1/embeddings", embeddings, methods=["POST"]),
             Route("/v1/decisions", decisions, methods=["POST"]),
+            Route("/v1/guardrails", guardrails_endpoint, methods=["POST"]),
+            Route("/v1/ocr", ocr_endpoint, methods=["POST"]),
             Route("/v1/models", list_models, methods=["GET"]),
             Route("/v1/responses", responses_endpoint, methods=["POST"]),
             Route("/v1/responses/{rest:path}", unsupported_protocol, methods=["GET", "POST", "DELETE"]),

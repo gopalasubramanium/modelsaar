@@ -278,6 +278,16 @@ class OllamaAdapter(BaseAdapter):
         fwd["model"] = dep.model
         return await self._post_json("/v1/embeddings", fwd, timeout=timeout)
 
+    async def embed_media(self, dep: Deployment, part: dict[str, Any], timeout: float | None = None) -> UpstreamResponse:
+        raise AdapterError(
+            "Ollama's documented embedding API (/api/embed, and its OpenAI-compatible /v1/embeddings) accepts text "
+            "input only (docs.ollama.com/openapi.yaml, checked 2026-12-05); image/audio embeddings are not forwarded "
+            "through an Ollama backend. Serve the model with a runtime that documents multimodal embedding input "
+            "(e.g. vLLM) and declare it as an openai_compatible backend",
+            status=501,
+            kind="unsupported",
+        )
+
     async def decide(
         self,
         dep: Deployment,
