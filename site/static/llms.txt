@@ -26,9 +26,14 @@ ModelSaar is Apache-2.0-licensed open source (https://github.com/gopalasubramani
 - [Post-alpha backlog](https://modelsaar.com/docs/backlog-post-alpha/): What the public alpha deliberately leaves unverified or disabled, and the evidence that would close each item.
 - [Troubleshooting](https://modelsaar.com/docs/troubleshooting/): Common failures when installing or running ModelSaar and what to do about them.
 - [Extending ModelSaar](https://modelsaar.com/docs/extending/): Adding backends, probes and clients.
+- [Responses and Messages APIs](https://modelsaar.com/docs/protocols/): Supported request and response fields for the OpenAI and Anthropic clients, including the optional local response store.
+- [Guardrails, OCR and multimodal inputs](https://modelsaar.com/docs/pipelines/): Set up guardrail checks, document recognition and multimodal requests on compatible backends.
+- [Managed model lifecycle](https://modelsaar.com/docs/lifecycle/): Load and unload models under leases and inspect which deployment is resident.
+- [Cascades and adaptive learning](https://modelsaar.com/docs/cascades-and-learning/): Configure optional routing policies and review their activation and rollback rules.
+- [Roadmap acceptance and live coverage](https://modelsaar.com/docs/roadmap-matrix/): Implementation and verification status for the gateway, client protocols, release artifacts and production rollout.
 - [Roadmap (repository)](https://modelsaar.com/docs/roadmap-detail/): Planned work as recorded in the repository.
 - [Plan: Measured Routing Quality](https://modelsaar.com/docs/plans/measured-routing-quality/): The measured-routing milestone, completed in October 2026: the current revision's routing evaluated on the GX10 with separate calibration and held-out splits and fixed-model, rule, random and oracle baselines; the optional classifier comparison was run once on 2026-10-25 — the tested configuration failed its timeout criteria and stays off (not a causal on-versus-off result).
-- [Release process and readiness](https://modelsaar.com/docs/release/): How a versioned release is produced and what is ready for the first tagged alpha release.
+- [Release process and readiness](https://modelsaar.com/docs/release/): How releases are built, published, verified and rolled back.
 - [Open WebUI](https://modelsaar.com/docs/clients/open-webui/): Connecting Open WebUI to ModelSaar.
 - [OpenClaw](https://modelsaar.com/docs/clients/openclaw/): Connecting OpenClaw to ModelSaar.
 - [OpenCode](https://modelsaar.com/docs/clients/opencode/): Connecting OpenCode (V1 and V2 config schemas) to ModelSaar.

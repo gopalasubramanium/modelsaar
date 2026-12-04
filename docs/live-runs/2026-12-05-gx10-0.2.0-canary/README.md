@@ -19,3 +19,16 @@ installation's files, and the Chat Completions, Responses and Messages surfaces 
 **What it does not show:** quality, latency or routing benefit; any other 0.2 feature (guardrails, OCR,
 vote, lifecycle, cascades, learning, video, multimodal embeddings, response store, replica scheduling —
 all fixture-tested only); other models, runtimes or clients; the production cutover itself.
+
+## Production verification after the canary
+
+On 2026-12-05 the managed GX10 service was upgraded using the ordinary public installer. The downloaded file's SHA-256 was `4fa5ba72f37726783662e513f4fd33aa66256bf12577dcb5a56c5930af05a2af`. The running process mapped the environment at the tagged commit, its health endpoint returned 0.2.0, and the existing configuration and key files matched the protected pre-upgrade backup byte for byte.
+
+| Production request | Observed result |
+|---|---|
+| Authenticated Chat Completions with `auto` | Routed to `qwen3.8` and returned an answer. |
+| OpenAI Responses and Anthropic Messages via their official SDKs | Both answered the arithmetic check with 4 and completed normally. |
+| Continuation on `qwen3.8` | The probe returned supported. A follow-up carrying `reasoning_content` routed through `auto` and answered Paris. |
+| Native tool round trip on `qwen3-coder` | The first response contained a structured function call with valid JSON arguments. Given a synthetic lookup result, the next response answered with the expected opening time. |
+
+These checks used the production HTTP API. The Odysseus and Open WebUI interfaces themselves were last exercised on the earlier release candidate. The service retains its LAN binding and authentication.
