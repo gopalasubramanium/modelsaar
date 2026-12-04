@@ -27,6 +27,7 @@ class OpenAICompatAdapter(BaseAdapter):
         self.flavor: str = "generic"
         self._served_ctx: dict[str, tuple[int, str]] = {}
         self._chat_tokenize_supported: bool | None = None
+        self._swap_running: set[str] | None = None
 
     async def _detect(self, models: list[dict[str, Any]]) -> None:
         self._served_ctx = {}
@@ -36,6 +37,12 @@ class OpenAICompatAdapter(BaseAdapter):
             if isinstance(mml, int) and mml > 0 and m.get("id"):
                 flavor = "vllm"
                 self._served_ctx[str(m["id"])] = (mml, "vLLM /v1/models max_model_len (served)")
+        self._swap_running = None
+        if flavor == "generic":
+            running = await self._swap_query()
+            if running is not None:
+                # llama-swap: an OpenAI-compatible proxy that starts/stops one upstream server per model.
+                flavor = "llama-swap"
         if flavor == "generic":
             try:
                 r = await self._client.get(self._root_url("/props"), timeout=3.0)
@@ -76,6 +83,7 @@ class OpenAICompatAdapter(BaseAdapter):
         for n in declared:
             if n not in names:
                 names.append(n)
+        loaded = await self.loaded_models() if self.flavor == "llama-swap" else None
         deps: list[Deployment] = []
         for name in names:
             dep = Deployment(
@@ -99,6 +107,9 @@ class OpenAICompatAdapter(BaseAdapter):
             )
             merge_capabilities(dep, dict(self.adapter_capabilities), "adapter")  # type: ignore[arg-type]
             dep.raw_metadata["server_flavor"] = self.flavor
+            if self.flavor == "llama-swap" and loaded is not None and name in loaded:
+                dep.loaded = True
+                dep.loaded_observed_at = time.time()
             if name in self._served_ctx:
                 # Served context reported by the runtime itself. An operator declaration below still wins.
                 dep.context_length, dep.raw_metadata["context_source"] = self._served_ctx[name]
@@ -135,6 +146,53 @@ class OpenAICompatAdapter(BaseAdapter):
             dep.compute_fingerprint()
             deps.append(dep)
         return deps
+
+    # ---- llama-swap composition: residency from /running, per-model unload ----
+    @property
+    def reports_residency(self) -> bool:  # type: ignore[override]
+        return self.flavor == "llama-swap"
+
+    async def _swap_query(self) -> set[str] | None:
+        """Model ids llama-swap reports as running (``GET /running``); None when the server is not
+        llama-swap or the query failed (a failed query is never read as "nothing is running")."""
+        try:
+            r = await self._client.get(self._root_url("/running"), timeout=3.0)
+            data = r.json() if r.status_code == 200 else None
+        except Exception:  # noqa: BLE001
+            return None
+        if not isinstance(data, dict) or not isinstance(data.get("running"), list):
+            return None
+        out: set[str] = set()
+        for item in data["running"]:
+            if isinstance(item, str):
+                out.add(item)
+            elif isinstance(item, dict) and item.get("model") and item.get("state", "ready") in ("ready", "running"):
+                out.add(str(item["model"]))
+        return out
+
+    async def loaded_models(self) -> dict[str, dict[str, Any]] | None:
+        if self.flavor != "llama-swap":
+            return None
+        running = await self._swap_query()
+        self.last_residency_observation_ok = running is not None
+        return None if running is None else {m: {} for m in running}
+
+    def lifecycle_operations(self) -> frozenset[str]:
+        # llama-swap loads a model on its first request (no separate load call is documented).
+        return frozenset({"unload"}) if self.flavor == "llama-swap" else frozenset()
+
+    async def unload_model(self, dep: Deployment, timeout: float) -> None:
+        if self.flavor != "llama-swap":
+            await super().unload_model(dep, timeout)
+            return
+        from urllib.parse import quote
+
+        try:
+            r = await self._client.post(self._root_url("/api/models/unload/" + quote(dep.model, safe="")), timeout=self._deadline(timeout))
+        except Exception as e:  # noqa: BLE001
+            raise AdapterError(f"llama-swap unload request failed: {e}") from e
+        if r.status_code not in (200, 204):
+            raise AdapterError(f"llama-swap answered {r.status_code} to the unload request: {r.text[:200]}")
 
     async def tokenize(self, dep: Deployment, text: str) -> int | None:
         """Tokenizer count of a text. vLLM serves ``/tokenize`` at the server root with ``{model, prompt}``;

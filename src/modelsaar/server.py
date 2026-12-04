@@ -27,6 +27,7 @@ from starlette.routing import Route
 from . import __version__
 from .adapters.base import AdapterError, UpstreamResponse, UpstreamStream
 from .config import Config
+from .lifecycle import LifecycleError
 from .protocol.anthropic import (
     MessagesStreamTranslator,
     chat_to_message,
@@ -967,6 +968,33 @@ async def admin_probe(request: Request) -> Response:
     return _json(200, rep.as_dict())
 
 
+async def admin_lifecycle(request: Request) -> Response:
+    """Managed lifecycle (opt-in per backend; docs/lifecycle.md): status, explicit load/unload, lease release."""
+    state: GatewayState = request.app.state.gw
+    lm = state.router.lifecycle
+    try:
+        _require_admin(state, request)
+        if request.method == "GET":
+            return _json(200, lm.status())
+        body = await _read_json(request, 65536)
+    except ProtocolError as e:
+        return _json(e.status, e.body())
+    op = request.path_params.get("op")
+    try:
+        if op == "load":
+            hold = body.get("hold_s")
+            if hold is not None and (isinstance(hold, bool) or not isinstance(hold, (int, float))):
+                return _json(400, error_body("hold_s must be a number of seconds", code="invalid_request_error"))
+            return _json(200, await lm.load(str(body.get("deployment", "")), hold_s=hold, holder=str(body.get("holder") or "admin")[:64]))
+        if op == "unload":
+            return _json(200, await lm.unload(str(body.get("deployment", ""))))
+        if op == "release":
+            return _json(200, lm.release(str(body.get("lease", ""))))
+    except LifecycleError as e:
+        return _json(e.status, error_body(e.message, code=e.code))
+    return _json(404, error_body(f"unknown lifecycle operation {op!r}", code="not_found"))
+
+
 async def admin_ui(request: Request) -> Response:
     page = Path(__file__).parent / "static" / "status.html"
     return HTMLResponse(page.read_text(encoding="utf-8"))
@@ -1008,6 +1036,8 @@ def build_app(cfg: Config, router: Router, auth: Auth, store: Store | None) -> S
             Route("/admin/explain", admin_explain, methods=["POST"]),
             Route("/admin/refresh", admin_refresh, methods=["POST"]),
             Route("/admin/probe", admin_probe, methods=["POST"]),
+            Route("/admin/lifecycle", admin_lifecycle, methods=["GET"]),
+            Route("/admin/lifecycle/{op}", admin_lifecycle, methods=["POST"]),
             Route("/admin/ui", admin_ui, methods=["GET"]),
         ],
         lifespan=lifespan,

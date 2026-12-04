@@ -222,6 +222,17 @@ class BaseAdapter:
         """Exact token count if the runtime supports it; None otherwise."""
         return None
 
+    # ---- managed lifecycle (only ever called for a backend with lifecycle.managed: true) ----
+    def lifecycle_operations(self) -> frozenset[str]:
+        """Which of {"load", "unload"} this backend path can perform."""
+        return frozenset()
+
+    async def load_model(self, dep: Deployment, keep_alive_s: int | None, timeout: float) -> None:
+        raise AdapterError(f"{self.type_name} cannot load models", status=501, kind="unsupported")
+
+    async def unload_model(self, dep: Deployment, timeout: float) -> None:
+        raise AdapterError(f"{self.type_name} cannot unload models", status=501, kind="unsupported")
+
     async def tokenize_chat(self, dep: Deployment, body: dict[str, Any]) -> tuple[int, str] | None:
         """Exact input-token count of the whole chat request as the runtime itself would render it (chat
         template applied, tool definitions included), with a label naming how it was obtained; None when

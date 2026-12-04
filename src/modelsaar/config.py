@@ -95,6 +95,18 @@ class ResourcePool(StrictModel):
     assumed_residency_ttl_s: float | None = None
 
 
+class LifecycleConfig(StrictModel):
+    """Opt-in managed lifecycle for one backend (docs/lifecycle.md). Off by default: the gateway never
+    loads or unloads a model on a backend that does not say ``managed: true``."""
+
+    managed: bool = False
+    # keep_alive sent with an explicit load (seconds; None = the runtime's own default).
+    keep_alive_s: int | None = Field(default=None, ge=0, le=7 * 24 * 3600)
+    load_timeout_s: float = Field(default=300.0, gt=0, le=3600)
+    # Upper bound for an explicit lease created with a load (`hold_s`).
+    max_lease_s: float = Field(default=3600.0, gt=0, le=7 * 24 * 3600)
+
+
 class BackendConfig(StrictModel):
     id: str
     type: Literal["ollama", "openai_compatible"]
@@ -125,6 +137,7 @@ class BackendConfig(StrictModel):
     # lowered afterwards, the remembered value overstates the served context until the model is next
     # observed loaded - leave this off when the runtime's settings change often.
     remember_served_context: bool = False
+    lifecycle: LifecycleConfig = LifecycleConfig()
 
     @field_validator("base_url")
     @classmethod

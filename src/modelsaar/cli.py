@@ -323,6 +323,39 @@ def cmd_status(args: argparse.Namespace) -> None:
     print(f"admission: {s['admission']}")
 
 
+def cmd_lifecycle(args: argparse.Namespace) -> None:
+    """Managed lifecycle through the running gateway (admin). Only backends with `lifecycle.managed: true`."""
+    cfg = _load(args)
+    try:
+        with _admin_client(cfg) as c:
+            c.timeout = httpx.Timeout(600.0)
+            if args.action == "status":
+                r = c.get("/admin/lifecycle")
+            elif args.action == "load":
+                body: dict[str, Any] = {"deployment": args.target}
+                if args.hold is not None:
+                    body["hold_s"] = args.hold
+                r = c.post("/admin/lifecycle/load", json=body)
+            elif args.action == "unload":
+                r = c.post("/admin/lifecycle/unload", json={"deployment": args.target})
+            else:
+                r = c.post("/admin/lifecycle/release", json={"lease": args.target})
+    except httpx.HTTPError as e:
+        sys.exit(f"gateway not reachable at {cfg.server.host}:{cfg.server.port}: {e} (lifecycle operations go through a running gateway)")
+    data = r.json()
+    if r.status_code != 200:
+        sys.exit(f"refused ({r.status_code} {data.get('error', {}).get('code')}): {data.get('error', {}).get('message')}")
+    if args.json or args.action != "status":
+        _out(data, True)
+        return
+    for bid, b in data["backends"].items():
+        print(f"{bid:16s} managed={b['managed']} operations={b['operations']} loaded={b['loaded']} in_flight={b['in_flight']}")
+    for le in data["leases"]:
+        print(f"lease {le['id']} {le['deployment']} holder={le['holder']} expires_in={le['expires_in_s']}s")
+    for h in data["history"][-10:]:
+        print(f"  {time.strftime('%H:%M:%S', time.localtime(h['at']))} {h['operation']:6s} {h['deployment']} -> {h['outcome']} {h['detail']}")
+
+
 def cmd_doctor(args: argparse.Namespace) -> None:
     path = Path(args.config) if args.config else default_config_path()
     cfg: Config | None = None
@@ -721,6 +754,13 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("status", help="status of a running gateway")
     s.add_argument("--json", action="store_true")
     s.set_defaults(fn=cmd_status)
+
+    s = sub.add_parser("lifecycle", help="managed model lifecycle on opt-in backends: status, load, unload, release a lease")
+    s.add_argument("action", choices=["status", "load", "unload", "release"])
+    s.add_argument("target", nargs="?", help="deployment id (load/unload) or lease id (release)")
+    s.add_argument("--hold", type=float, default=None, help="with load: keep a lease for this many seconds (blocks unload through the gateway)")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(fn=cmd_lifecycle)
 
     s = sub.add_parser("doctor", help="diagnose configuration, backends, context and capability issues")
     s.add_argument("--json", action="store_true")

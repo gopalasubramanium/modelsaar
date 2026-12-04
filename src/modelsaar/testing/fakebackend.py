@@ -130,6 +130,7 @@ class FakeBackend:
         self.flavor = flavor
         # Served context reported by /api/ps for loaded models (None = the model's context_length).
         self.ps_context: dict[str, int] = {}
+        self.lifecycle_requests: list[dict[str, Any]] = []  # load/unload calls (metadata only)
         self.active = 0
         self.max_active = 0
         self.requests: list[dict[str, Any]] = []  # metadata only (model, stream, has_tools)
@@ -156,6 +157,9 @@ class FakeBackend:
                 Route("/embeddings", self.v1_embeddings, methods=["POST"]),
                 Route("/tokenize", self.tokenize, methods=["POST"]),
                 Route("/props", self.props, methods=["GET"]),
+                Route("/api/generate", self.api_generate, methods=["POST"]),
+                Route("/running", self.swap_running, methods=["GET"]),
+                Route("/api/models/unload/{model:path}", self.swap_unload, methods=["POST"]),
                 Route("/apply-template", self.apply_template, methods=["POST"]),
                 Route("/v1/systemone", self.v1_systemone, methods=["POST"]),
             ]
@@ -218,6 +222,38 @@ class FakeBackend:
     async def v1_models(self, request: Request) -> Response:
         extra = (lambda m: {"max_model_len": m.context_length}) if self.flavor == "vllm" else (lambda m: {})
         return JSONResponse({"object": "list", "data": [{"id": m.name, "object": "model", **extra(m)} for m in self.models.values()]})
+
+    async def api_generate(self, request: Request) -> Response:
+        """Ollama's prompt-less generate: load (optionally with keep_alive) or unload (keep_alive 0)."""
+        body = await request.json()
+        m = self.models.get(body.get("model"))
+        if not m:
+            return JSONResponse({"error": "model not found"}, status_code=404)
+        self.lifecycle_requests.append({"model": m.name, "keep_alive": body.get("keep_alive"), "has_prompt": bool(body.get("prompt"))})
+        if m.behaviour == "error_500":
+            return JSONResponse({"error": "simulated load failure"}, status_code=500)
+        if m.behaviour == "slow":
+            await asyncio.sleep(0.6)
+        if body.get("keep_alive") == 0:
+            m.loaded = False
+            return JSONResponse({"model": m.name, "done": True, "done_reason": "unload"})
+        m.loaded = True
+        return JSONResponse({"model": m.name, "done": True, "done_reason": "load"})
+
+    async def swap_running(self, request: Request) -> Response:
+        if self.flavor != "llamaswap":
+            return JSONResponse({"error": "not found"}, status_code=404)
+        return JSONResponse({"running": [{"model": m.name, "state": "ready"} for m in self.models.values() if m.loaded]})
+
+    async def swap_unload(self, request: Request) -> Response:
+        if self.flavor != "llamaswap":
+            return JSONResponse({"error": "not found"}, status_code=404)
+        m = self.models.get(request.path_params["model"])
+        if not m:
+            return JSONResponse({"error": "model not found"}, status_code=404)
+        self.lifecycle_requests.append({"model": m.name, "keep_alive": 0, "via": "llama-swap"})
+        m.loaded = False
+        return JSONResponse({"msg": "ok"})
 
     async def props(self, request: Request) -> Response:
         if self.flavor != "llamacpp":
@@ -321,6 +357,8 @@ class FakeBackend:
         with self._lock:
             self.active += 1
             self.max_active = max(self.max_active, self.active)
+        if self.flavor == "llamaswap":
+            m.loaded = True  # llama-swap starts the model's upstream server on its first request
         try:
             if m.behaviour == "slow":
                 await asyncio.sleep(1.0)

@@ -18,6 +18,8 @@ import re
 import time
 from typing import Any
 
+import httpx
+
 from ..registry import CAPABILITY_KEYS, Deployment, merge_capabilities
 from .base import AdapterError, BaseAdapter, UpstreamResponse
 
@@ -198,6 +200,35 @@ class OllamaAdapter(BaseAdapter):
         dep.raw_metadata["capabilities_list"] = caps_list
 
     # --------------------------------------------------------------- #
+    def lifecycle_operations(self) -> frozenset[str]:
+        return frozenset({"load", "unload"})
+
+    async def _lifecycle_call(self, dep: Deployment, payload: dict[str, Any], timeout: float) -> dict[str, Any]:
+        """Ollama's documented load/unload: a generate request without a prompt (docs.ollama.com/faq,
+        "preload"/"unload"; keep_alive 0 unloads). No prompt text is involved."""
+        try:
+            r = await self._client.post(self._url("/api/generate"), json={"model": dep.model, "stream": False, **payload}, timeout=self._deadline(timeout))
+        except httpx.TimeoutException as e:
+            raise AdapterError(f"ollama did not answer the lifecycle request within {timeout:g}s", kind="timeout") from e
+        except httpx.ConnectError as e:
+            raise AdapterError(f"cannot connect to ollama: {e}", kind="connect") from e
+        except httpx.HTTPError as e:
+            raise AdapterError(f"ollama lifecycle request failed: {e}") from e
+        if r.status_code != 200:
+            raise AdapterError(f"ollama answered {r.status_code} to the lifecycle request: {r.text[:200]}")
+        try:
+            return r.json()
+        except ValueError:
+            return {}
+
+    async def load_model(self, dep: Deployment, keep_alive_s: int | None, timeout: float) -> None:
+        if dep.role != "generative":
+            raise AdapterError(f"only generative models are loaded through /api/generate (role {dep.role})", status=422, kind="unsupported")
+        await self._lifecycle_call(dep, {} if keep_alive_s is None else {"keep_alive": f"{int(keep_alive_s)}s"}, timeout)
+
+    async def unload_model(self, dep: Deployment, timeout: float) -> None:
+        await self._lifecycle_call(dep, {"keep_alive": 0}, timeout)
+
     def unsupported_fields(self) -> frozenset[str]:
         return frozenset({"logit_bias", "logprobs", "top_logprobs", "n"})
 

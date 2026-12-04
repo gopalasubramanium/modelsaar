@@ -62,6 +62,10 @@ class Router:
         self.last_refresh_error: str = ""
         # Alias -> established embedding identity (process memory; mirrored in the state DB).
         self._alias_identity_memory: dict[str, str] = {}
+        # Managed lifecycle (opt-in per backend; inert unless a backend sets lifecycle.managed).
+        from ..lifecycle import LifecycleManager
+
+        self.lifecycle = LifecycleManager(self)
 
     async def aclose(self) -> None:
         for a in self.adapters.values():
