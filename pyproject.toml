@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "modelsaar"
-version = "0.1.0"
+version = "0.2.0"
 description = "ModelSaar - intelligent routing for local AI models. One OpenAI-compatible endpoint that picks the most suitable local deployment per request."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -30,7 +30,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# Only for POST /v1/ocr with "layout": true (cropping the regions a layout service reports).
+ocr-layout = ["pillow>=10"]
 dev = [
+  "pillow>=10",
   "pytest>=8",
   "anyio>=4",
   "ruff>=0.5",

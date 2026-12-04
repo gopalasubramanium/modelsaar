@@ -20,7 +20,7 @@ from .store import Store
 # A 1x1 red PNG (generated with Pillow once; embedded to avoid a dependency).
 # Thinking models spend output tokens on reasoning before the answer; keep probe budgets generous.
 PROBE_MAX_TOKENS = 1024
-PROBE_NAMES = frozenset({"streaming", "tools", "parallel_tools", "json_object", "json_schema", "vision", "continuation", "latency"})
+PROBE_NAMES = frozenset({"streaming", "tools", "parallel_tools", "json_object", "json_schema", "vision", "continuation", "audio_in", "latency"})
 STREAM_PROBE_MAX_TOKENS = 400
 
 _RED_PNG_B64 = (
@@ -318,6 +318,56 @@ async def probe_continuation(adapter: BaseAdapter, dep: Deployment, timeout: flo
     return ProbeResult("continuation", "supported", _CONTINUATION_NOTE, ms, details={"answer_mentions_7": "7" in _content(r)})
 
 
+_AUDIO_NOTE = (
+    "an inline input_audio part (0.25 s generated WAV tone) was accepted and answered with a well-formed assistant "
+    "message: protocol acceptance of audio input on this path, not transcription or audio-understanding quality"
+)
+
+
+def _probe_wav() -> str:
+    """A 0.25 s, 16 kHz mono 16-bit PCM 440 Hz tone, generated (no bundled media), base64-encoded."""
+    import base64
+    import io
+    import math
+    import struct
+    import wave
+
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(16000)
+        w.writeframes(b"".join(struct.pack("<h", int(12000 * math.sin(2 * math.pi * 440 * i / 16000))) for i in range(4000)))
+    return base64.b64encode(buf.getvalue()).decode()
+
+
+async def probe_audio_in(adapter: BaseAdapter, dep: Deployment, timeout: float) -> ProbeResult:
+    """Does this backend path accept an inline ``input_audio`` content part for this model? ``supported`` only
+    on HTTP 200 with a well-formed assistant message; ``unsupported`` on an explicit 4xx or an answer without
+    content; ``unknown`` (capability untouched) on 5xx, transport errors or an exhausted output budget."""
+    body = {
+        "model": dep.model,
+        "messages": [{"role": "user", "content": [{"type": "text", "text": "Reply with the single word: ok"}, {"type": "input_audio", "input_audio": {"data": _probe_wav(), "format": "wav"}}]}],
+        "max_tokens": 512,
+        "temperature": 0,
+    }
+    t0 = time.monotonic()
+    try:
+        r = await _chat(adapter, dep, body, timeout)
+    except AdapterError as e:
+        return _error_result("audio_in", e)
+    ms = (time.monotonic() - t0) * 1000
+    if r.status >= 500:
+        return ProbeResult("audio_in", "unknown", f"backend returned {r.status} (transient?) for an input_audio part", ms)
+    if r.status != 200:
+        return ProbeResult("audio_in", "unsupported", f"backend rejected the input_audio part with HTTP {r.status}", ms)
+    if _budget_exhausted(r):
+        return ProbeResult("audio_in", "unknown", _EXHAUSTED_NOTE, ms)
+    if not _content(r):
+        return ProbeResult("audio_in", "unsupported", "HTTP 200 but no assistant content for a request with an input_audio part", ms)
+    return ProbeResult("audio_in", "supported", _AUDIO_NOTE, ms)
+
+
 async def probe_streaming(adapter: BaseAdapter, dep: Deployment, timeout: float) -> tuple[ProbeResult, float | None]:
     t0 = time.monotonic()
     body = {"messages": [{"role": "user", "content": "Count from 1 to 5, separated by spaces."}], "max_tokens": STREAM_PROBE_MAX_TOKENS, "temperature": 0}
@@ -401,7 +451,12 @@ async def run_probes(
     which: list[str] | None = None,
     timeout: float = 120.0,
 ) -> ProbeReport:
-    which = which or ["streaming", "tools", "parallel_tools", "json_object", "json_schema", "vision", "continuation", "latency"]
+    if not which:
+        which = ["streaming", "tools", "parallel_tools", "json_object", "json_schema", "vision", "continuation", "latency"]
+        # The audio probe joins the default set only where the runtime does not already say "no audio"
+        # (Ollama /api/show lists no audio capability for most models): no pointless inference.
+        if dep.cap("audio_in") != "unsupported":
+            which.insert(-1, "audio_in")
     rep = ProbeReport(dep.id, dep.fingerprint)
     if dep.role != "generative":
         rep.errors.append(f"deployment role is {dep.role}; chat probes apply only to generative deployments")
@@ -424,7 +479,7 @@ async def run_probes(
             "not run and the slot is held as uncertain (re-run `modelsaar probe` later)"
         )
 
-    order = ["streaming", "tools", "parallel_tools", "json_object", "json_schema", "vision", "continuation", "latency"]
+    order = ["streaming", "tools", "parallel_tools", "json_object", "json_schema", "vision", "continuation", "audio_in", "latency"]
     ttft: float | None = None
     for name in order:
         if name not in which:
@@ -454,6 +509,8 @@ async def run_probes(
                 await _save(await probe_vision(adapter, dep, timeout))
         elif name == "continuation":
             await _save(await probe_continuation(adapter, dep, timeout))
+        elif name == "audio_in":
+            await _save(await probe_audio_in(adapter, dep, timeout))
         elif name == "latency":
             m, timed_out = await measure_latency(adapter, dep, timeout)
             if timed_out:

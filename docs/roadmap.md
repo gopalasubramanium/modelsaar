@@ -43,13 +43,24 @@ Each with its own tests before being described as supported:
   `continuation` probe and the corrected `422` remedy; README "Release candidate: decision
   models"; modelsaar.com/preview/decision-models/); the default
   installer pin is unchanged.
-* Audio/video inputs; multimodal embeddings (EmbeddingGemma 2 image/video/audio); OCR pipeline
-  (GLM-OCR with layout stage) and guardrail pipelines (Granite Guardian) as separate results.
-* Responses API and Anthropic Messages with fail-closed translation (currently explicit 501).
-* Exact tokenization for more runtimes; Ollama served-context detection improvements.
-* Managed model lifecycle (keep-alive/unload) under leases and locks; composition with llama-swap.
-* Cascades/ensembles; distributed scheduling across hosts.
-* Opt-in adaptive learning from outcomes with versioning, holdout evaluation, privacy controls and
-  rollback.
-* Optional LLM-judge scorers in the evaluation harness (identity, bias and cost disclosed).
+* **Implemented on branch `roadmap/v0.2` (staged candidate `v0.2.0-rc.1`, 2026-12-05; fixture-tested, nothing
+  run on real models; evidence per item in `docs/roadmap-matrix.md`):**
+  * Responses API (stateless subset) and Anthropic Messages as fail-closed translations (`docs/protocols.md`).
+  * Exact chat-template tokenization for vLLM and llama.cpp; served-context detection (vLLM, llama.cpp, Ollama
+    `/api/ps` on the residency refresh, `default_context_length`, opt-in `remember_served_context`).
+  * Managed model lifecycle under leases and locks (opt-in per backend); llama-swap composition (`docs/lifecycle.md`).
+  * Guardrail and OCR pipelines as separate results; audio input with an `audio_in` probe; image/audio
+    embedding items through vLLM's chat-style embeddings request (`docs/pipelines.md`).
+  * Cascades (opt-in per alias) and opt-in adaptive learning with versioning, holdout gate, privacy controls
+    and rollback (`docs/cascades-and-learning.md`).
+  * Optional LLM-judge pass as a separate report (`docs/evaluation.md`).
+  * Stateful Responses through an opt-in local response store (`store`, `previous_response_id`, retrieval,
+    deletion); inline video input and video embedding items on the vLLM-documented forms; an optional OCR
+    layout stage through an operator-run layout service; bounded ensembles over closed choices
+    (`POST /v1/vote`, guardrail ensembles); replica scheduling across hosts.
+* **Blocked by the runtime:** multimodal embeddings and video through Ollama (its embed API is text-only and
+  its OpenAI layer documents no video parts).
+* **Explicit non-goals:** hosted tools, the Conversations API and background Responses; running a layout
+  model inside the gateway; free-text ensembles; a cluster scheduler; automatic model eviction or
+  downloads; exploration (bandits) in learning.
 * PyPI package and container image publication (requires separate authorization).

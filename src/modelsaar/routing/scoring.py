@@ -62,9 +62,13 @@ def quality_estimate(dep: Deployment, task: str, cfg: RoutingConfig) -> tuple[fl
     m = dep.measurements.get(task)
     if m and m.quality is not None and m.samples > 0:
         unc = min(0.5, 1.0 / (m.samples**0.5))
+        if str(m.source).startswith("learned"):
+            # Passive outcomes under an activated, holdout-checked policy: labelled as learned, never as a
+            # harness measurement.
+            return float(m.quality), unc, f"{m.source}:{m.samples}"
         return float(m.quality), unc, f"measured:{m.samples}"
-    # fall back to "any task" measurement as weak evidence
-    anym = [x for x in dep.measurements.values() if x.quality is not None and x.samples > 0]
+    # fall back to "any task" measurement as weak evidence (harness measurements only)
+    anym = [x for x in dep.measurements.values() if x.quality is not None and x.samples > 0 and not str(x.source).startswith("learned")]
     if anym:
         q = sum(x.quality for x in anym) / len(anym)  # type: ignore[misc]
         return float(q), 0.3, f"measured-other-task:{sum(x.samples for x in anym)}"
@@ -164,7 +168,7 @@ def rank(
     # the best quality are "effectively tied"; among those prefer lower overhead.
     best = cands[0]
     # Measured evidence: tolerance follows sampling uncertainty. Priors: a fixed small band.
-    tol = best.uncertainty / 2 if best.evidence.startswith("measured") else 0.03
+    tol = best.uncertainty / 2 if best.evidence.startswith(("measured", "learned")) else 0.03
     tied = [c for c in cands if abs(c.quality - best.quality) <= tol and abs(c.score - best.score) <= tol]
     if len(tied) > 1:
         cheapest = min(tied, key=lambda c: (c.residency_cost + c.latency_cost + c.overhead_cost - c.affinity_adjust))

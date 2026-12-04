@@ -296,7 +296,7 @@ entries:
     licence: Apache-2.0
     role: guardrail
     modalities_in: [text]
-    intended_use_note: "Safety judge with a <guardian>/<score>yes|no</score> prompt format; English only; not a chat model. ModelSaar 0.1 does not run guardrail pipelines; the entry prevents chat routing."
+    intended_use_note: "Safety judge with a <guardian>/<score>yes|no</score> prompt format; English only; not a chat model: never routed chat; served only through POST /v1/guardrails (separate verdict object)."
     sources: ["https://huggingface.co/ibm-granite/granite-guardian-4.1-8b"]
   - id: glm-ocr
     publisher: Z.ai
@@ -306,7 +306,7 @@ entries:
     licence: "MIT (layout stage PP-DocLayout-V3: Apache-2.0)"
     role: ocr
     modalities_in: [image, text]
-    intended_use_note: "OCR/document-parsing VLM driven by task-prefix prompts and a layout pipeline; ModelSaar 0.1 does not implement the OCR pipeline, so it is excluded from chat routing."
+    intended_use_note: "OCR/document-parsing VLM driven by task-prefix prompts and a layout pipeline; never routed chat; served through POST /v1/ocr (recognition stage only: the layout stage is not run by the gateway)."
     sources: ["https://huggingface.co/zai-org/GLM-OCR"]
   - id: clef
     publisher: Cloudflare
@@ -368,7 +368,7 @@ entries:
     role: embedding
     context_length: 8192
     embedding: { dimensions: 768, mrl: [128, 256, 512, 768], query_prefix: "task: search result | query: ", document_prefix: "title: {title} | text: ", normalized: true, multimodal: true }
-    intended_use_note: "Multimodal embedding/retrieval model (text, image, video, audio into one space); truncated vectors must be re-normalized. ModelSaar 0.1 exposes text embeddings only."
+    intended_use_note: "Multimodal embedding/retrieval model (text, image, video, audio into one space); truncated vectors must be re-normalized. Image/audio items need an embeddings contract listing the modality and a backend path with a verified multimodal wire form (not Ollama, whose embed API is text-only)."
     sources: ["https://developers.googleblog.com/embeddinggemma-2-the-developer-guide/", "https://huggingface.co/google/embeddinggemma-2"]
 
   # ----------------------------------------------------------------- cloud-only / announced (never enabled by default)

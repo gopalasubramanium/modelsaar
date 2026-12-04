@@ -1,0 +1,1 @@
+docker daemon: NOT available in this container

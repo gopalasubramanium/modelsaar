@@ -268,3 +268,36 @@ stream (`stream_invalid_after_commit`, circuit failure, no pin) and is reported 
 frame. The upstream terminal marker is held back: the client receives exactly one `data: [DONE]`,
 emitted by the gateway after validation, so an error frame always precedes it. An HTTP 200 that is
 not a completion is `502 upstream_bad_response`.
+
+## Token counts and served context per runtime
+
+The context filter needs two numbers per deployment: how many tokens the request is, and how many the
+runtime actually serves. Both carry their provenance in the decision (`requirements_note`) and in the
+registry (`context_source`, shown by `modelsaar discover`, `doctor` and `/admin/status`).
+
+| runtime | input-token count | served context |
+|---|---|---|
+| vLLM (detected: `/v1/models` reports `max_model_len`) | **exact**: `POST /tokenize` at the server root with the request's messages and tools — the runtime's own chat template (`tokenize:<backend> vllm chat template (exact)`) | `max_model_len` from `/v1/models` |
+| llama.cpp `llama-server` (detected: `GET /props`) | **exact**: `POST /apply-template`, then `POST /tokenize` of the rendered prompt (`… llama.cpp apply-template (exact)`) | `/props` `default_generation_settings.n_ctx` when the server lists exactly one model; router-mode servers need `backends[].models[].context_length` |
+| other OpenAI-compatible servers | text count from `/tokenize` if it exists, plus the template/overhead estimate (`tokenize:<backend>+template-estimate`); otherwise the conservative estimate | must be declared (`backends[].models[].context_length`); unknown stays a hard exclusion |
+| Ollama | conservative estimate (Ollama exposes no tokenizer endpoint) | Modelfile `num_ctx` → operator override → `/api/ps` while the model is loaded (also picked up on the residency refresh) → `backends[].default_context_length` → assumed 4096 |
+
+Exact counts replace the text and template estimate entirely; only the per-image allowance
+(`token_estimate.image_tokens`) is added, because none of these endpoints counts media. Counting stays
+subject to the existing privacy rule: the request text goes only to deployments that already passed every
+policy and capability filter, under one deadline.
+
+Ollama does not report the server-wide default context (`OLLAMA_CONTEXT_LENGTH`, or its VRAM-dependent
+default) for a model that is not loaded. Two operator options replace the 4096 assumption:
+
+* `backends[].default_context_length: 32768` — a declaration of the runtime's own default (capped at each
+  model's trained context). Use the value the runtime is actually configured with.
+* `backends[].remember_served_context: true` (opt-in) — keep using the context last observed through
+  `/api/ps` for the same deployment fingerprint after the model unloads. If the runtime's setting is lowered
+  later, the remembered value overstates the context until the model is next seen loaded; `doctor` lists
+  remembered values, and reports a **failure** whenever `/api/ps` shows a smaller context than the gateway
+  is configured to assume (requests in between would be truncated by the runtime).
+
+Evidence: `tests/test_tokenization_context.py` against fixture servers that emulate the documented endpoint
+shapes (vLLM `/tokenize`, llama.cpp `/props`, `/apply-template`, `/tokenize`, Ollama `/api/ps`). A real vLLM
+or llama.cpp server has **not** been run.

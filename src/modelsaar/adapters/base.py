@@ -82,7 +82,7 @@ class BaseAdapter:
         if self.host not in allowed_hosts and parts.hostname not in allowed_hosts:
             raise ValueError(f"backend {cfg.id}: host {self.host} is not in security.allowed_backend_hosts")
         api_key = cfg.api_key or (os.environ.get(cfg.api_key_env) if cfg.api_key_env else None)
-        headers = {"User-Agent": "modelsaar/0.1"}
+        headers = {"User-Agent": "modelsaar/0.2"}
         if api_key:
             headers["Authorization"] = f"Bearer {api_key}"
         self._client = httpx.AsyncClient(
@@ -95,6 +95,19 @@ class BaseAdapter:
         self.runtime_version: str = ""
         # Execution endpoint identity used in deployment fingerprints (no credentials).
         self.endpoint = f"{parts.scheme}://{parts.netloc}{parts.path.rstrip('/')}"
+        # Server root on the SAME host (base_url without a trailing /v1): some runtimes serve native
+        # operations (vLLM /tokenize, llama.cpp /props, /tokenize, /apply-template) outside /v1.
+        root_path = parts.path.rstrip("/")
+        if root_path.endswith("/v1"):
+            root_path = root_path[: -len("/v1")]
+        self._root = f"{parts.scheme}://{parts.netloc}{root_path}"
+
+    def _root_url(self, path: str) -> str:
+        """Absolute URL of a native (non-/v1) path on this backend's own host. The path must be relative;
+        the host is fixed at construction and cannot be influenced by a request."""
+        if "://" in path or path.startswith("//") or not path.startswith("/"):
+            raise AdapterError("adapter paths must be relative", status=500, kind="internal")
+        return self._root + path
 
     async def aclose(self) -> None:
         await self._client.aclose()
@@ -186,6 +199,14 @@ class BaseAdapter:
     async def embeddings(self, dep: Deployment, body: dict[str, Any], timeout: float | None = None) -> UpstreamResponse:
         raise NotImplementedError
 
+    async def embed_media(self, dep: Deployment, part: dict[str, Any], timeout: float | None = None) -> UpstreamResponse:
+        """Embed ONE inline image or audio content part. Backends without a verified wire contract refuse."""
+        raise AdapterError(
+            f"the {self.type_name} backend path has no verified wire contract for image/audio embeddings",
+            status=501,
+            kind="unsupported",
+        )
+
     async def decide(
         self,
         dep: Deployment,
@@ -207,6 +228,24 @@ class BaseAdapter:
 
     async def tokenize(self, dep: Deployment, text: str) -> int | None:
         """Exact token count if the runtime supports it; None otherwise."""
+        return None
+
+    # ---- managed lifecycle (only ever called for a backend with lifecycle.managed: true) ----
+    def lifecycle_operations(self) -> frozenset[str]:
+        """Which of {"load", "unload"} this backend path can perform."""
+        return frozenset()
+
+    async def load_model(self, dep: Deployment, keep_alive_s: int | None, timeout: float) -> None:
+        raise AdapterError(f"{self.type_name} cannot load models", status=501, kind="unsupported")
+
+    async def unload_model(self, dep: Deployment, timeout: float) -> None:
+        raise AdapterError(f"{self.type_name} cannot unload models", status=501, kind="unsupported")
+
+    async def tokenize_chat(self, dep: Deployment, body: dict[str, Any]) -> tuple[int, str] | None:
+        """Exact input-token count of the whole chat request as the runtime itself would render it (chat
+        template applied, tool definitions included), with a label naming how it was obtained; None when
+        the runtime offers no such operation. Media tokens are not included (the caller keeps its
+        per-image allowance)."""
         return None
 
     def forwardable_fields(self) -> frozenset[str]:

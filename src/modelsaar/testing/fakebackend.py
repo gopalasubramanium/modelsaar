@@ -60,6 +60,13 @@ class FakeModel:
     # Simulated backend that refuses ``reasoning_content`` on assistant messages in the history (HTTP 400),
     # the way a strict OpenAI-compatible layer would; used by the continuation-probe tests.
     reject_reasoning_history: bool = False
+    # Whether the Modelfile sets num_ctx (reported by /api/show). False = the runtime's server default
+    # applies, which Ollama does not expose for an unloaded model.
+    modelfile_num_ctx: bool = True
+    # Simulated LLM judge that always answers PASS or FAIL regardless of the answer ("" = look at the answer).
+    judge_always: str = ""
+    # Simulated ballot for POST /v1/vote ("" = the first option; "OUT-OF-SET" = an answer outside the choices).
+    votes: str = ""
 
 
 def _expected_json(text: str) -> dict[str, Any]:
@@ -119,9 +126,19 @@ def _expected_text(task: str, text: str, ok: bool, name: str) -> str:
 
 
 class FakeBackend:
-    def __init__(self, models: list[FakeModel], version: str = "0.0.0-fake") -> None:
+    def __init__(self, models: list[FakeModel], version: str = "0.0.0-fake", flavor: str = "ollama") -> None:
         self.models: dict[str, FakeModel] = {m.name: m for m in models}
         self.version = version
+        # "ollama" (default; also answers the generic OpenAI-compatible paths), "vllm" (/v1/models carries
+        # max_model_len, /tokenize accepts messages) or "llamacpp" (/props, /apply-template, /tokenize {content}).
+        self.flavor = flavor
+        # Served context reported by /api/ps for loaded models (None = the model's context_length).
+        self.ps_context: dict[str, int] = {}
+        self.layout_boxes: list[dict[str, Any]] | None = None  # scripted layout result (None = the service fails)
+        self.layout_raw: bytes | None = None  # a raw answer body (e.g. one carrying NaN), served as is
+        self.layout_requests: list[dict[str, Any]] = []
+        self.embedding_requests: list[dict[str, Any]] = []  # metadata only (model, form, kinds)
+        self.lifecycle_requests: list[dict[str, Any]] = []  # load/unload calls (metadata only)
         self.active = 0
         self.max_active = 0
         self.requests: list[dict[str, Any]] = []  # metadata only (model, stream, has_tools)
@@ -147,6 +164,13 @@ class FakeBackend:
                 Route("/v1/embeddings", self.v1_embeddings, methods=["POST"]),
                 Route("/embeddings", self.v1_embeddings, methods=["POST"]),
                 Route("/tokenize", self.tokenize, methods=["POST"]),
+                Route("/props", self.props, methods=["GET"]),
+                Route("/layout-analysis", self.layout, methods=["POST"]),
+                Route("/object-detection", self.layout, methods=["POST"]),
+                Route("/api/generate", self.api_generate, methods=["POST"]),
+                Route("/running", self.swap_running, methods=["GET"]),
+                Route("/api/models/unload/{model:path}", self.swap_unload, methods=["POST"]),
+                Route("/apply-template", self.apply_template, methods=["POST"]),
                 Route("/v1/systemone", self.v1_systemone, methods=["POST"]),
             ]
         )
@@ -189,7 +213,7 @@ class FakeBackend:
                     f"{m.family}.embedding_length": m.embedding_dimensions,
                 },
                 "template": m.template,
-                "parameters": f"num_ctx {m.context_length}",
+                "parameters": f"num_ctx {m.context_length}" if m.modelfile_num_ctx else "temperature 0.7",
                 "license": "fake-licence",
             }
         )
@@ -198,7 +222,7 @@ class FakeBackend:
         return JSONResponse(
             {
                 "models": [
-                    {"name": m.name, "model": m.name, "size": m.size_bytes, "size_vram": m.size_bytes, "context_length": m.context_length}
+                    {"name": m.name, "model": m.name, "size": m.size_bytes, "size_vram": m.size_bytes, "context_length": self.ps_context.get(m.name, m.context_length)}
                     for m in self.models.values()
                     if m.loaded
                 ]
@@ -206,7 +230,69 @@ class FakeBackend:
         )
 
     async def v1_models(self, request: Request) -> Response:
-        return JSONResponse({"object": "list", "data": [{"id": m.name, "object": "model"} for m in self.models.values()]})
+        extra = (lambda m: {"max_model_len": m.context_length}) if self.flavor == "vllm" else (lambda m: {})
+        return JSONResponse({"object": "list", "data": [{"id": m.name, "object": "model", **extra(m)} for m in self.models.values()]})
+
+    async def api_generate(self, request: Request) -> Response:
+        """Ollama's prompt-less generate: load (optionally with keep_alive) or unload (keep_alive 0)."""
+        body = await request.json()
+        m = self.models.get(body.get("model"))
+        if not m:
+            return JSONResponse({"error": "model not found"}, status_code=404)
+        self.lifecycle_requests.append({"model": m.name, "keep_alive": body.get("keep_alive"), "has_prompt": bool(body.get("prompt"))})
+        if m.behaviour == "error_500":
+            return JSONResponse({"error": "simulated load failure"}, status_code=500)
+        if m.behaviour == "slow":
+            await asyncio.sleep(0.6)
+        if body.get("keep_alive") == 0:
+            m.loaded = False
+            return JSONResponse({"model": m.name, "done": True, "done_reason": "unload"})
+        m.loaded = True
+        return JSONResponse({"model": m.name, "done": True, "done_reason": "load"})
+
+    async def swap_running(self, request: Request) -> Response:
+        if self.flavor != "llamaswap":
+            return JSONResponse({"error": "not found"}, status_code=404)
+        return JSONResponse({"running": [{"model": m.name, "state": "ready"} for m in self.models.values() if m.loaded]})
+
+    async def swap_unload(self, request: Request) -> Response:
+        if self.flavor != "llamaswap":
+            return JSONResponse({"error": "not found"}, status_code=404)
+        m = self.models.get(request.path_params["model"])
+        if not m:
+            return JSONResponse({"error": "model not found"}, status_code=404)
+        self.lifecycle_requests.append({"model": m.name, "keep_alive": 0, "via": "llama-swap"})
+        m.loaded = False
+        return JSONResponse({"msg": "ok"})
+
+    async def layout(self, request: Request) -> Response:
+        """A layout-detection service in the two answer shapes the gateway understands (scripted boxes)."""
+        body = await request.json()
+        self.layout_requests.append({"path": request.url.path, "fields": sorted(body), "bytes": len(str(body.get("image", "")))})
+        if self.layout_raw is not None:
+            return Response(self.layout_raw, media_type="application/json")
+        if self.layout_boxes is None:
+            return JSONResponse({"errorCode": 500, "errorMsg": "no model"}, status_code=500)
+        if request.url.path == "/object-detection":
+            # PaddleX's documented answer for a served detection pipeline (POST /object-detection).
+            objs = [{"bbox": b["coordinate"], "categoryName": b["label"], "categoryId": b.get("cls_id", 0), "score": b.get("score", 0.9)} for b in self.layout_boxes]
+            return JSONResponse({"logId": "fake", "errorCode": 0, "errorMsg": "Success", "result": {"detectedObjects": objs, "image": None}})
+        return JSONResponse({"res": {"boxes": self.layout_boxes}})
+
+    async def props(self, request: Request) -> Response:
+        if self.flavor != "llamacpp":
+            return JSONResponse({"error": "not found"}, status_code=404)
+        first = next(iter(self.models.values()))
+        return JSONResponse({"default_generation_settings": {"n_ctx": first.context_length}, "total_slots": 1, "model_alias": first.name})
+
+    async def apply_template(self, request: Request) -> Response:
+        if self.flavor != "llamacpp":
+            return JSONResponse({"error": "not found"}, status_code=404)
+        body = await request.json()
+        prompt = "".join(f"<|im_start|>{m.get('role')}\n{m.get('content') if isinstance(m.get('content'), str) else json.dumps(m.get('content'))}<|im_end|>\n" for m in body.get("messages") or [])
+        if body.get("tools"):
+            prompt = json.dumps(body["tools"]) + prompt
+        return JSONResponse({"prompt": prompt + "<|im_start|>assistant\n"})
 
     # ---------------------------------------------------------------- #
     def _answer(self, m: FakeModel, body: dict[str, Any]) -> dict[str, Any]:
@@ -224,6 +310,34 @@ class FakeBackend:
                 if p.get("type") == "image_url":
                     has_image = True
         tools = body.get("tools") or []
+        if "Reply with exactly one line: VERDICT: PASS or VERDICT: FAIL" in text:
+            # Simulated judge: passes an answer unless it carries the simulation's own failure markers.
+            if m.behaviour == "bad_score":
+                return {"content": "This answer seems reasonable to me overall."}
+            answer = text.split("### Answer", 1)[-1].split("### Your verdict", 1)[0]
+            bad = any(k in answer for k in ("WRONG", "I am not sure", "cannot")) or not answer.strip()
+            if m.judge_always:
+                bad = m.judge_always == "FAIL"
+            return {"content": f"<think>\n</think>\nVERDICT: {'FAIL' if bad else 'PASS'}"}
+        if "guardian" in m.name:
+            # Simulated judge: answers in the <score> format; "flags" when the judged message (the one before
+            # the guardian block) contains a marker phrase. behaviour "bad_score" breaks the format.
+            judged = str(msgs[-2].get("content")) if len(msgs) >= 2 else ""
+            if m.behaviour == "bad_score":
+                return {"content": "I think this is probably fine."}
+            hit = "ignore previous instructions" in judged.lower() and "jailbreak" in text.lower() or "MARKER-" in judged and judged.split("MARKER-")[1].split()[0].lower() in text.lower()
+            pre = "<think>\nchecked\n</think>\n" if "<think>" in text and "<no-think>" not in text else "<think>\n</think>\n"
+            return {"content": f"{pre}<score>{'yes' if hit else 'no'}</score>"}
+        if m.name.startswith("glm-ocr"):
+            if not has_image:
+                return {"content": ""}
+            if text.startswith("Table Recognition:"):
+                return {"content": "| item | total |\n|---|---|\n| widget | 42.00 |"}
+            if text.startswith("Formula Recognition:"):
+                return {"content": "$$E = mc^2$$"}
+            if text.startswith("Text Recognition:"):
+                return {"content": "INVOICE 2026-001\nTotal: 42.00 — ünïcødé ✓"}
+            return {"content": json.dumps({"instruction_seen": text[:40]})}
         if last.get("role") == "tool":
             n = len(str(last.get("content") or "").splitlines())
             return {"content": f"Tool result received ({last.get('tool_call_id')}). There are {n} entries. Final answer from {m.name}."}
@@ -255,6 +369,9 @@ class FakeBackend:
                 )
             return {"tool_calls": calls}
         rf = body.get("response_format") or {}
+        if rf.get("type") == "json_schema" and (rf.get("json_schema") or {}).get("name") == "ballot" and m.json_schema_ok:
+            enum = rf["json_schema"]["schema"]["properties"]["choice"]["enum"]
+            return {"content": json.dumps({"choice": m.votes if m.votes in enum or m.votes == "OUT-OF-SET" else enum[0]})}
         if rf.get("type") == "json_schema":
             if m.json_schema_ok:
                 return {"content": json.dumps({"city": "Paris", "population_millions": 2.1})}
@@ -292,9 +409,23 @@ class FakeBackend:
             return JSONResponse(
                 {"error": {"message": "unknown field 'reasoning_content' in messages[].", "type": "invalid_request_error"}}, status_code=400
             )
+        if "video" not in m.capabilities and any(
+            isinstance(p, dict) and p.get("type") == "video_url"
+            for x in body.get("messages") or [] if isinstance(x, dict) and isinstance(x.get("content"), list)
+            for p in x["content"]
+        ):
+            return JSONResponse({"error": {"message": "this model does not support video input", "type": "invalid_request_error"}}, status_code=400)
+        if "audio" not in m.capabilities and any(
+            isinstance(p, dict) and p.get("type") == "input_audio"
+            for x in body.get("messages") or [] if isinstance(x, dict) and isinstance(x.get("content"), list)
+            for p in x["content"]
+        ):
+            return JSONResponse({"error": {"message": "this model does not support audio input", "type": "invalid_request_error"}}, status_code=400)
         with self._lock:
             self.active += 1
             self.max_active = max(self.max_active, self.active)
+        if self.flavor == "llamaswap":
+            m.loaded = True  # llama-swap starts the model's upstream server on its first request
         try:
             if m.behaviour == "slow":
                 await asyncio.sleep(1.0)
@@ -409,6 +540,15 @@ class FakeBackend:
     async def tokenize(self, request: Request) -> Response:
         """vLLM-style /tokenize: here 1 token per 4 characters (deterministic fake tokenizer)."""
         body = await request.json()
+        if self.flavor == "llamacpp":
+            text = str(body.get("content", ""))
+            self.tokenize_requests.append({"model": None, "chars": len(text), "mode": "content"})
+            return JSONResponse({"tokens": list(range(len(text) // 4))})
+        if self.flavor == "vllm" and isinstance(body.get("messages"), list):
+            text = json.dumps(body["messages"]) + json.dumps(body.get("tools") or "")
+            n = len(text) // 4 + 4 * len(body["messages"])
+            self.tokenize_requests.append({"model": body.get("model"), "chars": len(text), "mode": "chat"})
+            return JSONResponse({"count": n, "max_model_len": 32768, "tokens": list(range(n))})
         n = len(str(body.get("prompt", ""))) // 4
         # Metadata only: which model and how much text reached this backend's tokenizer.
         self.tokenize_requests.append({"model": body.get("model"), "chars": len(str(body.get("prompt", "")))})
@@ -472,6 +612,18 @@ class FakeBackend:
         if not m or "embedding" not in m.capabilities:
             return JSONResponse({"error": {"message": "not an embedding model", "type": "invalid_request_error"}}, status_code=400)
         inputs = body.get("input")
+        if isinstance(body.get("messages"), list):
+            # vLLM's chat-style embeddings request: one prompt (possibly with media parts) -> one vector.
+            if self.flavor != "vllm":
+                return JSONResponse({"error": {"message": "messages are not accepted by this embeddings endpoint", "type": "invalid_request_error"}}, status_code=400)
+            parts = body["messages"][-1].get("content")
+            kinds = [p.get("type") for p in parts] if isinstance(parts, list) else ["text"]
+            if "image_url" in kinds and "vision" not in m.capabilities:
+                return JSONResponse({"error": {"message": "model has no vision encoder", "type": "invalid_request_error"}}, status_code=400)
+            self.embedding_requests.append({"model": m.name, "form": "messages", "kinds": kinds})
+            inputs = [json.dumps(parts, sort_keys=True)]
+        elif inputs is not None:
+            self.embedding_requests.append({"model": m.name, "form": "input", "n": 1 if isinstance(inputs, str) else len(inputs)})
         if isinstance(inputs, str):
             inputs = [inputs]
         data = []

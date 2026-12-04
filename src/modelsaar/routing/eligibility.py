@@ -29,7 +29,7 @@ class EligibilityResult:
 # Capabilities a live probe can establish (``modelsaar probe <deployment> --which <capability>``). Kept in
 # step with ``probes.PROBE_NAMES`` minus the latency measurement (checked by a unit test); the remedy text
 # must never point at a probe that does not exist.
-_PROBEABLE = frozenset({"streaming", "tools", "parallel_tools", "json_object", "json_schema", "vision", "continuation"})
+_PROBEABLE = frozenset({"streaming", "tools", "parallel_tools", "json_object", "json_schema", "vision", "continuation", "audio_in"})
 
 
 def _cap_check(dep: Deployment, key: str, label: str, ex: Exclusion) -> None:
@@ -61,6 +61,7 @@ def filter_deployments(
     backend_unsupported_fields: Callable[[Deployment], frozenset[str]] | None = None,
     request_fields: set[str] | None = None,
     exact_input_tokens: dict[str, int] | None = None,
+    exact_labels: dict[str, str] | None = None,
 ) -> EligibilityResult:
     eligible: list[Deployment] = []
     exclusions: list[Exclusion] = []
@@ -71,7 +72,7 @@ def filter_deployments(
         method = req.tokens.method if req.tokens else ""
         if exact_input_tokens and dep.id in exact_input_tokens:
             input_tokens = exact_input_tokens[dep.id]
-            method = f"tokenize:{dep.backend_id}+template-estimate"
+            method = (exact_labels or {}).get(dep.id) or f"tokenize:{dep.backend_id}+template-estimate"
         if req.tokens:
             total_tokens = input_tokens + req.tokens.output_allowance
             if dep.cap("thinking") == "supported":
@@ -120,6 +121,8 @@ def filter_deployments(
                     ex.remedies.append("send images as data: URLs (base64)")
             if req.needs_audio:
                 _cap_check(dep, "audio_in", "audio input", ex)
+            if req.needs_video:
+                _cap_check(dep, "video_in", "video input", ex)
             if req.needs_continuation:
                 _cap_check(dep, "continuation", "reasoning continuation state", ex)
             if dep.context_length is None:

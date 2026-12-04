@@ -18,6 +18,8 @@ import re
 import time
 from typing import Any
 
+import httpx
+
 from ..registry import CAPABILITY_KEYS, Deployment, merge_capabilities
 from .base import AdapterError, BaseAdapter, UpstreamResponse
 
@@ -33,6 +35,8 @@ class OllamaAdapter(BaseAdapter):
     type_name = "ollama"
     reports_residency = True  # /api/ps is a real observation of resident models
     adapter_capabilities = {
+        # Ollama's OpenAI-compatible layer documents no video content parts (checked 2026-12-05).
+        "video_in": "unsupported",
         "tool_choice_required": "unsupported",  # OpenAI layer ignores tool_choice
         "json_object": "supported",
         "streaming": "supported",
@@ -119,6 +123,8 @@ class OllamaAdapter(BaseAdapter):
                 dep.loaded = True
                 dep.loaded_observed_at = time.time()
                 lc = loaded[name].get("context_length")
+                if isinstance(lc, int) and lc > 0:
+                    dep.raw_metadata["observed_served_context"] = lc
                 if isinstance(lc, int) and lc > 0 and dep.raw_metadata.get("num_ctx_source") != "modelfile":
                     dep.context_length = lc
                     dep.raw_metadata["num_ctx_source"] = "ollama /api/ps (currently loaded)"
@@ -153,6 +159,13 @@ class OllamaAdapter(BaseAdapter):
         if m:
             dep.context_length = int(m.group(1))
             dep.raw_metadata["num_ctx_source"] = "modelfile"
+        elif self.cfg.default_context_length:
+            declared = self.cfg.default_context_length
+            dep.context_length = min(trained_ctx, declared) if trained_ctx else declared
+            dep.raw_metadata["num_ctx_source"] = (
+                f"operator declaration backends[].default_context_length={declared} (the runtime's server-wide default, "
+                "e.g. OLLAMA_CONTEXT_LENGTH; capped at the trained context)"
+            )
         else:
             dep.context_length = min(trained_ctx, OLLAMA_ASSUMED_DEFAULT_NUM_CTX) if trained_ctx else OLLAMA_ASSUMED_DEFAULT_NUM_CTX
             dep.raw_metadata["num_ctx_source"] = (
@@ -189,6 +202,35 @@ class OllamaAdapter(BaseAdapter):
         dep.raw_metadata["capabilities_list"] = caps_list
 
     # --------------------------------------------------------------- #
+    def lifecycle_operations(self) -> frozenset[str]:
+        return frozenset({"load", "unload"})
+
+    async def _lifecycle_call(self, dep: Deployment, payload: dict[str, Any], timeout: float) -> dict[str, Any]:
+        """Ollama's documented load/unload: a generate request without a prompt (docs.ollama.com/faq,
+        "preload"/"unload"; keep_alive 0 unloads). No prompt text is involved."""
+        try:
+            r = await self._client.post(self._url("/api/generate"), json={"model": dep.model, "stream": False, **payload}, timeout=self._deadline(timeout))
+        except httpx.TimeoutException as e:
+            raise AdapterError(f"ollama did not answer the lifecycle request within {timeout:g}s", kind="timeout") from e
+        except httpx.ConnectError as e:
+            raise AdapterError(f"cannot connect to ollama: {e}", kind="connect") from e
+        except httpx.HTTPError as e:
+            raise AdapterError(f"ollama lifecycle request failed: {e}") from e
+        if r.status_code != 200:
+            raise AdapterError(f"ollama answered {r.status_code} to the lifecycle request: {r.text[:200]}")
+        try:
+            return r.json()
+        except ValueError:
+            return {}
+
+    async def load_model(self, dep: Deployment, keep_alive_s: int | None, timeout: float) -> None:
+        if dep.role != "generative":
+            raise AdapterError(f"only generative models are loaded through /api/generate (role {dep.role})", status=422, kind="unsupported")
+        await self._lifecycle_call(dep, {} if keep_alive_s is None else {"keep_alive": f"{int(keep_alive_s)}s"}, timeout)
+
+    async def unload_model(self, dep: Deployment, timeout: float) -> None:
+        await self._lifecycle_call(dep, {"keep_alive": 0}, timeout)
+
     def unsupported_fields(self) -> frozenset[str]:
         return frozenset({"logit_bias", "logprobs", "top_logprobs", "n"})
 
@@ -237,6 +279,16 @@ class OllamaAdapter(BaseAdapter):
         fwd = {k: v for k, v in body.items() if k in ("input", "encoding_format", "dimensions")}
         fwd["model"] = dep.model
         return await self._post_json("/v1/embeddings", fwd, timeout=timeout)
+
+    async def embed_media(self, dep: Deployment, part: dict[str, Any], timeout: float | None = None) -> UpstreamResponse:
+        raise AdapterError(
+            "Ollama's documented embedding API (/api/embed, and its OpenAI-compatible /v1/embeddings) accepts text "
+            "input only (docs.ollama.com/openapi.yaml, checked 2026-12-05); image/audio embeddings are not forwarded "
+            "through an Ollama backend. Serve the model with a runtime that documents multimodal embedding input "
+            "(e.g. vLLM) and declare it as an openai_compatible backend",
+            status=501,
+            kind="unsupported",
+        )
 
     async def decide(
         self,

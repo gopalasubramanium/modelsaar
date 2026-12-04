@@ -91,7 +91,7 @@ def test_unsupported_content_part_types_rejected_before_any_dispatch(gateway, fa
     before = len(fake.requests)
     for part in (
         {"type": "audio_url", "audio_url": {"url": "data:audio/wav;base64,AAAA"}},
-        {"type": "video_url", "video_url": {"url": "data:video/mp4;base64,AAAA"}},
+        {"type": "video_url", "video_url": {"url": "https://example.org/clip.mp4"}},  # inline video is typed and capability-routed since 0.2 (tests/test_multimodal.py); remote video is still refused here
         {"type": "file", "file": {"file_data": "AAAA"}},
     ):
         r = gateway.client.post(

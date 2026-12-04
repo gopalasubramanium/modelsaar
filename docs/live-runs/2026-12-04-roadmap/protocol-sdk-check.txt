@@ -1,0 +1,12 @@
+versions: modelsaar modelsaar 0.2.0, openai 3.63.0, anthropic 2.17.0, python 3.13.18
+[PASS] openai SDK responses.create — output_text='ready' usage=15
+[PASS] openai SDK responses.stream (thinking model) — 23 events, reasoning item + 48 chars
+[PASS] openai SDK responses tool round trip — call_id=call_small_1b_0
+[PASS] openai SDK previous_response_id refused — 400 unsupported_stateful_feature
+[PASS] anthropic SDK messages.create — usage in=10 out=5
+[PASS] anthropic SDK messages.stream (thinking model) — blocks=['thinking', 'text']
+[PASS] anthropic SDK tool_use round trip — tool_use id=call_small_1b_0
+[PASS] anthropic SDK streamed tool_use x2
+[PASS] anthropic SDK thinking budget refused — 400 invalid_request_error
+backend chat requests seen by the fake backend: 9
+RESULT: PASS

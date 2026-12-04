@@ -323,6 +323,56 @@ def cmd_status(args: argparse.Namespace) -> None:
     print(f"admission: {s['admission']}")
 
 
+def cmd_lifecycle(args: argparse.Namespace) -> None:
+    """Managed lifecycle through the running gateway (admin). Only backends with `lifecycle.managed: true`."""
+    cfg = _load(args)
+    try:
+        with _admin_client(cfg) as c:
+            c.timeout = httpx.Timeout(600.0)
+            if args.action == "status":
+                r = c.get("/admin/lifecycle")
+            elif args.action == "load":
+                body: dict[str, Any] = {"deployment": args.target}
+                if args.hold is not None:
+                    body["hold_s"] = args.hold
+                r = c.post("/admin/lifecycle/load", json=body)
+            elif args.action == "unload":
+                r = c.post("/admin/lifecycle/unload", json={"deployment": args.target})
+            else:
+                r = c.post("/admin/lifecycle/release", json={"lease": args.target})
+    except httpx.HTTPError as e:
+        sys.exit(f"gateway not reachable at {cfg.server.host}:{cfg.server.port}: {e} (lifecycle operations go through a running gateway)")
+    data = r.json()
+    if r.status_code != 200:
+        sys.exit(f"refused ({r.status_code} {data.get('error', {}).get('code')}): {data.get('error', {}).get('message')}")
+    if args.json or args.action != "status":
+        _out(data, True)
+        return
+    for bid, b in data["backends"].items():
+        print(f"{bid:16s} managed={b['managed']} operations={b['operations']} loaded={b['loaded']} in_flight={b['in_flight']}")
+    for le in data["leases"]:
+        print(f"lease {le['id']} {le['deployment']} holder={le['holder']} expires_in={le['expires_in_s']}s")
+    for h in data["history"][-10:]:
+        print(f"  {time.strftime('%H:%M:%S', time.localtime(h['at']))} {h['operation']:6s} {h['deployment']} -> {h['outcome']} {h['detail']}")
+
+
+def cmd_learn(args: argparse.Namespace) -> None:
+    """Opt-in adaptive learning through the running gateway (admin): status, build, activate, rollback, purge."""
+    cfg = _load(args)
+    try:
+        with _admin_client(cfg) as c:
+            if args.action == "status":
+                r = c.get("/admin/learning")
+            else:
+                r = c.post(f"/admin/learning/{args.action}", json={"version": args.version} if args.action == "activate" else {})
+    except httpx.HTTPError as e:
+        sys.exit(f"gateway not reachable at {cfg.server.host}:{cfg.server.port}: {e}")
+    data = r.json()
+    if r.status_code != 200:
+        sys.exit(f"refused ({r.status_code} {data.get('error', {}).get('code')}): {data.get('error', {}).get('message')}")
+    _out(data, True)
+
+
 def cmd_doctor(args: argparse.Namespace) -> None:
     path = Path(args.config) if args.config else default_config_path()
     cfg: Config | None = None
@@ -721,6 +771,26 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("status", help="status of a running gateway")
     s.add_argument("--json", action="store_true")
     s.set_defaults(fn=cmd_status)
+
+    s = sub.add_parser("lifecycle", help="managed model lifecycle on opt-in backends: status, load, unload, release a lease")
+    s.add_argument("action", choices=["status", "load", "unload", "release"])
+    s.add_argument("target", nargs="?", help="deployment id (load/unload) or lease id (release)")
+    s.add_argument("--hold", type=float, default=None, help="with load: keep a lease for this many seconds (blocks unload through the gateway)")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(fn=cmd_lifecycle)
+
+    s = sub.add_parser("judge", help="optional LLM-judge pass over rubric tasks (separate report; never merged into eval scores)")
+    s.add_argument("--judge", required=True, help="deployment id of the judge (an explicit id, not an alias)")
+    s.add_argument("--candidates", nargs="+", required=True, help="deployment ids whose answers are graded")
+    s.add_argument("--tasks", help="task file (default: the built-in fixtures)")
+    s.add_argument("--limit", type=int, default=0)
+    s.add_argument("--out", help="write the JSON report here")
+    s.set_defaults(fn=lambda a: __import__("modelsaar.evaluation.judge", fromlist=["run_judge_cli"]).run_judge_cli(a))
+
+    s = sub.add_parser("learn", help="opt-in adaptive learning: status, build a policy version, activate, rollback, purge")
+    s.add_argument("action", choices=["status", "build", "activate", "rollback", "purge"])
+    s.add_argument("version", nargs="?", type=int, help="policy version (activate)")
+    s.set_defaults(fn=cmd_learn)
 
     s = sub.add_parser("doctor", help="diagnose configuration, backends, context and capability issues")
     s.add_argument("--json", action="store_true")

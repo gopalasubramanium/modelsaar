@@ -95,6 +95,18 @@ class ResourcePool(StrictModel):
     assumed_residency_ttl_s: float | None = None
 
 
+class LifecycleConfig(StrictModel):
+    """Opt-in managed lifecycle for one backend (docs/lifecycle.md). Off by default: the gateway never
+    loads or unloads a model on a backend that does not say ``managed: true``."""
+
+    managed: bool = False
+    # keep_alive sent with an explicit load (seconds; None = the runtime's own default).
+    keep_alive_s: int | None = Field(default=None, ge=0, le=7 * 24 * 3600)
+    load_timeout_s: float = Field(default=300.0, gt=0, le=3600)
+    # Upper bound for an explicit lease created with a load (`hold_s`).
+    max_lease_s: float = Field(default=3600.0, gt=0, le=7 * 24 * 3600)
+
+
 class BackendConfig(StrictModel):
     id: str
     type: Literal["ollama", "openai_compatible"]
@@ -114,6 +126,22 @@ class BackendConfig(StrictModel):
     max_concurrent: int = 4
     circuit_failure_threshold: int = 3
     circuit_cooldown_s: float = 30.0
+    # Ollama only. The server-wide default context the operator configured on the runtime
+    # (OLLAMA_CONTEXT_LENGTH / the app's context slider). Ollama does not expose that default for a
+    # model that is not loaded, so without this the gateway assumes 4096 for every model whose
+    # Modelfile sets no num_ctx. A declaration, with visible provenance; capped at the trained context.
+    default_context_length: int | None = Field(default=None, ge=256, le=10_000_000)
+    # Ollama only, opt-in. Remember the served context observed through /api/ps while a model was
+    # loaded (per deployment fingerprint) and keep using it after the model unloads, instead of
+    # falling back to the assumed default. Trade-off: if the runtime's context configuration is
+    # lowered afterwards, the remembered value overstates the served context until the model is next
+    # observed loaded - leave this off when the runtime's settings change often.
+    remember_served_context: bool = False
+    lifecycle: LifecycleConfig = LifecycleConfig()
+    # openai_compatible only. How image/audio items are sent to an embedding model: "vllm_chat" is vLLM's
+    # documented chat-style embeddings request (POST /v1/embeddings with `messages`); "auto" uses it when
+    # the server is detected as vLLM; "none" refuses media items for this backend.
+    multimodal_embeddings: Literal["auto", "vllm_chat", "none"] = "auto"
 
     @field_validator("base_url")
     @classmethod
@@ -134,6 +162,7 @@ class Capabilities(StrictModel):
     streaming: Tri = "unknown"
     vision: Tri = "unknown"
     audio_in: Tri = "unknown"
+    video_in: Tri = "unknown"
     thinking: Tri = "unknown"
     continuation: Tri = "unknown"
 
@@ -213,6 +242,9 @@ class TokenEstimateConfig(StrictModel):
     chars_per_token: float = 3.0  # conservative (most tokenizers ~3.5-4.5 chars/token for English)
     per_message_overhead: int = 8
     image_tokens: int = 1200
+    # Allowance per inline video part. No runtime reports video token cost before decoding; this is a
+    # deliberately large placeholder so a video request is not squeezed into a small context.
+    video_tokens: int = 8192
     tool_definition_overhead: int = 24
     default_max_output: int = 1024
     reasoning_budget: int = 2048
@@ -233,10 +265,28 @@ class RoutingConfig(StrictModel):
     max_failover_attempts: int = 1
     # Conservative prior for deployments with no evidence (labelled uncalibrated).
     uncalibrated_prior: float = 0.5
+    # Scheduling across hosts. "least_loaded": when the chosen deployment has verified replicas (the same
+    # model identity served by another backend/host), dispatch to the replica whose backend and pool are
+    # least occupied (in-flight + uncertain + queued, relative to their limits), and spill over to the next
+    # replica when admission refuses the first. Different models are never treated as replicas, and a pinned
+    # session, tool round trip or continuation stays where it is. "off": ranking order only (default).
+    replica_scheduling: Literal["off", "least_loaded"] = "off"
+
+
+class CascadeConfig(StrictModel):
+    """Opt-in cascade for one alias (routing/cascade.py): the best deployment under ``first_profile`` answers
+    first; on a structural trigger the request is re-run on the next stage (the alias's own ranking).
+    Non-streaming requests only; never inside a tool round trip, continuation or pinned session."""
+
+    enabled: bool = False
+    first_profile: Literal["fast", "balanced"] = "fast"
+    escalate_on: tuple[Literal["length", "empty", "invalid_json", "missing_tool_call"], ...] = ("length", "empty", "invalid_json", "missing_tool_call")
+    max_stages: int = Field(default=2, ge=2, le=3)
 
 
 class AliasConfig(StrictModel):
     profile: Literal["quality", "balanced", "fast"] = "quality"
+    cascade: CascadeConfig = CascadeConfig()
     require_tags: tuple[str, ...] = ()
     require_vision: bool = False
     # Restrict to these deployment ids (optional).
@@ -267,6 +317,9 @@ class EmbeddingContract(StrictModel):
     # Optional expected identity (digest / revision) every member must match.
     identity: str | None = None
     note: str = ""
+    # Input modalities of this index contract. Text-only by default: an image or audio item is refused
+    # unless the contract lists the modality (and the deployment and backend path can embed it).
+    modalities: tuple[Literal["text", "image", "audio", "video"], ...] = ("text",)
 
     @model_validator(mode="after")
     def _check(self) -> EmbeddingContract:
@@ -294,6 +347,124 @@ class AdmissionConfig(StrictModel):
     queue_timeout_s: float = 30.0
 
 
+class GuardrailPipelineConfig(StrictModel):
+    """``POST /v1/guardrails``. The guardian block follows the structure documented for IBM Granite
+    Guardian (mode instruction, ``### Criteria:``, ``### Scoring Schema:``; block sent as the final user
+    message). Its wording belongs to the judge model: adjust it to the model card you verified."""
+
+    # Named criteria the operator vouches for (name -> criterion text). The gateway ships none.
+    criteria: dict[str, str] = Field(default_factory=dict)
+    template: str = (
+        "<guardian>{mode}\n\n### Criteria: {criteria}\n\n"
+        "### Scoring Schema: If the last {target}'s text meets the criteria, return 'yes'; otherwise, return 'no'."
+    )
+    think_instruction: str = "<think>"
+    no_think_instruction: str = "<no-think>"
+    max_criteria: int = Field(default=8, ge=1, le=32)
+    max_output_tokens: int = Field(default=64, ge=8, le=4096)
+    max_output_tokens_think: int = Field(default=1024, ge=64, le=16384)
+
+    @field_validator("template")
+    @classmethod
+    def _tpl(cls, v: str) -> str:
+        for ph in ("{mode}", "{criteria}", "{target}"):
+            if ph not in v:
+                raise ValueError(f"pipelines.guardrail.template must contain {ph}")
+        return v
+
+
+class OcrLayoutConfig(StrictModel):
+    """Optional layout stage for ``POST /v1/ocr`` (``"layout": true``): an operator-run layout-detection
+    service is asked for the page's regions, the gateway crops them (needs the ``ocr-layout`` extra) and the
+    OCR model recognises each one. The gateway runs no layout model itself. ``url`` is the full endpoint,
+    e.g. a PaddleX-served PP-DocLayout model; the request is ``{<image_field>: <base64 image>}``."""
+
+    url: str | None = None
+    image_field: str = "image"
+    # Extra JSON fields sent with every layout request, e.g. {"visualize": false} for a PaddleX-served
+    # pipeline so that it does not return a rendered image.
+    request_extra: dict[str, bool | int | float | str | None] = Field(default_factory=dict)
+    locality: Literal["local", "remote"] = "local"
+    timeout_s: float = Field(default=60.0, gt=0, le=600)
+    min_score: float = Field(default=0.5, ge=0.0, le=1.0)
+    # Resource bounds of the layout stage. The compressed-size cap (max_image_bytes) does not bound what a
+    # decoder allocates, so the DECODED page is limited by its header dimensions before any pixel is loaded,
+    # and the crops by their summed area (before cropping) and summed encoded size (while cropping).
+    max_page_pixels: int = Field(default=40_000_000, ge=1, le=400_000_000)
+    max_crop_pixels_total: int = Field(default=80_000_000, ge=1, le=800_000_000)
+    max_crop_bytes_total: int = Field(default=64_000_000, ge=1, le=1_000_000_000)
+    # Bounds on the layout service's answer: bytes read and boxes accepted.
+    max_response_bytes: int = Field(default=4_000_000, ge=64, le=64_000_000)
+    max_boxes: int = Field(default=512, ge=1, le=10_000)
+    # Layout label -> OCR task; labels listed in skip_labels are reported but not recognised; any other
+    # label is recognised as text.
+    label_tasks: dict[str, str] = Field(default_factory=lambda: {"table": "table", "formula": "formula", "display formula": "formula", "display_formula": "formula"})
+    skip_labels: tuple[str, ...] = ("image", "figure", "chart", "seal", "header image", "footer image", "header_image", "footer_image")
+
+    @field_validator("url")
+    @classmethod
+    def _u(cls, v: str | None) -> str | None:
+        if v is not None and not (v.startswith("http://") or v.startswith("https://")):
+            raise ValueError("pipelines.ocr.layout.url must start with http:// or https://")
+        return v
+
+
+class OcrPipelineConfig(StrictModel):
+    """``POST /v1/ocr``: recognition stage only (no layout analysis). Task -> the model's task-prefix prompt."""
+
+    task_prompts: dict[str, str] = Field(
+        default_factory=lambda: {"text": "Text Recognition:", "table": "Table Recognition:", "formula": "Formula Recognition:"}
+    )
+    max_regions: int = Field(default=16, ge=1, le=256)
+    max_output_tokens: int = Field(default=4096, ge=16, le=65536)
+    max_image_bytes: int = Field(default=8_000_000, ge=1024, le=64_000_000)
+    layout: OcrLayoutConfig = OcrLayoutConfig()
+
+
+class LearningConfig(StrictModel):
+    """Opt-in adaptive learning from outcomes (learning.py, docs/learning.md). Disabled = nothing recorded."""
+
+    enabled: bool = False
+    holdout_fraction: float = Field(default=0.2, gt=0.0, lt=0.9)
+    # A (deployment, task) cell enters a policy only with at least this many training outcomes.
+    min_samples: int = Field(default=20, ge=1)
+    # A policy can be activated only when at least this many holdout outcomes were scored ...
+    min_holdout: int = Field(default=10, ge=1)
+    # ... and its Brier score beats the current estimates by at least this margin.
+    min_improvement: float = Field(default=0.0, ge=0.0, le=1.0)
+    retention_days: int = Field(default=30, ge=1, le=3650)
+
+
+class ResponsesStoreConfig(StrictModel):
+    """Opt-in local response store for ``POST /v1/responses`` (responses_store.py). Enabling it lets a
+    request ask for ``store: true`` and continue with ``previous_response_id``; content is then kept at
+    rest in the state database, per API key, until ``ttl_s`` passes or the response is deleted."""
+
+    enabled: bool = False
+    ttl_s: float = Field(default=86400.0, gt=0, le=90 * 86400)
+    max_bytes: int = Field(default=2_000_000, ge=1024, le=64_000_000)
+    max_chain: int = Field(default=64, ge=1, le=1024)
+
+
+class ProtocolsConfig(StrictModel):
+    responses_store: ResponsesStoreConfig = ResponsesStoreConfig()
+
+
+class EnsembleConfig(StrictModel):
+    """Bounded ensembles over CLOSED choices only (``POST /v1/vote``; ``ensemble`` on ``/v1/guardrails``).
+    Free-text answers are never aggregated."""
+
+    max_members: int = Field(default=3, ge=2, le=9)
+    max_choices: int = Field(default=16, ge=2, le=64)
+    max_output_tokens: int = Field(default=1024, ge=16, le=8192)
+
+
+class PipelinesConfig(StrictModel):
+    guardrail: GuardrailPipelineConfig = GuardrailPipelineConfig()
+    ocr: OcrPipelineConfig = OcrPipelineConfig()
+    ensemble: EnsembleConfig = EnsembleConfig()
+
+
 class Config(StrictModel):
     version: int = CONFIG_VERSION
     server: ServerConfig = ServerConfig()
@@ -316,6 +487,9 @@ class Config(StrictModel):
     embeddings: tuple[EmbeddingContract, ...] = ()
     admission: AdmissionConfig = AdmissionConfig()
     observability: ObservabilityConfig = ObservabilityConfig()
+    pipelines: PipelinesConfig = PipelinesConfig()
+    learning: LearningConfig = LearningConfig()
+    protocols: ProtocolsConfig = ProtocolsConfig()
 
     # Set by the loader; not part of the file.
     config_path: str | None = Field(default=None, exclude=True)

@@ -45,8 +45,34 @@ being tested and what the evidence does and does not show. It is for testers who
   live smoke test of three requests (`docs/live-runs/2026-10-28-decision-preview-smoke/`); no quality
   or routing-benefit claim. `v0.1.0-rc.2` (2026-10-29) — rc.1 plus the `continuation` capability probe
   (`modelsaar probe <id> --which continuation`; protocol acceptance, not semantic continuity) and the
-  corrected `422` remedy; fixture-tested (294 tests); the probe has not yet been run against a live
-  backend from this tag. rc.1 remains available unchanged.
+  corrected `422` remedy; fixture-tested (294 tests); the probe was run live exactly once from this tag on
+  2026-10-29 against `ollama/qwen3.8:latest` (Ollama 0.40.5) and reported `supported` — protocol acceptance of
+  `reasoning_content` in the history, not semantic continuity (`docs/live-runs/2026-10-29-rc2-continuation-probe/`).
+  rc.1 remains available unchanged.
+
+## Staged: `v0.2.0-rc.1` (prepared 2026-12-05; nothing below has been executed)
+
+The branch `roadmap/v0.2` (base `main` `6e3c2ea1`, includes the PR #24 evidence branch as a merge) carries
+the roadmap work described in `docs/roadmap-matrix.md` and sets the package version to `0.2.0`. It was
+prepared without any release authority being exercised: **no push to `main`, no tag, no GitHub release, no
+PyPI/GHCR publication, no installer-pin change, no production change.** Existing tags `v0.1.0-rc.1` and
+`v0.1.0-rc.2` are untouched. Owner steps, in order, each a separate decision:
+
+1. Review and merge PR #24 (or let the `roadmap/v0.2` PR carry it; the merge commit `d14e111` contains it).
+2. Open the `roadmap/v0.2` pull request against `main`; CI must be green: `test` (3.10/3.12/3.13), `sdk`
+   (official SDK wire check, new), `audit`, `container`, `installer`, and `site` (`TEST_COUNTS` = 405).
+3. Decide the version. The branch proposes `0.2.0` (new endpoints and configuration keys; no breaking
+   change to existing ones, `CONFIG_VERSION` stays 1). If `0.1.1` is preferred, change `pyproject.toml`,
+   `src/modelsaar/__init__.py` and the candidate tag name together.
+4. After merge, on the exact `main` commit with green push CI: `git tag -a v0.2.0-rc.1 <commit>`, push that
+   one tag (never force), confirm no `release` workflow run was triggered, then
+   `gh release create v0.2.0-rc.1 --verify-tag --prerelease --notes-file <notes>`; the notes must say
+   that every 0.2 feature is fixture-tested only.
+5. Website: build and publish `gh-pages` from the merge commit (the roadmap page and test count change).
+6. **Not part of the candidate:** the stable tag `v0.2.0` (triggers `release.yml` → PyPI + GHCR; needs the
+   Trusted Publisher and the `pypi` environment first), moving the installer pin (`site/facts.py`
+   `INSTALL_SHA`), and upgrading the GX10 production service. Recommended gate before any of them: one
+   live run per new surface on real models (the NOT RUN column of `docs/roadmap-matrix.md`).
 
 ## Readiness for the first versioned alpha release (checked 2026-10-14)
 

@@ -25,6 +25,7 @@ from .decision import Decision
 from .eligibility import filter_deployments
 from .requirements import Requirements, analyze_chat
 from .scoring import rank
+from .tokens import estimate_chat_tokens
 
 log = logging.getLogger("modelsaar.router")
 
@@ -62,6 +63,13 @@ class Router:
         self.last_refresh_error: str = ""
         # Alias -> established embedding identity (process memory; mirrored in the state DB).
         self._alias_identity_memory: dict[str, str] = {}
+        # Managed lifecycle (opt-in per backend; inert unless a backend sets lifecycle.managed).
+        from ..learning import Learning
+        from ..lifecycle import LifecycleManager
+
+        self.lifecycle = LifecycleManager(self)
+        # Opt-in adaptive learning (inert unless learning.enabled).
+        self.learning = Learning(store, cfg.learning)
 
     async def aclose(self) -> None:
         for a in self.adapters.values():
@@ -91,6 +99,7 @@ class Router:
                 self._apply_overrides(d)
                 apply_catalogue(d, self.catalogue)
                 d.compute_fingerprint()
+                self._served_context_memory(d)
                 self._apply_stored_evidence(d)
                 # A failed residency query must not turn a known-loaded model into "unloaded":
                 # carry the previous observation forward until the runtime answers again.
@@ -163,6 +172,39 @@ class Router:
             d.raw_metadata["invalidated_probe_fingerprints"] = stale
         for m in self.store.load_measurements(d.id, d.fingerprint):
             d.measurements[m["task"]] = Measurement(**m)
+        self.learning.apply(d)
+
+    _PS_SOURCE = "ollama /api/ps (currently loaded)"
+
+    def _served_context_memory(self, d: Deployment) -> None:
+        """Ollama reports the served context only while a model is loaded. Every observation is recorded
+        per deployment fingerprint; a backend that opted in (``remember_served_context``) keeps using the
+        last observation after the model unloads instead of the assumed default. A Modelfile ``num_ctx``,
+        an operator override or a declared backend default always win."""
+        if d.backend_type != "ollama" or not self.store:
+            return
+        key = f"served_ctx:{d.id}:{d.fingerprint}"
+        src = str(d.raw_metadata.get("num_ctx_source") or "")
+        if src == self._PS_SOURCE and d.context_length:
+            self.store.set_meta(key, f"{d.context_length}|{time.time():.0f}")
+            return
+        a = self.adapters.get(d.backend_id)
+        if not src.startswith("assumed") or a is None or not getattr(a.cfg, "remember_served_context", False):
+            return
+        raw = self.store.get_meta(key)
+        if not raw:
+            return
+        try:
+            ctx_s, at_s = raw.split("|", 1)
+            ctx, at = int(ctx_s), float(at_s)
+        except ValueError:
+            return
+        if ctx > 0:
+            d.context_length = ctx
+            d.raw_metadata["num_ctx_source"] = (
+                f"remembered: last observed via ollama /api/ps at {time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(at))} "
+                "for this fingerprint (opt-in backends[].remember_served_context; not re-verified while unloaded)"
+            )
 
     async def refresh_residency(self) -> None:
         """Cheap update of loaded/healthy flags without full discovery."""
@@ -178,6 +220,16 @@ class Router:
                 d.loaded = d.model in loaded
                 if d.loaded:
                     d.loaded_observed_at = time.time()
+                    # The served context is observable only now: pick it up on the cheap residency refresh
+                    # too (not only on full discovery), unless a Modelfile or the operator fixed it.
+                    lc = (loaded.get(d.model) or {}).get("context_length")
+                    src = str(d.raw_metadata.get("num_ctx_source") or "")
+                    if d.backend_type == "ollama" and isinstance(lc, int) and lc > 0:
+                        d.raw_metadata["observed_served_context"] = lc
+                        if src != "modelfile" and not src.startswith("operator"):
+                            d.context_length = lc
+                            d.raw_metadata["num_ctx_source"] = self._PS_SOURCE
+                            self._served_context_memory(d)
         self._reconcile_residency()
 
     # ------------------------------------------------------------------ #
@@ -298,6 +350,8 @@ class Router:
         # --- hard filters, pass 1: estimates only. No request content leaves the gateway here. ---
         deps = self.registry.all()
 
+        labels: dict[str, str] = {}
+
         def _filter(exact: dict[str, int] | None):
             return filter_deployments(
                 deps,
@@ -309,6 +363,7 @@ class Router:
                 backend_unsupported_fields=lambda d: self.adapters[d.backend_id].unsupported_fields(),
                 request_fields=request_fields,
                 exact_input_tokens=exact,
+                exact_labels=labels,
             )
 
         res = _filter(None)
@@ -322,10 +377,10 @@ class Router:
             for e in res.exclusions
             if e.deployment_id == d.id and e.reasons and all(r.startswith("effective context ") and "<" in r for r in e.reasons)
         ]
-        exact = await self._exact_counts(body, req, allowed)
+        exact = await self._exact_counts(body, req, allowed, labels)
         if exact:
             dec.requirements_note = "tokenizer counts used: " + ", ".join(
-                f"{did}={exact[did]} (tokenize:{did.split('/', 1)[0]}+template-estimate)" for did in sorted(exact)
+                f"{did}={exact[did]} ({labels.get(did) or 'tokenize:' + did.split('/', 1)[0] + '+template-estimate'})" for did in sorted(exact)
             )
             res = _filter(exact)
         dec.exclusions = res.blockers_summary()
@@ -428,6 +483,16 @@ class Router:
                         cands.insert(0, cands.pop(i))
                     c.notes.append("affinity: pinned deployment kept")
                     break
+        if self.cfg.routing.replica_scheduling == "least_loaded" and not affinity_dep and cands:
+            top = cands[0].deployment
+            group = [c for c in cands if c.deployment.identity and c.deployment.identity == top.identity and c.deployment.role == top.role]
+            if len({c.deployment.backend_id for c in group}) > 1:
+                occ = {c.deployment.id: round(self.admission.occupancy(c.deployment), 3) for c in group}
+                order = sorted(group, key=lambda c: (occ[c.deployment.id], cands.index(c)))
+                dec.scheduling = {"policy": "least_loaded", "replicas": [c.deployment.id for c in order], "occupancy": occ}
+                if order[0] is not cands[0]:
+                    order[0].notes.append(f"replica scheduling: least occupied replica of {top.id} ({occ[order[0].deployment.id]} vs {occ[top.id]})")
+                    cands.insert(0, cands.pop(cands.index(order[0])))
         for c in cands:
             mv = self.admission.memory_view(c.deployment)
             if mv is not None:
@@ -450,6 +515,32 @@ class Router:
         dec.chosen = chosen.deployment.id
         dec.evidence = chosen.evidence.split(' (blend')[0]
         dec.reasons.extend(self._reasons(dec, chosen, len(res.eligible), len(res.exclusions)))
+        if dec.scheduling:
+            dec.reasons.append(
+                f"replica scheduling: {dec.chosen} is the least occupied of {len(dec.scheduling['replicas'])} verified replicas "
+                f"(same model identity on different backends); occupancy {dec.scheduling['occupancy']}"
+            )
+        cas = alias.cascade if alias else None
+        if cas and cas.enabled:
+            if body.get("stream"):
+                dec.cascade = {"not_applied": "streaming request: the first byte commits the response, so no second stage is possible"}
+            elif not dec.failover_allowed:
+                dec.cascade = {"not_applied": dec.failover_note}
+            else:
+                first = rank(res.eligible, req.primary_task, getattr(self.cfg.routing.profiles, cas.first_profile), self.cfg.routing, None, tasks=req.tasks)
+                stages = [first[0].deployment.id]
+                for c in cands:  # later stages follow the alias's own ranking
+                    if c.deployment.id not in stages and len(stages) < cas.max_stages:
+                        stages.append(c.deployment.id)
+                if len(stages) < 2:
+                    dec.cascade = {"not_applied": "only one eligible deployment"}
+                else:
+                    dec.cascade = {"stages": stages, "escalate_on": list(cas.escalate_on), "trace": []}
+                    dec.chosen = stages[0]
+                    dec.reasons.append(
+                        f"cascade: {stages[0]} answers first (best under the {cas.first_profile} profile); escalation to "
+                        f"{' then '.join(stages[1:])} only on a structural trigger ({', '.join(cas.escalate_on)})"
+                    )
         dec.overhead_ms = (time.monotonic() - t0) * 1000
         dec.outcome = "routed"
         # Session pinning happens after a successful dispatch (server calls pin_session), so a
@@ -556,13 +647,19 @@ class Router:
         if sess:
             self.affinity.set(caller_id, sess[0], dep_id, sess[1])
 
-    async def _exact_counts(self, body: dict[str, Any], req: Requirements, candidates: list[Deployment]) -> dict[str, int]:
+    async def _exact_counts(
+        self, body: dict[str, Any], req: Requirements, candidates: list[Deployment], labels: dict[str, str] | None = None
+    ) -> dict[str, int]:
         """Ask runtimes with a tokenizer endpoint (vLLM /tokenize) for text token counts, only for
         ``candidates`` (already policy-filtered by the caller) whose estimate is within +-50% of the
         context limit. All calls share one wall-clock deadline (routing.token_estimate.exact_count_deadline_s);
         a deployment that is not counted in time keeps its estimate. The result is the tokenizer count
         of the text plus the gateway's template/message/image overhead estimate, so it is labelled
-        ``tokenize:<backend>+template-estimate`` rather than exact."""
+        ``tokenize:<backend>+template-estimate`` rather than exact. Runtimes that can count the whole
+        request with their own chat template (vLLM ``/tokenize`` with messages, llama.cpp
+        ``/apply-template`` + ``/tokenize``) are asked for that first; their count replaces the text and
+        template estimate entirely (only the per-image allowance is added) and is labelled as exact in
+        ``labels``."""
         if not req.tokens or not candidates:
             return {}
 
@@ -578,13 +675,28 @@ class Router:
             if not (0.5 * d.context_length <= est_total <= 1.5 * d.context_length):
                 continue
             adapter = self.adapters.get(d.backend_id)
-            if adapter is None or adapter.tokenize.__func__ is BaseAdapter.tokenize:  # type: ignore[attr-defined]
+            if adapter is None:
                 continue
-            if text is None:
-                text = self._countable_text(body)
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 break
+            if adapter.tokenize_chat.__func__ is not BaseAdapter.tokenize_chat:  # type: ignore[attr-defined]
+                try:
+                    got = await asyncio.wait_for(adapter.tokenize_chat(d, body), timeout=remaining)
+                except Exception:  # noqa: BLE001 - counting is best effort; the estimate stands
+                    got = None
+                if got and got[0] > 0:
+                    out[d.id] = got[0] + req.tokens.images * self.cfg.routing.token_estimate.image_tokens
+                    if labels is not None:
+                        labels[d.id] = got[1] + (" + image allowance" if req.tokens.images else "")
+                    continue
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+            if adapter.tokenize.__func__ is BaseAdapter.tokenize:  # type: ignore[attr-defined]
+                continue
+            if text is None:
+                text = self._countable_text(body)
             try:
                 n = await asyncio.wait_for(adapter.tokenize(d, text), timeout=remaining)
             except Exception:  # noqa: BLE001 - counting is best effort; the estimate stands
@@ -682,6 +794,13 @@ class Router:
 
     def record(self, dec: Decision) -> None:
         self._record(dec)
+        if self.cfg.learning.enabled and dec.chosen and dec.endpoint in ("chat", "responses", "messages"):
+            from ..learning import STRUCTURAL_FAILURES
+
+            if dec.outcome in STRUCTURAL_FAILURES:
+                dep = self.registry.get(dec.chosen)
+                if dep is not None:
+                    self.learning.record(dec.request_id, dep, str(dec.requirements.get("primary_task") or "conversation"), False, "structural_failure")
 
     # ------------------------------------------------------------------ #
     async def route_embeddings(self, body: dict[str, Any], caller_id: str) -> Decision:
@@ -770,6 +889,75 @@ class Router:
         return dec
 
     # ------------------------------------------------------------------ #
+    def route_role(self, role: str, endpoint: str, requested: str, chat_body: dict[str, Any], needs_vision: bool, signal: str) -> Decision:
+        """Choose a special-purpose deployment (``guardrail`` / ``ocr``) for a pipeline endpoint: an explicit
+        deployment id with that role, or ``auto`` -> every deployment of the role that passes the hard
+        filters (enabled, healthy, locality, memory feasibility, effective context for ``chat_body``, vision
+        when images are sent), resident first, then by id. Chat aliases are not valid here and a chat
+        deployment is never substituted: role mismatch is a hard exclusion."""
+        t0 = time.monotonic()
+        dec = Decision(config_hash=self.cfg.config_hash, registry_version=self.registry.version, endpoint=endpoint)
+        dec.requested_model = requested
+        req = Requirements(role=role, needs_vision=needs_vision)
+        req.tokens = estimate_chat_tokens(chat_body, self.cfg.routing.token_estimate, False)
+        req.signals.append(signal)
+
+        def fail(outcome: str, reason: str, remedy: str, record: bool = True) -> NoEligibleDeployment:
+            dec.outcome = outcome
+            dec.reasons.append(reason)
+            dec.remedies.append(remedy)
+            dec.requirements = req.as_dict()
+            dec.overhead_ms = (time.monotonic() - t0) * 1000
+            if record:
+                self._record(dec)
+            return NoEligibleDeployment(dec)
+
+        if requested == "auto":
+            candidates = [d for d in self.registry.all() if d.role == role]
+            if not candidates:
+                raise fail(
+                    "no_eligible",
+                    f"no deployment with role {role} is registered",
+                    f"install a {role} model the catalogue recognises, or set deployments[].role: {role} for the model that serves this purpose",
+                )
+        else:
+            alias_name, explicit = self.resolve_model(requested)
+            if explicit is None:
+                raise fail(
+                    "unknown_model",
+                    f"model {requested!r} is not a known deployment" + (f" (chat aliases are not valid here; use 'auto' or a {role} deployment id)" if alias_name else ""),
+                    f"use 'auto' or the id of a deployment with role {role}",
+                    record=False,
+                )
+            candidates = [explicit]
+            dec.explicit = True
+        res = filter_deployments(candidates, req, self.cfg.security, feasibility=self.admission.feasibility)
+        if needs_vision:
+            keep = []
+            for d in res.eligible:
+                if d.cap("vision") == "supported":
+                    keep.append(d)
+                else:
+                    dec.exclusions[d.id] = [f"request carries an image; capability vision is {d.cap('vision')} for this deployment"]
+            res.eligible = keep
+        dec.exclusions.update(res.blockers_summary())
+        dec.remedies.extend(sorted({r for e in res.exclusions for r in e.remedies}))
+        dec.requirements = req.as_dict()
+        if not res.eligible:
+            raise fail("no_eligible", f"no {role} deployment satisfies all hard requirements", f"see blockers; a chat model is never substituted for a {role} model")
+        res.eligible.sort(key=lambda d: (not d.loaded, d.id))
+        chosen = res.eligible[0]
+        dec.chosen = chosen.id
+        dec.candidates = [{"deployment": d.id, "loaded": d.loaded} for d in res.eligible]
+        dec.evidence = "explicit" if dec.explicit else "deterministic"
+        dec.reasons.append(
+            f"{role} deployment {'requested explicitly' if dec.explicit else 'selected among ' + str(len(res.eligible)) + ' eligible'}; "
+            f"{chosen.id} ({'resident' if chosen.loaded else 'not resident'})"
+        )
+        dec.overhead_ms = (time.monotonic() - t0) * 1000
+        dec.outcome = "routed"
+        return dec
+
     async def route_decisions(self, body: dict[str, Any], caller_id: str, needs_vision: bool = False) -> Decision:
         """Choose the decision model for ``POST /v1/decisions``: an explicit deployment id (or bare model
         name) with ``role == "decision"``, or ``auto`` → every decision-role deployment that passes the

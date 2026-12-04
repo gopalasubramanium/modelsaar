@@ -1,5 +1,74 @@
 # Changelog
 
+## Unreleased — 0.2.0 candidate (branch `roadmap/v0.2`; staged as `v0.2.0-rc.1`, not tagged), 2026-12-05
+
+Everything here is additive or opt-in; existing defaults, the configuration version (1) and the one-line
+installer's pin are unchanged. Evidence for every item is fixture-level (scripted fixture backends over
+real HTTP) unless stated; nothing in this entry has been run on real models. Per-item evidence and the
+reconciliation with the original first-release acceptance: `docs/roadmap-matrix.md`.
+
+* **Protocols** (`docs/protocols.md`): `POST /v1/responses` (stateless subset) and `POST /v1/messages`
+  (Anthropic Messages) as fail-closed translations onto the chat path — same routing, admission, failover
+  and commitment rules; streaming re-encoded as `response.*` / `message_*` events; post-commit failures end
+  as `response.failed` / an `error` event. Stateful and hosted features are refused with typed `400`s before
+  dispatch. Also checked with the official `openai` and `anthropic` Python SDKs against the installed
+  `modelsaar serve` (simulated models; `scripts/protocol_sdk_check.py`, CI job `sdk`).
+  `/v1/responses/*`, `/v1/messages/count_tokens|batches` and `/v1/completions` stay an explicit `501`.
+* **Token counts and served context** (`docs/routing.md`): chat-template-exact input counts for vLLM
+  (`/tokenize` with messages) and llama.cpp (`/apply-template` + `/tokenize`), addressed at the server root;
+  served context from vLLM `max_model_len`, llama.cpp `/props`, Ollama `/api/ps` on the residency refresh;
+  `backends[].default_context_length`; opt-in `backends[].remember_served_context`; `doctor` fails when the
+  runtime serves less context than configured; `context_source` in the registry summary.
+* **Managed lifecycle, opt-in** (`docs/lifecycle.md`): `backends[].lifecycle.managed`; explicit
+  load/unload through `/admin/lifecycle` and `modelsaar lifecycle` under per-deployment locks, implicit and
+  explicit leases, draining, and the pool memory budget; llama-swap residency (`/running`) and per-model
+  unload. No automatic eviction.
+* **Pipelines** (`docs/pipelines.md`): `POST /v1/guardrails` (judge verdicts as a separate object),
+  `POST /v1/ocr` (recognition stage; inline images; regions), probe `audio_in`, typed image/audio embedding
+  items bound to `embeddings[].modalities` and forwarded through vLLM's chat-style embeddings request.
+  Multimodal embeddings through Ollama are refused (its embed API is text-only). Video stays rejected.
+* **Cascades and learning, opt-in** (`docs/cascades-and-learning.md`): `aliases.<name>.cascade`
+  (structural escalation, non-streaming only); `learning.enabled` with metadata-only outcomes,
+  `POST /v1/feedback`, versioned policies, holdout-gated activation, rollback, purge (`modelsaar learn`).
+* **LLM judge** (`docs/evaluation.md`): `modelsaar judge`, a separate report with the judge's identity,
+  bias disclosures, cost and agreement with the exact scorers; the harness and scorer are unchanged.
+* **Second pass, same candidate** (review request: close the open matrix items where a documented runtime
+  or a principled subset exists; reconcile claims with the brief):
+  * *Stateful Responses* — the brief lists it as later work and forbids emulating it by renaming fields, so it
+    is real, opt-in state: `protocols.responses_store` (`store: true`, `previous_response_id`,
+    `GET`/`DELETE /v1/responses/{id}`; caller-scoped, TTL, deletable; a chain is one affinity session). The
+    earlier wording "refused by design, not planned" was wrong and is corrected; the Conversations API,
+    background runs, hosted tools, `/cancel` and `/input_items` stay refused.
+  * *Bounded ensembles over closed choices* — `POST /v1/vote` (schema-constrained ballots from distinct
+    eligible deployments; plurality/majority/unanimous; ties and invalid ballots reported, never repaired)
+    and `ensemble` on `/v1/guardrails`. Free text is never aggregated.
+  * *Scheduling across hosts* — `routing.replica_scheduling: least_loaded`: verified replicas (same model
+    identity on different backends) share load by occupancy, with spill-over when admission refuses.
+  * *Video* — inline `video_url` chat parts and video embedding items on the forms vLLM documents;
+    capability `video_in` (declared; the Ollama path is `unsupported`); `token_estimate.video_tokens`.
+  * *OCR layout stage* — `"layout": true` calls an operator-run layout service, crops with Pillow
+    (`modelsaar[ocr-layout]`) and recognises regions in reading order. Answer shapes: PaddleX's documented
+    `POST /object-detection` serving answer (`result.detectedObjects[]`) and its Python/CLI result format
+    (`boxes[]`, for an operator's own wrapper).
+  * *Layout-stage resource bounds (review correction)* — the decoded page is limited by its header
+    dimensions before any decode or outbound call (`max_page_pixels`, `413 image_too_large`); the region
+    count and the summed crop area are checked before the page is decoded, the summed encoded crop size
+    while cropping (`413 layout_regions` / `layout_budget_exceeded`); the layout answer is bounded in bytes
+    and boxes; non-finite or non-numeric coordinates and scores are rejected (`502
+    layout_contract_violation`). Previously the page was fully decoded before any dimension check and crops
+    accumulated without an aggregate budget.
+* Package version `0.2.0` (proposal; see `docs/release.md`, "Staged: v0.2.0-rc.1"). Tests 294 → 381 → 401 → 405.
+  Includes the PR #24 evidence branch (entry below) as a merge.
+
+## Unreleased — evidence: the rc.2 continuation probe run live once, 2026-10-29
+
+* `docs/live-runs/2026-10-29-rc2-continuation-probe/`: one bounded run of `modelsaar probe ollama/qwen3.8:latest
+  --which continuation` from an isolated checkout at `v0.1.0-rc.2` (commit `7e757982`) on the GX10 (Ollama 0.40.5),
+  no operator override: `continuation: supported`, probe provenance, HTTP 200, 9.7 s including the model load.
+  Protocol acceptance only — not semantic use of the replayed reasoning, not other models, not a real-client turn.
+  `/preview/decision-models/` ("Run once live"), README and `docs/release.md` now describe that single result instead
+  of "not yet run live". No code, installer-pin, tag or evaluator change.
+
 ## Unreleased — website and docs for the GitHub pre-release v0.1.0-rc.2, 2026-10-29
 
 * `/preview/decision-models/` installs from `v0.1.0-rc.2`, gains the section "Agentic clients that replay

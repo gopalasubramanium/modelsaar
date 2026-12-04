@@ -36,16 +36,21 @@
 </section>
 
 <section aria-labelledby="later-title">
-  <h2 id="later-title">Planned, not implemented</h2>
+  <h2 id="later-title">Implemented on the 0.2 candidate; not in the stable installer</h2>
+  <p>These are on the branch <code>roadmap/v0.2</code> (staged candidate <code>v0.2.0-rc.1</code>; not tagged or published). They are additive or opt-in, and so far <strong>fixture-tested only</strong>: scripted fixture backends over real HTTP, plus wire checks with the official <code>openai</code> and <code>anthropic</code> SDKs. None has been run on real models. The one-line installer still installs the pinned alpha.</p>
   <ul>
-    <li>Native decision-model adapters as routing classifiers and a decisions-style endpoint.</li>
-    <li>Audio and video inputs; multimodal embeddings; OCR and guardrail pipelines as separate results.</li>
-    <li>Responses API and Anthropic Messages with fail-closed translation.</li>
-    <li>Exact tokenisation for more runtimes; better served-context detection for Ollama.</li>
-    <li>Managed model lifecycle (keep-alive/unload) under leases and locks; composition with llama-swap.</li>
-    <li>Cascades and ensembles; scheduling across hosts.</li>
-    <li>Opt-in adaptive learning from outcomes with versioning, holdout evaluation, privacy controls and rollback.</li>
-    <li>Optional LLM-judge scorers in the evaluation harness, with identity, bias and cost disclosed.</li>
+    <li>Responses API (stateless subset) and Anthropic Messages as fail-closed translations onto the chat path.</li>
+    <li>Exact chat-template token counts and served-context detection for vLLM and llama.cpp; served-context options for Ollama.</li>
+    <li>Managed model lifecycle (explicit load/unload under leases and locks, opt-in per backend); llama-swap residency and per-model unload.</li>
+    <li>Guardrail verdicts and OCR recognition as separate results; audio input with an <code>audio_in</code> probe; image/audio embedding items through vLLM's chat-style embeddings request.</li>
+    <li>Cascades (structural escalation, opt-in per alias) and adaptive learning from outcomes (opt-in, versioned, holdout-gated, reversible).</li>
+    <li>Stateful Responses through an opt-in local response store; inline video input and video embedding items on vLLM's documented forms; an optional OCR layout stage that calls a layout service you run; bounded ensembles over closed choices; replica scheduling across hosts.</li>
+    <li>An optional LLM-judge pass as a separate report with identity, bias and cost disclosed.</li>
+  </ul>
+  <h2 id="planned-title">Blocked or deliberately not planned</h2>
+  <ul>
+    <li>Blocked by the runtime: multimodal embeddings and video through Ollama (its embedding API accepts text only and its OpenAI layer documents no video parts).</li>
+    <li>Not planned: hosted tools, the Conversations API and background Responses; a layout model inside the gateway; free-text ensembles; a cluster scheduler; automatic model eviction or downloads.</li>
   </ul>
   <p>The repository's <a href="{{ href('/docs/roadmap-detail/') }}">roadmap file</a> is the source for this list; the <a href="{{ href('/docs/changelog/') }}">changelog</a> records what actually landed, and <a href="{{ href('/docs/backlog-post-alpha/') }}">the post-alpha backlog</a> lists what the alpha deliberately leaves unverified or disabled (macOS code-execution sandbox, real-client walkthroughs, a live run under the current scorer).</p>
 </section>

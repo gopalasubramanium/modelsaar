@@ -22,6 +22,44 @@ class OpenAICompatAdapter(BaseAdapter):
     def __init__(self, cfg, allowed_hosts):  # type: ignore[no-untyped-def]
         super().__init__(cfg, allowed_hosts)
         self._tokenize_supported: bool | None = None
+        # Detected server flavour: "vllm" (/v1/models reports max_model_len), "llama.cpp" (/props answers
+        # with n_ctx) or "generic". Detection uses metadata endpoints only; it never sends request content.
+        self.flavor: str = "generic"
+        self._served_ctx: dict[str, tuple[int, str]] = {}
+        self._chat_tokenize_supported: bool | None = None
+        self._swap_running: set[str] | None = None
+
+    async def _detect(self, models: list[dict[str, Any]]) -> None:
+        self._served_ctx = {}
+        flavor = "generic"
+        for m in models:
+            mml = m.get("max_model_len")
+            if isinstance(mml, int) and mml > 0 and m.get("id"):
+                flavor = "vllm"
+                self._served_ctx[str(m["id"])] = (mml, "vLLM /v1/models max_model_len (served)")
+        self._swap_running = None
+        if flavor == "generic":
+            running = await self._swap_query()
+            if running is not None:
+                # llama-swap: an OpenAI-compatible proxy that starts/stops one upstream server per model.
+                flavor = "llama-swap"
+        if flavor == "generic":
+            try:
+                r = await self._client.get(self._root_url("/props"), timeout=3.0)
+                props = r.json() if r.status_code == 200 else None
+            except Exception:  # noqa: BLE001 - metadata only; a server without /props is simply generic
+                props = None
+            if isinstance(props, dict) and isinstance(props.get("default_generation_settings"), dict):
+                flavor = "llama.cpp"
+                n_ctx = props["default_generation_settings"].get("n_ctx")
+                # /props describes the one loaded model. It is applied only when the server lists exactly
+                # one model (classic llama-server); a router-mode server needs declared context lengths.
+                if isinstance(n_ctx, int) and n_ctx > 0 and len(models) == 1 and models[0].get("id"):
+                    self._served_ctx[str(models[0]["id"])] = (n_ctx, "llama.cpp /props default_generation_settings.n_ctx (served, per slot)")
+        if flavor != self.flavor:
+            self._tokenize_supported = None
+            self._chat_tokenize_supported = None
+        self.flavor = flavor
 
     async def health(self) -> tuple[bool, str]:
         try:
@@ -37,14 +75,15 @@ class OpenAICompatAdapter(BaseAdapter):
         if self.cfg.discover and ok:
             try:
                 data = await self._get_json("/models")
-                for m in data.get("data", []) or []:
-                    if isinstance(m, dict) and m.get("id"):
-                        names.append(str(m["id"]))
+                listed = [m for m in data.get("data", []) or [] if isinstance(m, dict) and m.get("id")]
+                names.extend(str(m["id"]) for m in listed)
+                await self._detect(listed)
             except AdapterError:
                 pass
         for n in declared:
             if n not in names:
                 names.append(n)
+        loaded = await self.loaded_models() if self.flavor == "llama-swap" else None
         deps: list[Deployment] = []
         for name in names:
             dep = Deployment(
@@ -67,11 +106,26 @@ class OpenAICompatAdapter(BaseAdapter):
                 ),
             )
             merge_capabilities(dep, dict(self.adapter_capabilities), "adapter")  # type: ignore[arg-type]
+            dep.raw_metadata["server_flavor"] = self.flavor
+            if self.flavor == "llama-swap" and loaded is not None and name in loaded:
+                dep.loaded = True
+                dep.loaded_observed_at = time.time()
+            if name in self._served_ctx:
+                # Served context reported by the runtime itself. An operator declaration below still wins.
+                dep.context_length, dep.raw_metadata["context_source"] = self._served_ctx[name]
             d = declared.get(name)
             if d:
                 dep.configured = True
                 dep.role = d.role
-                dep.context_length = d.context_length
+                if d.context_length is not None:
+                    if name in self._served_ctx and self._served_ctx[name][0] != d.context_length:
+                        dep.raw_metadata["context_source"] = (
+                            f"operator declaration ({d.context_length}); the runtime reports {self._served_ctx[name][0]} "
+                            f"via {self._served_ctx[name][1]}"
+                        )
+                    else:
+                        dep.raw_metadata["context_source"] = "operator declaration"
+                    dep.context_length = d.context_length
                 dep.max_output_tokens = d.max_output_tokens
                 dep.tags = list(d.tags)
                 dep.enabled = d.enabled
@@ -93,20 +147,80 @@ class OpenAICompatAdapter(BaseAdapter):
             deps.append(dep)
         return deps
 
+    async def embed_media(self, dep: Deployment, part: dict[str, Any], timeout: float | None = None) -> UpstreamResponse:
+        mode = self.cfg.multimodal_embeddings
+        if mode == "none" or (mode == "auto" and self.flavor != "vllm"):
+            raise AdapterError(
+                f"backend {self.cfg.id}: image/audio embeddings are not enabled for this OpenAI-compatible server "
+                f"(detected flavour {self.flavor}); set backends[].multimodal_embeddings: vllm_chat if it implements vLLM's "
+                "chat-style embeddings request",
+                status=501,
+                kind="unsupported",
+            )
+        # vLLM's documented chat-style embeddings request: one prompt (here one media part) -> one vector.
+        body = {"model": dep.model, "messages": [{"role": "user", "content": [part]}], "encoding_format": "float"}
+        return await self._post_json("/embeddings", body, timeout=timeout)
+
+    # ---- llama-swap composition: residency from /running, per-model unload ----
+    @property
+    def reports_residency(self) -> bool:  # type: ignore[override]
+        return self.flavor == "llama-swap"
+
+    async def _swap_query(self) -> set[str] | None:
+        """Model ids llama-swap reports as running (``GET /running``); None when the server is not
+        llama-swap or the query failed (a failed query is never read as "nothing is running")."""
+        try:
+            r = await self._client.get(self._root_url("/running"), timeout=3.0)
+            data = r.json() if r.status_code == 200 else None
+        except Exception:  # noqa: BLE001
+            return None
+        if not isinstance(data, dict) or not isinstance(data.get("running"), list):
+            return None
+        out: set[str] = set()
+        for item in data["running"]:
+            if isinstance(item, str):
+                out.add(item)
+            elif isinstance(item, dict) and item.get("model") and item.get("state", "ready") in ("ready", "running"):
+                out.add(str(item["model"]))
+        return out
+
+    async def loaded_models(self) -> dict[str, dict[str, Any]] | None:
+        if self.flavor != "llama-swap":
+            return None
+        running = await self._swap_query()
+        self.last_residency_observation_ok = running is not None
+        return None if running is None else {m: {} for m in running}
+
+    def lifecycle_operations(self) -> frozenset[str]:
+        # llama-swap loads a model on its first request (no separate load call is documented).
+        return frozenset({"unload"}) if self.flavor == "llama-swap" else frozenset()
+
+    async def unload_model(self, dep: Deployment, timeout: float) -> None:
+        if self.flavor != "llama-swap":
+            await super().unload_model(dep, timeout)
+            return
+        from urllib.parse import quote
+
+        try:
+            r = await self._client.post(self._root_url("/api/models/unload/" + quote(dep.model, safe="")), timeout=self._deadline(timeout))
+        except Exception as e:  # noqa: BLE001
+            raise AdapterError(f"llama-swap unload request failed: {e}") from e
+        if r.status_code not in (200, 204):
+            raise AdapterError(f"llama-swap answered {r.status_code} to the unload request: {r.text[:200]}")
+
     async def tokenize(self, dep: Deployment, text: str) -> int | None:
+        """Tokenizer count of a text. vLLM serves ``/tokenize`` at the server root with ``{model, prompt}``;
+        llama.cpp at the root with ``{content}``; a generic server is tried at the base URL as before."""
         if self._tokenize_supported is False:
             return None
-        try:
-            r = await self._client.post(self._url("/tokenize"), json={"model": dep.model, "prompt": text}, timeout=5.0)
-        except Exception:
-            self._tokenize_supported = False
-            return None
-        if r.status_code != 200:
-            self._tokenize_supported = False
-            return None
-        try:
-            data = r.json()
-        except ValueError:
+        if self.flavor == "llama.cpp":
+            url, payload = self._root_url("/tokenize"), {"content": text}
+        elif self.flavor == "vllm":
+            url, payload = self._root_url("/tokenize"), {"model": dep.model, "prompt": text}
+        else:
+            url, payload = self._url("/tokenize"), {"model": dep.model, "prompt": text}
+        data = await self._tok_post(url, payload)
+        if data is None:
             self._tokenize_supported = False
             return None
         self._tokenize_supported = True
@@ -114,6 +228,43 @@ class OpenAICompatAdapter(BaseAdapter):
             return data["count"]
         toks = data.get("tokens")
         return len(toks) if isinstance(toks, list) else None
+
+    async def _tok_post(self, url: str, payload: dict[str, Any]) -> dict[str, Any] | None:
+        try:
+            r = await self._client.post(url, json=payload, timeout=5.0)
+            if r.status_code != 200:
+                return None
+            data = r.json()
+        except Exception:  # noqa: BLE001 - counting is best effort
+            return None
+        return data if isinstance(data, dict) else None
+
+    async def tokenize_chat(self, dep: Deployment, body: dict[str, Any]) -> tuple[int, str] | None:
+        """Exact input count with the runtime's own chat template. vLLM: ``POST /tokenize`` with the
+        messages and tools. llama.cpp: ``POST /apply-template`` renders the prompt, ``POST /tokenize``
+        counts it. Generic servers: not available (the text count plus template estimate is used)."""
+        if self._chat_tokenize_supported is False or self.flavor == "generic":
+            return None
+        chat: dict[str, Any] = {"messages": body.get("messages") or []}
+        if body.get("tools"):
+            chat["tools"] = body["tools"]
+        count: int | None = None
+        label = ""
+        if self.flavor == "vllm":
+            data = await self._tok_post(self._root_url("/tokenize"), {"model": dep.model, **chat, "add_generation_prompt": True})
+            if data is not None and isinstance(data.get("count"), int):
+                count, label = data["count"], f"tokenize:{self.cfg.id} vllm chat template (exact)"
+        elif self.flavor == "llama.cpp":
+            data = await self._tok_post(self._root_url("/apply-template"), chat)
+            if data is not None and isinstance(data.get("prompt"), str):
+                tk = await self._tok_post(self._root_url("/tokenize"), {"content": data["prompt"], "add_special": True})
+                if tk is not None and isinstance(tk.get("tokens"), list):
+                    count, label = len(tk["tokens"]), f"tokenize:{self.cfg.id} llama.cpp apply-template (exact)"
+        if count is None:
+            self._chat_tokenize_supported = False
+            return None
+        self._chat_tokenize_supported = True
+        return count, label
 
     def translate_chat_body(self, body: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
         out = dict(body)

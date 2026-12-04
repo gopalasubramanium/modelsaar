@@ -57,8 +57,8 @@ def _text_of(content: Any) -> tuple[str, int]:
                 parts.append(str(p.get("text", "")))
             elif t in ("image_url", "input_image", "image"):
                 images += 1
-            elif t in ("input_audio", "audio"):
-                parts.append("")  # audio has its own requirement flag
+            elif t in ("input_audio", "audio", "video_url"):
+                parts.append("")  # audio/video have their own requirement flags (video adds a token allowance)
             else:
                 parts.append(json.dumps(p, ensure_ascii=False))
     return "\n".join(parts), images
@@ -93,7 +93,8 @@ def estimate_chat_tokens(body: dict[str, Any], cfg: TokenEstimateConfig, thinkin
         chars += len(json.dumps(rf, ensure_ascii=False))
     latin_chars = chars
     text_tokens = math.ceil(latin_chars / cfg.chars_per_token) + wide_chars  # 1 token per non-Latin char (conservative)
-    input_estimate = text_tokens + len(msgs) * cfg.per_message_overhead + tool_overhead + images * cfg.image_tokens
+    videos = sum(1 for m in msgs if isinstance(m, dict) and isinstance(m.get("content"), list) for p in m["content"] if isinstance(p, dict) and p.get("type") == "video_url")
+    input_estimate = text_tokens + len(msgs) * cfg.per_message_overhead + tool_overhead + images * cfg.image_tokens + videos * cfg.video_tokens
     input_estimate = math.ceil(input_estimate * (1 + cfg.safety_margin))
     out = body.get("max_completion_tokens") or body.get("max_tokens") or cfg.default_max_output
     if not isinstance(out, int) or out < 1:

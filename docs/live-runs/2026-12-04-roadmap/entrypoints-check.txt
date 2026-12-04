@@ -1,0 +1,20 @@
+[PASS] modelsaar init
+[PASS] modelsaar config validate (opt-in features switched on)
+versions: modelsaar 0.2.0 (healthz 0.2.0), python 3.13.18
+[PASS] POST /v1/guardrails — [{"criterion": "jailbreak", "flagged": true, "score": "yes"}]
+[PASS] POST /v1/ocr — ollama/glm-ocr:latest
+[PASS] an OCR model is never a chat model
+[PASS] cascade alias — stages=1; accepted=true
+[PASS] stateful Responses (opt-in store): store, continue, retrieve, delete
+[PASS] POST /v1/vote refuses to fake a quorum (no deployment has a verified json_schema capability yet) — no_eligible_deployment
+[PASS] OCR layout stage is explicit when no layout service is configured
+[PASS] modelsaar lifecycle load --hold
+[PASS] modelsaar lifecycle unload refused while leased
+[PASS] modelsaar lifecycle status
+[PASS] POST /v1/feedback
+[PASS] modelsaar learn build (too little data -> no policy)
+[PASS] modelsaar learn activate refused without a passed holdout
+[PASS] modelsaar learn purge
+[PASS] modelsaar judge (separate report) — judge_calls=8 agreement=0.2 (not simulated-marked tasks: live request shape)
+[PASS] modelsaar doctor — 0 failure(s)
+RESULT: PASS

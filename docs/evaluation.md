@@ -147,3 +147,30 @@ thinking model was selected. Context and the defects it exposed: [verification-r
   capability coverage (tools/vision/context across models), flexibility, or installation — and the
   simple mode (request a concrete deployment id) remains.
 * Adaptive learning, bandits and online exploration are not part of 0.1 (roadmap).
+
+## Optional LLM judge (separate report)
+
+The harness above uses executable, exact and schema scoring only, and that does not change: `harness.py`
+and `scoring.py` are byte-identical to the reviewed evaluator (a test pins their checksums). For tasks
+those scorers can only grade as "non-empty" (conversation, free-form writing) there is an **optional,
+separate** pass:
+
+```
+modelsaar judge --judge ollama/gemma4:31b --candidates ollama/qwen3.8:latest ollama/qwen3.6:latest --out judge.json
+```
+
+It runs against a serving gateway, addresses the judge and every candidate by explicit deployment id
+(never through `auto`), and writes its own report (`"kind": "llm_judge_report"`). The report always carries:
+
+| section | content |
+|---|---|
+| `judge` | deployment id, fingerprint, model, quantization, runtime, identity, rubric text and `rubric_revision` |
+| `bias` | `judge_is_candidate` (self-preference risk) and the standing caveats: not ground truth, style/verbosity preference, rubric sensitivity |
+| `cost` | judge calls, judge tokens, judge wall time, candidate calls, unparseable verdicts |
+| `judge_reliability` | the judge's **agreement with the deterministic scorers** on tasks that do have exact scoring; below 0.8 the report reads "do not use these verdicts" |
+| `candidates` | judge pass rate with a 95 % interval on the rubric tasks, flagged when self-judged |
+
+A verdict must be exactly one line `VERDICT: PASS` or `VERDICT: FAIL`; anything else counts as unparseable,
+not as a pass. Judge verdicts are never merged into `modelsaar eval` reports, never stored as
+measurements and never used for routing. Evidence: `tests/test_judge.py` (scripted judge). **Not run** with
+a real judge model.

@@ -162,6 +162,8 @@ class Admission:
             b.id: Circuit(b.circuit_failure_threshold, b.circuit_cooldown_s) for b in backends
         }
         self._tasks: set[asyncio.Task] = set()
+        # Deployments the lifecycle manager is unloading right now: nothing new is admitted for them.
+        self.draining: set[str] = set()
         self.uncertain_events = 0
         self.rejected_queue_full = 0
         self.queue_timeouts = 0
@@ -178,8 +180,24 @@ class Admission:
     def circuit(self, backend_id: str) -> Circuit | None:
         return self._circuits.get(backend_id)
 
+    def holders(self, dep: Deployment) -> int:
+        """Active plus uncertain reservations currently held for ``dep`` (its implicit leases)."""
+        return max((s.holders.get(dep.id, 0) for s in self._slots_for(dep)), default=0)
+
+    def occupancy(self, dep: Deployment) -> float:
+        """How busy the backend and pool behind ``dep`` are right now: the largest (in-flight + uncertain +
+        queued) / limit over its slots. 0 = idle, >= 1 = a new request would queue."""
+        return max(((s.used + s.waiting) / max(1, s.limit) for s in self._slots_for(dep)), default=0.0)
+
+    def forget_resident(self, dep: Deployment) -> None:
+        """An unload was confirmed by the runtime: the weights are no longer assumed resident."""
+        for s in self._slots_for(dep):
+            s.assumed_resident.pop(dep.id, None)
+
     def feasibility(self, dep: Deployment) -> str | None:
         """Non-reserving check; returns a blocker string or None."""
+        if dep.id in self.draining:
+            return "deployment is being unloaded by the lifecycle manager"
         c = self._circuits.get(dep.backend_id)
         if c and c.is_open():
             return f"circuit open for backend {dep.backend_id} after {c.failures} consecutive failures"
@@ -274,6 +292,10 @@ class Admission:
                 acquired.append(s)
             # Atomic with the slot: the memory check runs after the pool slot is held, so two
             # concurrent admissions cannot both pass against the same free budget.
+            # Checked in the same step as the hold below (no await in between): an unload that has started
+            # draining this deployment can never be overtaken by a dispatch.
+            if dep.id in self.draining:
+                raise AdmissionRejected("deployment is being unloaded by the lifecycle manager", status=503)
             why = self.memory_blocker(dep)
             if why:
                 raise AdmissionRejected(why, status=503)
