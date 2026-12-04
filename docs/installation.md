@@ -33,7 +33,10 @@ Files created by `init` (default `~/.modelsaar`, override with `MODELSAAR_HOME` 
 ~/.modelsaar/state/modelsaar.db   probe evidence, measurements, decision log (metadata only)
 ```
 
-No PyPI package or container image is published; the commands above are the supported path.
+From `v0.2.0` the release workflow also publishes `modelsaar` to PyPI (`pip install modelsaar==0.2.0`) and a
+multi-architecture image (`ghcr.io/gopalasubramanium/modelsaar:v0.2.0`, linux/amd64 and linux/arm64). Check
+that the version exists there before relying on it; installing from the tag (`git checkout v0.2.0 && pip
+install .`) always works and gives the same package.
 
 ## Configuration essentials
 

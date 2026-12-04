@@ -50,29 +50,53 @@ being tested and what the evidence does and does not show. It is for testers who
   `reasoning_content` in the history, not semantic continuity (`docs/live-runs/2026-10-29-rc2-continuation-probe/`).
   rc.1 remains available unchanged.
 
-## Staged: `v0.2.0-rc.1` (prepared 2026-12-05; nothing below has been executed)
+## Stable release `v0.2.0` (procedure of 2026-12-05)
 
-The branch `roadmap/v0.2` (base `main` `6e3c2ea1`, includes the PR #24 evidence branch as a merge) carries
-the roadmap work described in `docs/roadmap-matrix.md` and sets the package version to `0.2.0`. It was
-prepared without any release authority being exercised: **no push to `main`, no tag, no GitHub release, no
-PyPI/GHCR publication, no installer-pin change, no production change.** Existing tags `v0.1.0-rc.1` and
-`v0.1.0-rc.2` are untouched. Owner steps, in order, each a separate decision:
+One writer per resource; each step names what it changes and how it is verified. Nothing is forced, no tag is
+ever moved, and a failed publication is followed by a new patch version, not by re-tagging.
 
-1. Review and merge PR #24 (or let the `roadmap/v0.2` PR carry it; the merge commit `d14e111` contains it).
-2. Open the `roadmap/v0.2` pull request against `main`; CI must be green: `test` (3.10/3.12/3.13), `sdk`
-   (official SDK wire check, new), `audit`, `container`, `installer`, and `site` (`TEST_COUNTS` = 405).
-3. Decide the version. The branch proposes `0.2.0` (new endpoints and configuration keys; no breaking
-   change to existing ones, `CONFIG_VERSION` stays 1). If `0.1.1` is preferred, change `pyproject.toml`,
-   `src/modelsaar/__init__.py` and the candidate tag name together.
-4. After merge, on the exact `main` commit with green push CI: `git tag -a v0.2.0-rc.1 <commit>`, push that
-   one tag (never force), confirm no `release` workflow run was triggered, then
-   `gh release create v0.2.0-rc.1 --verify-tag --prerelease --notes-file <notes>`; the notes must say
-   that every 0.2 feature is fixture-tested only.
-5. Website: build and publish `gh-pages` from the merge commit (the roadmap page and test count change).
-6. **Not part of the candidate:** the stable tag `v0.2.0` (triggers `release.yml` → PyPI + GHCR; needs the
-   Trusted Publisher and the `pypi` environment first), moving the installer pin (`site/facts.py`
-   `INSTALL_SHA`), and upgrading the GX10 production service. Recommended gate before any of them: one
-   live run per new surface on real models (the NOT RUN column of `docs/roadmap-matrix.md`).
+| # | step | resource | gate / verification |
+|---|---|---|---|
+| 1 | Merge the reviewed feature PR pinned to its head (`PUT …/merge` with `sha`) | `main` | all checks green on the exact head; tree of the merge commit identical to the reviewed head |
+| 2 | Release-preparation PR: stable-stamped changelog and notes (`docs/releases/v0.2.0.md`), release workflow fixes, CI job `package` | `main` | CI green incl. `package` (fresh wheel + sdist installs) and `container` on amd64 and arm64 |
+| 3 | **Stable tag candidate = the `main` commit after step 2.** Announce its SHA; confirm PyPI Trusted Publisher (`gopalasubramanium/modelsaar`, workflow `release.yml`, environment `pypi`) and the isolated on-host validation below | — | owner/operator confirmation; nothing is pushed in this step |
+| 4 | `git tag -a v0.2.0 <candidate>`; push that one tag | tag `v0.2.0` | `release.yml` runs: `build` (version check, tests, artifacts, fresh installs) → `pypi`, `image` (amd64, arm64) → `image-manifest` |
+| 5 | GitHub release for `v0.2.0` from `docs/releases/v0.2.0.md`, with the built `dist/` attached and the publication results stated as they actually are | GitHub release | `pip download modelsaar==0.2.0` hash equals the workflow's `sha256sum`; `docker buildx imagetools inspect` lists both architectures |
+| 6 | Site/installer PR: `site/facts.py` `INSTALL_SHA` = the tagged commit, stable wording; then `gh-pages` built by `site/publish_pages.py` from that merge commit and pushed fast-forward | `main`, then `gh-pages` | CI `installer` job installs the new pin on a real systemd user unit (x86_64, arm64) and upgrades from the previous pin; uncached fetch of `BUILD-INFO` and `install.sh` after publication |
+| 7 | Production rollout (GX10) with the published installer; previous environment retained for rollback | the owner's service | below |
+
+If PyPI's Trusted Publisher is not configured when the tag is pushed, the `pypi` job fails and the image jobs
+still run (they depend on `build` only); re-running the failed job after configuring the publisher publishes the
+same artifacts. The tag, the GitHub release and the image never depend on PyPI.
+
+### Isolated validation on the target host before cutover
+
+Never against the production home or port. A second installation next to production:
+
+```bash
+git clone https://github.com/gopalasubramanium/modelsaar.git ~/modelsaar-0.2-candidate && cd ~/modelsaar-0.2-candidate
+git checkout --detach <candidate-sha> && python3 -m venv .venv && . .venv/bin/activate && pip install .
+export MODELSAAR_HOME=~/.modelsaar-0.2-candidate
+modelsaar init --endpoint http://127.0.0.1:11434 --type ollama --port 8487      # binds 127.0.0.1
+modelsaar doctor && (setsid nohup modelsaar serve > "$MODELSAAR_HOME/serve.log" 2>&1 &)
+modelsaar test                                           # one routed chat on a real model
+modelsaar probe <deployment> --which continuation        # bounded: one inference
+```
+
+then one request per client-facing protocol against `http://127.0.0.1:8487` (Chat Completions, a follow-up turn
+that replays `reasoning_content`, `/v1/responses`, `/v1/messages` — `scripts/live_candidate_check.py` does this
+with bounded `max_tokens`), `modelsaar decisions --limit 10`, and confirmation that the production service, its
+home and its port are unchanged. Stop the candidate with the recorded pid; remove its two directories.
+
+### Cutover and rollback (existing installer)
+
+The one-line installer upgrades an installation in place: it builds a new environment under
+`~/.local/share/modelsaar/envs/<sha>`, switches `envs/current` atomically, restarts a matching active user
+service, verifies the running revision and **rolls back by itself** if the replacement does not start; the
+previous environment is retained. Manual rollback is the same command with the previous revision:
+`MODELSAAR_REF=<previous-sha> sh install.sh`. Configuration, keys and state under `~/.modelsaar` are not
+touched by either direction; `CONFIG_VERSION` is 1 in both 0.1 and 0.2, and the state database is only added
+to (new tables are created on first use of an opt-in feature), so a rollback finds the files it wrote.
 
 ## Readiness for the first versioned alpha release (checked 2026-10-14)
 

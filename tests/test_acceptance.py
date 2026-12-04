@@ -401,21 +401,44 @@ def test_streaming_interleaved_tool_deltas(gateway):
 # Case: concurrency sharing one pool -> admission limits respected; cancellation
 # --------------------------------------------------------------------------- #
 def test_admission_limits_and_queue_rejection(gateway, fake):
-    fake.models["small:1b"].behaviour = "slow"  # 1 s per request
+    """Pool: max_concurrent=2, max_queue=2. The queue is filled deterministically — two requests observed
+    running in the backend, then two observed waiting in the pool queue — before the excess requests are
+    sent, so the rejection does not depend on thread start timing."""
+    fake.models["small:1b"].behaviour = "stall"  # 1.5 s per request: the pool stays occupied while it is filled
     results: list[int] = []
 
     def go():
         results.append(chat(gateway, "ollama/small:1b", "x").status_code)
 
-    threads = [threading.Thread(target=go) for _ in range(6)]
-    for t in threads:
-        t.start()
-    for t in threads:
-        t.join()
-    fake.models["small:1b"].behaviour = "ok"
+    def wait_for(cond, what: str) -> None:
+        deadline = time.time() + 1.2
+        while time.time() < deadline:
+            if cond():
+                return
+            time.sleep(0.01)
+        raise AssertionError(f"precondition not reached in time: {what}")
+
+    threads = [threading.Thread(target=go) for _ in range(4)]
+    try:
+        for t in threads[:2]:
+            t.start()
+        wait_for(lambda: fake.active == 2, "two requests running in the backend")
+        for t in threads[2:]:
+            t.start()
+        wait_for(lambda: gateway.router.admission.stats()["pool:pool"]["waiting"] == 2, "two requests waiting in the pool queue")
+        # The pool (2 running) and its queue (2 waiting) are full: every further request is refused at once.
+        excess = [chat(gateway, "ollama/small:1b", "x").status_code for _ in range(2)]
+    finally:
+        for t in threads:
+            if t.is_alive() or t.ident is not None:
+                t.join()
+        fake.models["small:1b"].behaviour = "ok"
+    results.extend(excess)
+    assert all(code in (429, 503) for code in excess), excess
     assert fake.max_active <= 2, "pool max_concurrent=2 was respected"
     assert results.count(200) >= 2
     assert 429 in results or 503 in results, "excess requests rejected by bounded queue/timeout"
+    assert results.count(200) == 4, "the two queued requests were served once a slot was free"
 
 
 def test_client_disconnect_marks_uncertain_occupancy(gateway, fake):

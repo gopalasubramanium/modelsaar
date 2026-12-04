@@ -35,7 +35,7 @@ fields the backend path cannot honour, and admission feasibility (non-reserving)
 Capability values: `supported` passes; `unsupported` fails; **`unknown` fails** (conservative). The
 remedy names the probe that can establish the capability — `modelsaar probe <id> --which <capability>`
 for `streaming`, `tools`, `parallel_tools`, `json_object`, `json_schema`, `vision` and `continuation` —
-or, for capabilities no probe covers (`tool_choice_required`, `audio_in`, `thinking`), only the operator
+or, for capabilities no probe covers (`tool_choice_required`, `video_in`, `thinking`), only the operator
 override `deployments[] … capabilities: {<capability>: supported}`. The remedy never points at a probe
 that does not exist.
 

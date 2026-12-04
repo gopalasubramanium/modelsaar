@@ -1,9 +1,13 @@
 # Changelog
 
-## Unreleased — 0.2.0 candidate (branch `roadmap/v0.2`; staged as `v0.2.0-rc.1`, not tagged), 2026-12-05
+## 0.2.0 — 2026-12-05
 
-Everything here is additive or opt-in; existing defaults, the configuration version (1) and the one-line
-installer's pin are unchanged. Evidence for every item is fixture-level (scripted fixture backends over
+First stable version tag (`v0.2.0`), following the GitHub-only candidates `v0.1.0-rc.1` and `v0.1.0-rc.2`; the
+package stays classified alpha. Everything new is additive or opt-in; existing defaults and the configuration
+version (1) are unchanged, so a 0.1 configuration loads as it is. Release mechanics added for this version:
+the release workflow now tests with the same isolation backend as CI, installs both built artifacts fresh
+(`scripts/artifact-check.sh`, also CI job `package`) and publishes a multi-architecture image (linux/amd64 +
+linux/arm64, built natively). Evidence for every item is fixture-level (scripted fixture backends over
 real HTTP) unless stated; nothing in this entry has been run on real models. Per-item evidence and the
 reconciliation with the original first-release acceptance: `docs/roadmap-matrix.md`.
 
@@ -57,7 +61,7 @@ reconciliation with the original first-release acceptance: `docs/roadmap-matrix.
     and boxes; non-finite or non-numeric coordinates and scores are rejected (`502
     layout_contract_violation`). Previously the page was fully decoded before any dimension check and crops
     accumulated without an aggregate budget.
-* Package version `0.2.0` (proposal; see `docs/release.md`, "Staged: v0.2.0-rc.1"). Tests 294 → 381 → 401 → 405.
+* Package version `0.2.0`. Tests 294 → 381 → 401 → 405.
   Includes the PR #24 evidence branch (entry below) as a merge.
 
 ## Unreleased — evidence: the rc.2 continuation probe run live once, 2026-10-29
