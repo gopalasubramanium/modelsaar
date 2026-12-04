@@ -180,7 +180,7 @@ Source: {esc(facts.REPO_URL)}. Licence: {esc(facts.LICENSE)}.
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="{esc(facts.CREATOR_URL)}">{esc(facts.CREATOR_NAME)}</a> · <a href="{self.href('/thanks/')}">Say thanks</a></p>
-      <p class="small">Site built from <a href="{facts.REPO_URL}/commit/{self.commit}">{self.commit[:12]}</a> on {self.built}. Development preview; no stable release has been tagged (GitHub pre-release <a href="{facts.RC_RELEASE_URL}">{facts.RC_TAG}</a> only).</p>
+      <p class="small">Site built from <a href="{facts.REPO_URL}/commit/{self.commit}">{self.commit[:12]}</a> on {self.built}. Public alpha; current version tag <a href="{facts.STABLE_RELEASE_URL}">{facts.STABLE_TAG}</a> (commit {facts.STABLE_COMMIT[:12]}), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="{self.href('/get-started/')}">Get started</a></li>

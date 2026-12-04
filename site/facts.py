@@ -16,12 +16,15 @@ CREATOR_NAME = "Gopala Subramanium"
 CREATOR_URL = "https://me.sgopala.com"
 PAYPAL_EMAIL = "gopalasubramanium@gmail.com"
 LICENSE = "Apache-2.0"
-STATUS = "public alpha"  # clearly labelled alpha; no stable tag, no PyPI package, no container image published (GitHub-only pre-release tags only: RC1_TAG, RC_TAG)
-VERSION_STRING = "0.1.0 (unreleased public alpha)"
+STATUS = "public alpha"  # still alpha-classified; the first stable VERSION TAG is STABLE_TAG (the earlier tags RC1_TAG / RC_TAG are GitHub-only pre-releases)
+VERSION_STRING = "0.2.0 (public alpha; version tag v0.2.0)"
+STABLE_TAG = "v0.2.0"  # tag on STABLE_COMMIT; release.yml publishes PyPI + GHCR for it (their state is on the release page, not asserted here)
+STABLE_COMMIT = "31b8dc68de6a5a14b93a959391702920ac423f5d"  # main: merge of PR #26; all checks green; isolated install/upgrade/rollback + live protocol checks on the GX10 ran on this commit (2026-12-05)
+STABLE_RELEASE_URL = "https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0"
 
 # The revision the public installer pins. Must be a commit that is PUBLIC on GitHub and whose CI checks
 # passed. Update this together with install.sh after each verified hardening-branch update.
-INSTALL_SHA = "cf56cdd3416d8c853b64111b9b40211e5b126031"  # main: Odysseus session_id/cache_prompt compatibility (PR #4); build.py embeds it in install.sh
+INSTALL_SHA = "31b8dc68de6a5a14b93a959391702920ac423f5d"  # = STABLE_COMMIT, the commit tagged v0.2.0 (previous pin: cf56cdd3416d8c853b64111b9b40211e5b126031, 0.1.0); build.py embeds it in install.sh
 INSTALL_BRANCH = "main"
 
 HOSTING_NOTE = ("The site is published as static files from the project repository through GitHub Pages (GitHub, Inc.), whose "
