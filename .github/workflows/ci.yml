@@ -98,11 +98,7 @@ jobs:
           path: dist/
 
   container:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm]   # the image is released for linux/amd64 and linux/arm64
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
       - name: Build image locally (not pushed)
@@ -112,6 +108,19 @@ jobs:
       - name: Fresh-volume start (Compose-equivalent; keys bootstrapped once, read-only config, non-root)
         run: scripts/compose-smoke.sh modelsaar:ci
 
+
+  # The image is released for linux/amd64 and linux/arm64: the same build and fresh-volume start on a native
+  # arm64 runner. (A separate job so that the required check `container` keeps its name.)
+  container-arm64:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - name: Build image locally (not pushed)
+        run: docker build -t modelsaar:ci .
+      - name: Smoke the CLI inside the image
+        run: docker run --rm modelsaar:ci modelsaar --version
+      - name: Fresh-volume start (Compose-equivalent; keys bootstrapped once, read-only config, non-root)
+        run: scripts/compose-smoke.sh modelsaar:ci
   # The one-line installer on an OS whose Python is externally managed (PEP 668), x86_64 and ARM64. Real
   # package installations from the pinned commit's GitHub archive; the routed request goes to the repository's
   # controlled fake backend (not a real model). Cases: original failure reproduced with the previous installer,
