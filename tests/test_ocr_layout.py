@@ -6,11 +6,11 @@ import base64
 import io
 
 import pytest
+from conftest import build_gateway, make_models
 
 from modelsaar.config import OcrLayoutConfig, OcrPipelineConfig, PipelinesConfig, SecurityConfig
 from modelsaar.pipelines import parse_layout_boxes
 from modelsaar.testing.fakebackend import FakeBackend, FakeModel
-from tests.conftest import build_gateway, make_models
 
 Image = pytest.importorskip("PIL.Image")
 

@@ -6,10 +6,10 @@ import threading
 import time
 
 import pytest
+from conftest import build_gateway, chat
 
 from modelsaar.config import BackendConfig, ResourcePool, RoutingConfig
 from modelsaar.testing.fakebackend import FakeBackend, FakeModel
-from tests.conftest import build_gateway, chat
 
 
 @pytest.fixture

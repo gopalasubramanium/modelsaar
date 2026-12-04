@@ -6,10 +6,10 @@ import json
 import time
 
 import httpx
+from conftest import build_gateway
+from test_protocol_translations import TOOL, sse
 
 from modelsaar.config import ProtocolsConfig, ResponsesStoreConfig, generate_key
-from tests.conftest import build_gateway
-from tests.test_protocol_translations import TOOL, sse
 
 
 def _gw(fake, **kw):

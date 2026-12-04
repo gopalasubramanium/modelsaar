@@ -4,11 +4,11 @@ only through a backend path with a verified wire form). Fixture backends; no rea
 from __future__ import annotations
 
 import pytest
+from conftest import build_gateway, chat, make_models
 
 from modelsaar.config import BackendConfig, Capabilities, DeclaredModel, EmbeddingContract
 from modelsaar.probes import run_probes
 from modelsaar.testing.fakebackend import FakeBackend, FakeModel
-from tests.conftest import build_gateway, chat, make_models
 
 PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
 AUDIO = {"type": "input_audio", "input_audio": {"data": "UklGRgAAAABXQVZF", "format": "wav"}}

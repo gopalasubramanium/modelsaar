@@ -7,10 +7,10 @@ import threading
 import time
 
 import pytest
+from conftest import build_gateway, chat
 
 from modelsaar.config import BackendConfig, DeclaredModel, LifecycleConfig, ResourcePool
 from modelsaar.testing.fakebackend import FakeBackend, FakeModel
-from tests.conftest import build_gateway, chat
 
 
 def _gw(fake, managed=True, pool=None, **lc):

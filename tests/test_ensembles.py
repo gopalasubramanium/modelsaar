@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import pytest
+from conftest import build_gateway, make_models
 
 from modelsaar.config import Capabilities, DeploymentOverride
 from modelsaar.pipelines import decide
 from modelsaar.testing.fakebackend import FakeBackend, FakeModel
-from tests.conftest import build_gateway, make_models
 
 Q = [{"role": "user", "content": "Is this ticket about billing, a bug, or something else?"}]
 CH = ["billing", "bug", "other"]

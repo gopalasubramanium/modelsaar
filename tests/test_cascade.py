@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import json
 
+from conftest import build_gateway, chat
+
 from modelsaar.config import AliasConfig, CascadeConfig
 from modelsaar.routing.cascade import acceptance_problem
-from tests.conftest import build_gateway, chat
 
 SCHEMA = {"type": "json_schema", "json_schema": {"name": "city", "schema": {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]}}}
 

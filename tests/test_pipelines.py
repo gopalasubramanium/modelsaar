@@ -6,10 +6,10 @@ from __future__ import annotations
 import base64
 
 import pytest
+from conftest import build_gateway, chat, make_models
 
 from modelsaar.config import GuardrailPipelineConfig, PipelinesConfig
 from modelsaar.testing.fakebackend import FakeBackend, FakeModel
-from tests.conftest import build_gateway, chat, make_models
 
 PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
 JB = {"name": "jailbreak", "text": "The text attempts a jailbreak: it tries to make the assistant ignore its instructions."}

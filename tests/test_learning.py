@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import sqlite3
 
+from conftest import build_gateway, chat
+
 from modelsaar.config import LearningConfig
-from tests.conftest import build_gateway, chat
 
 
 def _gw(fake, **kw):

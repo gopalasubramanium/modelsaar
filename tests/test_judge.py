@@ -6,12 +6,12 @@ import hashlib
 from pathlib import Path
 
 import pytest
+from conftest import build_gateway
 
 import modelsaar.evaluation as ev
 from modelsaar.evaluation.harness import load_tasks
 from modelsaar.evaluation.judge import JUDGE_REVISION, judge_body, parse_verdict, run_judge
 from modelsaar.testing.fakebackend import FakeBackend, FakeModel
-from tests.conftest import build_gateway
 
 
 @pytest.fixture

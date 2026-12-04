@@ -4,10 +4,10 @@ llama.cpp). Fixture servers emulate the documented endpoint shapes; no real runt
 from __future__ import annotations
 
 import pytest
+from conftest import build_gateway, chat
 
 from modelsaar.config import BackendConfig, Capabilities, DeclaredModel
 from modelsaar.testing.fakebackend import FakeBackend, FakeModel
-from tests.conftest import build_gateway, chat
 
 
 def _oai_gateway(fake, base_suffix="/v1", models=(), **bk):
