@@ -1,0 +1,231 @@
+<!doctype html>
+<!--
+ModelSaar. Created by Gopala Subramanium: https://me.sgopala.com
+Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
+-->
+<html lang="en" data-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Responses and Messages APIs · ModelSaar</title>
+<meta name="description" content="Supported request and response fields for the OpenAI and Anthropic clients, including the optional local response store.">
+<meta name="author" content="Gopala Subramanium">
+<link rel="canonical" href="https://modelsaar.com/docs/protocols/">
+
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="ModelSaar">
+<meta property="og:title" content="Responses and Messages APIs · ModelSaar">
+<meta property="og:description" content="Supported request and response fields for the OpenAI and Anthropic clients, including the optional local response store.">
+<meta property="og:url" content="https://modelsaar.com/docs/protocols/">
+<meta property="og:image" content="https://modelsaar.com/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="ModelSaar — one address for your local AI">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Responses and Messages APIs · ModelSaar">
+<meta name="twitter:description" content="Supported request and response fields for the OpenAI and Anthropic clients, including the optional local response store.">
+<meta name="twitter:image" content="https://modelsaar.com/assets/og.png">
+<meta name="theme-color" content="#0f5c50">
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/assets/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="sitemap" type="application/xml" href="/sitemap.xml">
+<link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/site.css?v=e06f6e59">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Responses and Messages APIs", "description": "Supported request and response fields for the OpenAI and Anthropic clients, including the optional local response store.", "url": "https://modelsaar.com/docs/protocols/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Responses and Messages APIs", "item": "https://modelsaar.com/docs/protocols/"}]}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <a class="wordmark" href="/" aria-label="ModelSaar home">
+    <svg class="mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" focusable="false"><path d="M3 6h7l4 8-4 8H3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="M14 14h11" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M10 6h5M10 22h5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" opacity=".45"/></svg>
+    <span>ModelSaar</span>
+  </a>
+  <nav class="main-nav" aria-label="Main">
+    <ul id="nav-list"><li><a href="/get-started/">Get started</a></li><li><a href="/how-it-works/">How it works</a></li><li><a href="/integrations/">Integrations</a></li><li><a href="/docs/" aria-current="page">Docs</a></li><li><a href="/benchmarks/">Benchmarks</a></li><li><a href="/privacy/">Privacy</a></li><li><a href="/roadmap/">Roadmap</a></li><li><a href="https://github.com/gopalasubramanium/modelsaar" rel="noopener">Source on GitHub</a></li></ul>
+  </nav>
+</header>
+<main id="main" class="docs">
+<nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Responses and Messages APIs</li></ol></nav>
+<article class="doc"><header class="doc-head"><h1>Responses and Messages APIs</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/e06f6e595cd49f6ed0958ebd186fb80bc82ee842/docs/protocols.md"><code>docs/protocols.md</code></a> at commit <code>e06f6e595cd4</code>. The repository file is authoritative.</p></header><p>ModelSaar's native surface is OpenAI Chat Completions (<code>POST /v1/chat/completions</code>). Two further
+protocols are accepted as <strong>stateless, fail-closed translations onto that same path</strong>: the request is
+translated, then routed, admitted, dispatched and committed by exactly the code that serves chat
+completions (<code>server.py::_chat_core</code>), and the answer is translated back. No protocol gets a second,
+weaker routing path, and nothing is renamed to look stateful.</p>
+<p><em>Fail-closed</em> means: a field or item that would change what the model is asked, or that depends on state
+or tools hosted by the original provider, is refused with a typed <code>400</code> <strong>before any backend is
+contacted</strong>. Two purely advisory markers are recorded as translation notes on the routing decision
+(<code>compat.protocol_notes</code>, visible with <code>modelsaar decisions &lt;request-id&gt;</code>) instead of being refused.</p>
+<p>Evidence: <code>tests/test_protocol_translations.py</code> (real HTTP against the controlled fake backend) and
+<code>scripts/protocol_sdk_check.py</code> (the installed <code>modelsaar serve</code> driven by the official <code>openai</code> and
+<code>anthropic</code> Python SDKs — real client libraries, <strong>simulated</strong> models; record in
+<code>docs/live-runs/2026-12-04-roadmap/protocol-sdk-check.txt</code>). Not run: a real model behind either
+protocol, and any real agent client (Codex CLI, Claude Code) end to end.</p>
+<h2 id="post-v1responses-stateless-subset"><code>POST /v1/responses</code> — stateless subset</h2>
+<table tabindex="0">
+<thead>
+<tr>
+<th>request</th>
+<th>disposition</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>input</code> string; items <code>message</code> (<code>input_text</code>, <code>output_text</code>, <code>input_image</code> with a <code>data:</code> URL), <code>function_call</code>, <code>function_call_output</code> (string output), <code>reasoning</code> with plain <code>reasoning_text</code></td>
+<td>translated (<code>reasoning</code> → <code>reasoning_content</code> of the following assistant turn, which requires the <code>continuation</code> capability like any replayed reasoning)</td>
+</tr>
+<tr>
+<td><code>instructions</code></td>
+<td>system message</td>
+</tr>
+<tr>
+<td><code>tools</code> of type <code>function</code>; <code>tool_choice</code> <code>auto</code>/<code>none</code>/<code>required</code>/<code>{type: function, name}</code>; <code>parallel_tool_calls</code></td>
+<td>translated; the backend path's own limits still apply (Ollama: no <code>required</code>/named)</td>
+</tr>
+<tr>
+<td><code>text.format</code> <code>text</code> / <code>json_object</code> / <code>json_schema</code></td>
+<td><code>response_format</code>; a schema is routed only to a deployment with verified <code>json_schema</code></td>
+</tr>
+<tr>
+<td><code>max_output_tokens</code>, <code>temperature</code>, <code>top_p</code>, <code>reasoning.effort</code>, <code>metadata</code>, <code>user</code>, <code>stream</code></td>
+<td>translated</td>
+</tr>
+<tr>
+<td><code>store</code> omitted or <code>false</code></td>
+<td>accepted; the response object says <code>"store": false</code></td>
+</tr>
+<tr>
+<td><code>store: true</code>, <code>previous_response_id</code></td>
+<td><strong>default: 400 <code>unsupported_stateful_feature</code></strong>; with the opt-in local response store (below) they are real state</td>
+</tr>
+<tr>
+<td><code>conversation</code>, <code>background</code>, <code>prompt</code>, <code>item_reference</code> items, encrypted <code>reasoning</code> items</td>
+<td><strong>400 <code>unsupported_stateful_feature</code></strong> (always)</td>
+</tr>
+<tr>
+<td><code>include</code>, <code>truncation: auto</code>, hosted tools (<code>web_search</code>, <code>file_search</code>, <code>code_interpreter</code>, <code>computer_use</code>, <code>mcp</code>, <code>image_generation</code>, …), <code>input_file</code>/audio parts, <code>top_logprobs</code>, <code>max_tool_calls</code>, <code>service_tier</code>, unknown fields</td>
+<td><strong>400 <code>unsupported_responses_feature</code></strong> / <code>unsupported_content_type</code></td>
+</tr>
+<tr>
+<td><code>GET/DELETE /v1/responses/{id}</code></td>
+<td><strong>501</strong> by default; served from the opt-in local response store when enabled</td>
+</tr>
+<tr>
+<td><code>/v1/responses/{id}/cancel</code>, <code>/input_items</code></td>
+<td><strong>501 <code>unsupported_protocol</code></strong> (always)</td>
+</tr>
+</tbody>
+</table>
+<p>Response: a <code>response</code> object (<code>output</code> items <code>reasoning</code>, <code>message</code> with <code>output_text</code>, <code>function_call</code>
+with the backend's <code>call_id</code>), <code>usage</code> mapped from the backend, <code>status</code> <code>completed</code> or <code>incomplete</code>
+(<code>max_output_tokens</code> when the backend stopped on length). Streaming emits the typed, sequence-numbered
+events (<code>response.created</code> … <code>response.output_text.delta</code> … <code>response.function_call_arguments.delta</code> …
+<code>response.completed</code>/<code>response.incomplete</code>). A backend failure after the response was committed ends the
+stream with <strong><code>response.failed</code></strong> carrying the gateway's diagnostics — never <code>response.completed</code>, never a
+second model's text.</p>
+<h3 id="stateful-responses-the-opt-in-local-response-store">Stateful Responses: the opt-in local response store</h3>
+<p>The original build brief lists <em>stateful Responses</em> as later work and forbids emulating it "by renaming
+Chat Completions fields". It is therefore implemented as actual state, and only when an operator turns it on:</p>
+<pre tabindex="0"><code class="language-yaml">protocols:
+  responses_store:
+    enabled: true      # default false
+    ttl_s: 86400       # stored responses expire
+    max_bytes: 2000000
+    max_chain: 64
+</code></pre>
+<ul>
+<li><code>store: true</code> persists the finished response object and that turn's input in the gateway's state
+  database, scoped to the calling API key. This is the one place where the gateway keeps prompts and
+  answers at rest; it is per request (<code>store</code> omitted = not stored), time-limited and deletable.</li>
+<li><code>previous_response_id</code> continues from a stored response of the same key: the stored turns are replayed
+  as ordinary history (text and tool calls) before the new <code>input</code>, and the request is routed and filtered
+  like any other. A chain is one affinity session, so follow-up turns prefer the deployment that answered
+  before. Unknown, expired or foreign ids → <code>404 previous_response_not_found</code>; longer than <code>max_chain</code> → <code>400</code>.</li>
+<li><code>GET /v1/responses/{id}</code> returns the stored object; <code>DELETE</code> removes it (and breaks continuation from it).</li>
+<li>A failed or truncated stream is never stored. Stored <code>reasoning</code> items are returned on retrieval but are
+  <strong>not</strong> replayed into the next turn (recorded as a protocol note on the decision).</li>
+<li>Still not state this gateway has, and still refused: the Conversations API (<code>conversation</code>), background
+  runs, <code>prompt</code> templates, <code>item_reference</code>, hosted tools, encrypted reasoning, <code>/cancel</code>, <code>/input_items</code>.</li>
+</ul>
+<p>Evidence: <code>tests/test_responses_store.py</code> (5). Not run with a real client that relies on stored state.</p>
+<h2 id="post-v1messages-anthropic-messages"><code>POST /v1/messages</code> — Anthropic Messages</h2>
+<p>Authentication accepts <code>x-api-key: &lt;ModelSaar key&gt;</code> or <code>Authorization: Bearer</code>; <code>anthropic-version</code> is
+accepted and ignored. Errors use Anthropic's envelope (<code>{"type": "error", "error": {...}}</code>) and keep the
+gateway's <code>code</code> and <code>modelsaar</code> diagnostics.</p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>request</th>
+<th>disposition</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>system</code> (string or text blocks); <code>messages</code> with <code>text</code>, <code>image</code> (base64 → <code>data:</code> URL), <code>tool_use</code>, <code>tool_result</code> (string or text blocks), <code>thinking</code> blocks</td>
+<td>translated (<code>thinking</code> → <code>reasoning_content</code>, needs <code>continuation</code>)</td>
+</tr>
+<tr>
+<td><code>tools</code> (custom tools with <code>input_schema</code>); <code>tool_choice</code> <code>auto</code>/<code>any</code>/<code>tool</code>/<code>none</code>, <code>disable_parallel_tool_use</code></td>
+<td>translated (<code>any</code> → <code>required</code>; refused on a backend path that cannot honour it, never weakened)</td>
+</tr>
+<tr>
+<td><code>max_tokens</code> (required), <code>temperature</code>, <code>top_p</code>, <code>stop_sequences</code>, <code>metadata.user_id</code>, <code>stream</code></td>
+<td>translated</td>
+</tr>
+<tr>
+<td><code>cache_control</code> markers</td>
+<td><strong>recorded note</strong>: advisory, the backend manages its own cache; not forwarded</td>
+</tr>
+<tr>
+<td><code>tool_result.is_error</code></td>
+<td><strong>recorded note</strong>: the result text is forwarded unchanged; the flag is not representable</td>
+</tr>
+<tr>
+<td><code>thinking</code> budgets (<code>enabled</code>/<code>adaptive</code>), <code>top_k</code>, server/client-defined tools (<code>web_search_*</code>, <code>bash_*</code>, <code>computer_*</code>, <code>text_editor_*</code>, <code>code_execution_*</code>), <code>mcp_servers</code>, <code>container</code>, <code>context_management</code>, <code>output_config</code>, <code>service_tier</code>, <code>document</code>/file blocks, images inside tool results, citations, unknown fields</td>
+<td><strong>400 <code>unsupported_messages_feature</code></strong> / <code>unsupported_content_type</code></td>
+</tr>
+<tr>
+<td><code>redacted_thinking</code> blocks</td>
+<td><strong>400 <code>unsupported_stateful_feature</code></strong> (opaque provider state)</td>
+</tr>
+<tr>
+<td><code>/v1/messages/count_tokens</code>, <code>/v1/messages/batches</code></td>
+<td><strong>501 <code>unsupported_protocol</code></strong></td>
+</tr>
+</tbody>
+</table>
+<p>Response: a <code>message</code> with <code>thinking</code> (from the backend's <code>reasoning_content</code>, empty <code>signature</code>), <code>text</code>
+and <code>tool_use</code> blocks; <code>stop_reason</code> <code>end_turn</code>/<code>max_tokens</code>/<code>tool_use</code>. A tool call whose arguments are not
+a JSON object cannot be a <code>tool_use.input</code> and is answered <code>502 upstream_bad_response</code> rather than repaired.
+Streaming emits <code>message_start</code>, strictly sequential <code>content_block_*</code> events, <code>message_delta</code>,
+<code>message_stop</code>. Chat tool-call deltas may interleave across calls, which Anthropic's sequential blocks
+cannot express, so each <code>tool_use</code> block is emitted whole at the end of the turn (one <code>input_json_delta</code>
+per call). A post-commit backend failure ends the stream with an <code>error</code> event and no <code>message_stop</code>.</p>
+<h2 id="what-the-translations-do-not-establish">What the translations do not establish</h2>
+<p>Protocol acceptance only. A local model's tool-calling or reasoning behaviour is whatever that deployment
+does under Chat Completions; a client built around a hosted provider's model (prompt formats, hosted tools,
+thinking signatures) may still behave differently. Per-client compatibility remains a tested property of
+an exact client, gateway and deployment combination.</p></article>
+</main>
+<footer class="foot">
+  <div class="foot-grid">
+    <div>
+      <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
+      <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/e06f6e595cd49f6ed0958ebd186fb80bc82ee842">e06f6e595cd4</a> on 2026-12-04. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0">v0.2.0</a> (commit 31b8dc68de6a), which the installer pins.</p>
+    </div>
+    <ul class="foot-links">
+      <li><a href="/get-started/">Get started</a></li>
+      <li><a href="/docs/">Documentation</a></li>
+      <li><a href="/benchmarks/">Benchmarks and evidence</a></li>
+      <li><a href="/privacy/">Privacy</a></li>
+      <li><a href="https://github.com/gopalasubramanium/modelsaar/issues">Report a problem</a></li>
+      <li><a href="/llms.txt">llms.txt</a></li>
+    </ul>
+  </div>
+</footer>
+<script src="/assets/site.js?v=e06f6e59" defer></script>
+</body>
+</html>

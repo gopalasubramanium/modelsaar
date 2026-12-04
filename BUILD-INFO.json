@@ -1,11 +1,11 @@
 {
-  "source_commit": "6f5d28583c613a95e022a935b14aefd5b299e6f5",
+  "source_commit": "e06f6e595cd49f6ed0958ebd186fb80bc82ee842",
   "source_branch": "main",
-  "source_tree": "e1b543ff917a0291be2ec77f6af88c1068aeed6e",
+  "source_tree": "44a80b6615911c9249412c52708f72069b2588d8",
   "inputs": "git archive of source_commit (committed files only)",
   "generator": "site/build.py",
-  "built_at": "2026-12-04T18:44:39+00:00",
-  "output_sha256": "294378582e357c25a94e9bc37b8e62ef22b2e8475c5bca315bfca872ae0d665f",
+  "built_at": "2026-12-04T19:18:26+00:00",
+  "output_sha256": "e779b0a16bd256d4c842b3972535f13bdadff41b6c4c7a887dd8339a5a844a6c",
   "installer_pin": "31b8dc68de6a5a14b93a959391702920ac423f5d",
   "canonical": "https://modelsaar.com"
 }

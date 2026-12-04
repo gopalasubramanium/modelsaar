@@ -1,0 +1,179 @@
+<!doctype html>
+<!--
+ModelSaar. Created by Gopala Subramanium: https://me.sgopala.com
+Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
+-->
+<html lang="en" data-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Managed model lifecycle · ModelSaar</title>
+<meta name="description" content="Load and unload models under leases and inspect which deployment is resident.">
+<meta name="author" content="Gopala Subramanium">
+<link rel="canonical" href="https://modelsaar.com/docs/lifecycle/">
+
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="ModelSaar">
+<meta property="og:title" content="Managed model lifecycle · ModelSaar">
+<meta property="og:description" content="Load and unload models under leases and inspect which deployment is resident.">
+<meta property="og:url" content="https://modelsaar.com/docs/lifecycle/">
+<meta property="og:image" content="https://modelsaar.com/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="ModelSaar — one address for your local AI">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Managed model lifecycle · ModelSaar">
+<meta name="twitter:description" content="Load and unload models under leases and inspect which deployment is resident.">
+<meta name="twitter:image" content="https://modelsaar.com/assets/og.png">
+<meta name="theme-color" content="#0f5c50">
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/assets/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="sitemap" type="application/xml" href="/sitemap.xml">
+<link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/site.css?v=e06f6e59">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Managed model lifecycle", "description": "Load and unload models under leases and inspect which deployment is resident.", "url": "https://modelsaar.com/docs/lifecycle/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Managed model lifecycle", "item": "https://modelsaar.com/docs/lifecycle/"}]}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <a class="wordmark" href="/" aria-label="ModelSaar home">
+    <svg class="mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" focusable="false"><path d="M3 6h7l4 8-4 8H3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="M14 14h11" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M10 6h5M10 22h5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" opacity=".45"/></svg>
+    <span>ModelSaar</span>
+  </a>
+  <nav class="main-nav" aria-label="Main">
+    <ul id="nav-list"><li><a href="/get-started/">Get started</a></li><li><a href="/how-it-works/">How it works</a></li><li><a href="/integrations/">Integrations</a></li><li><a href="/docs/" aria-current="page">Docs</a></li><li><a href="/benchmarks/">Benchmarks</a></li><li><a href="/privacy/">Privacy</a></li><li><a href="/roadmap/">Roadmap</a></li><li><a href="https://github.com/gopalasubramanium/modelsaar" rel="noopener">Source on GitHub</a></li></ul>
+  </nav>
+</header>
+<main id="main" class="docs">
+<nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Managed model lifecycle</li></ol></nav>
+<article class="doc"><header class="doc-head"><h1>Managed model lifecycle</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/e06f6e595cd49f6ed0958ebd186fb80bc82ee842/docs/lifecycle.md"><code>docs/lifecycle.md</code></a> at commit <code>e06f6e595cd4</code>. The repository file is authoritative.</p></header><p>By default ModelSaar cooperates with inference servers that the user manages: it observes what is loaded
+and never loads, unloads or downloads anything. This page describes the <strong>optional</strong> managed mode. It
+exists for operators who want to preload a model before a session, or free memory explicitly, through the
+gateway's own admission rules instead of talking to the runtime behind its back.</p>
+<pre tabindex="0"><code class="language-yaml">backends:
+  - id: ollama
+    type: ollama
+    base_url: http://127.0.0.1:11434
+    resource_pool: gpu
+    lifecycle:
+      managed: true        # default false: without this the gateway refuses every lifecycle operation (403)
+      keep_alive_s: 1800   # keep_alive sent with an explicit load (omit = the runtime's default)
+      load_timeout_s: 300
+      max_lease_s: 3600
+</code></pre>
+<pre tabindex="0"><code>modelsaar lifecycle status
+modelsaar lifecycle load ollama/qwen3.8:latest --hold 900   # load, and hold a 15-minute lease
+modelsaar lifecycle unload ollama/qwen3.8:latest
+modelsaar lifecycle release lease_ab12cd34ef56
+</code></pre>
+<p>The CLI talks to the running gateway (<code>GET /admin/lifecycle</code>, <code>POST /admin/lifecycle/{load,unload,release}</code>,
+admin key). There is no automatic eviction, no background unloading and no model download: every operation
+is an explicit administrator action on an explicitly managed backend.</p>
+<h2 id="rules">Rules</h2>
+<table tabindex="0">
+<thead>
+<tr>
+<th>rule</th>
+<th>behaviour</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>explicit scope</td>
+<td>only backends with <code>lifecycle.managed: true</code>; anything else → <code>403 backend_not_managed</code>, nothing is sent to the runtime</td>
+</tr>
+<tr>
+<td>locks</td>
+<td>one lifecycle operation at a time per deployment; a concurrent load/unload waits for the running one</td>
+</tr>
+<tr>
+<td>implicit leases</td>
+<td>a deployment with an in-flight <strong>or uncertain</strong> reservation is never unloaded → <code>409 deployment_busy</code>. There is no force option</td>
+</tr>
+<tr>
+<td>explicit leases</td>
+<td><code>load … --hold N</code> records a lease (bounded by <code>max_lease_s</code>) and sends <code>keep_alive ≥ N</code>; while it is live, unload → <code>409 deployment_leased</code>; <code>release</code> or expiry ends it</td>
+</tr>
+<tr>
+<td>no race with dispatch</td>
+<td>during an unload the deployment is <em>draining</em>: admission admits no new request for it (the request is refused with the reason, not queued behind the unload)</td>
+</tr>
+<tr>
+<td>budgets</td>
+<td>a load passes the same atomic admission as an inference request (slots, pool <code>memory_gb</code>); a load that does not fit → <code>503 admission_rejected</code>. It never evicts another model</td>
+</tr>
+<tr>
+<td>observation</td>
+<td>residency is re-read from the runtime after every operation; the answer reports <code>loaded_observed</code></td>
+</tr>
+</tbody>
+</table>
+<p>What a lease does <strong>not</strong> do: it cannot stop the runtime's own keep-alive expiry, an <code>ollama stop</code> typed by
+someone else, or another client that talks to the runtime directly. The runtime stays authoritative.</p>
+<h2 id="runtimes">Runtimes</h2>
+<table tabindex="0">
+<thead>
+<tr>
+<th>backend path</th>
+<th>load</th>
+<th>unload</th>
+<th>how</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Ollama</td>
+<td>yes (generative models)</td>
+<td>yes</td>
+<td>the documented prompt-less <code>POST /api/generate</code> (<code>keep_alive: 0</code> unloads). No prompt text is sent</td>
+</tr>
+<tr>
+<td>llama-swap (detected by <code>GET /running</code> on an <code>openai_compatible</code> backend)</td>
+<td>no — llama-swap starts a model on its first request</td>
+<td>yes, per model (<code>POST /api/models/unload/&lt;model&gt;</code>)</td>
+<td>residency comes from <code>/running</code>, so routing sees which model is up and swap costs are visible in ranking and in the pool's memory accounting</td>
+</tr>
+<tr>
+<td>vLLM, llama.cpp, other OpenAI-compatible servers</td>
+<td>no</td>
+<td>no</td>
+<td><code>501 lifecycle_unsupported</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="composing-with-llama-swap">Composing with llama-swap</h3>
+<p>Point an <code>openai_compatible</code> backend at llama-swap's <code>/v1</code> and declare its models (context lengths are not
+discoverable through the proxy). Give the backend a <code>resource_pool</code> with <code>max_concurrent: 1</code> when llama-swap
+runs one model at a time, so the gateway queues instead of forcing swaps mid-stream. With <code>/running</code>
+observed, the router's residency preference keeps a conversation on the model that is already up; set
+<code>lifecycle.managed: true</code> only if the gateway should also be allowed to unload a model on request.</p>
+<h2 id="evidence">Evidence</h2>
+<p><code>tests/test_lifecycle.py</code> (10 cases, real HTTP, fixture backends emulating Ollama's <code>/api/generate</code>
+load/unload and llama-swap's <code>/running</code> and unload): unmanaged refusal, load/unload, lease block/expiry/
+release, active-model protection, draining, memory-budget refusal, serialised concurrent operations, the
+CLI, llama-swap residency and per-model unload. <strong>Not run:</strong> a real Ollama or llama-swap instance — in
+particular the owner's GX10 production gateway is not managed and is untouched by this feature.</p></article>
+</main>
+<footer class="foot">
+  <div class="foot-grid">
+    <div>
+      <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
+      <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/e06f6e595cd49f6ed0958ebd186fb80bc82ee842">e06f6e595cd4</a> on 2026-12-04. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0">v0.2.0</a> (commit 31b8dc68de6a), which the installer pins.</p>
+    </div>
+    <ul class="foot-links">
+      <li><a href="/get-started/">Get started</a></li>
+      <li><a href="/docs/">Documentation</a></li>
+      <li><a href="/benchmarks/">Benchmarks and evidence</a></li>
+      <li><a href="/privacy/">Privacy</a></li>
+      <li><a href="https://github.com/gopalasubramanium/modelsaar/issues">Report a problem</a></li>
+      <li><a href="/llms.txt">llms.txt</a></li>
+    </ul>
+  </div>
+</footer>
+<script src="/assets/site.js?v=e06f6e59" defer></script>
+</body>
+</html>
