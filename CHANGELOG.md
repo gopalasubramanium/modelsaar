@@ -32,7 +32,23 @@ reconciliation with the original first-release acceptance: `docs/roadmap-matrix.
   `POST /v1/feedback`, versioned policies, holdout-gated activation, rollback, purge (`modelsaar learn`).
 * **LLM judge** (`docs/evaluation.md`): `modelsaar judge`, a separate report with the judge's identity,
   bias disclosures, cost and agreement with the exact scorers; the harness and scorer are unchanged.
-* Package version `0.2.0` (proposal; see `docs/release.md`, "Staged: v0.2.0-rc.1"). Tests 294 → 381.
+* **Second pass, same candidate** (review request: close the open matrix items where a documented runtime
+  or a principled subset exists; reconcile claims with the brief):
+  * *Stateful Responses* — the brief lists it as later work and forbids emulating it by renaming fields, so it
+    is real, opt-in state: `protocols.responses_store` (`store: true`, `previous_response_id`,
+    `GET`/`DELETE /v1/responses/{id}`; caller-scoped, TTL, deletable; a chain is one affinity session). The
+    earlier wording "refused by design, not planned" was wrong and is corrected; the Conversations API,
+    background runs, hosted tools, `/cancel` and `/input_items` stay refused.
+  * *Bounded ensembles over closed choices* — `POST /v1/vote` (schema-constrained ballots from distinct
+    eligible deployments; plurality/majority/unanimous; ties and invalid ballots reported, never repaired)
+    and `ensemble` on `/v1/guardrails`. Free text is never aggregated.
+  * *Scheduling across hosts* — `routing.replica_scheduling: least_loaded`: verified replicas (same model
+    identity on different backends) share load by occupancy, with spill-over when admission refuses.
+  * *Video* — inline `video_url` chat parts and video embedding items on the forms vLLM documents;
+    capability `video_in` (declared; the Ollama path is `unsupported`); `token_estimate.video_tokens`.
+  * *OCR layout stage* — `"layout": true` calls an operator-run layout service (PaddleX box shape), crops
+    with Pillow (`modelsaar[ocr-layout]`) and recognises regions in reading order.
+* Package version `0.2.0` (proposal; see `docs/release.md`, "Staged: v0.2.0-rc.1"). Tests 294 → 381 → 401.
   Includes the PR #24 evidence branch (entry below) as a merge.
 
 ## Unreleased — evidence: the rc.2 continuation probe run live once, 2026-10-29

@@ -162,6 +162,7 @@ class Capabilities(StrictModel):
     streaming: Tri = "unknown"
     vision: Tri = "unknown"
     audio_in: Tri = "unknown"
+    video_in: Tri = "unknown"
     thinking: Tri = "unknown"
     continuation: Tri = "unknown"
 
@@ -241,6 +242,9 @@ class TokenEstimateConfig(StrictModel):
     chars_per_token: float = 3.0  # conservative (most tokenizers ~3.5-4.5 chars/token for English)
     per_message_overhead: int = 8
     image_tokens: int = 1200
+    # Allowance per inline video part. No runtime reports video token cost before decoding; this is a
+    # deliberately large placeholder so a video request is not squeezed into a small context.
+    video_tokens: int = 8192
     tool_definition_overhead: int = 24
     default_max_output: int = 1024
     reasoning_budget: int = 2048
@@ -261,6 +265,12 @@ class RoutingConfig(StrictModel):
     max_failover_attempts: int = 1
     # Conservative prior for deployments with no evidence (labelled uncalibrated).
     uncalibrated_prior: float = 0.5
+    # Scheduling across hosts. "least_loaded": when the chosen deployment has verified replicas (the same
+    # model identity served by another backend/host), dispatch to the replica whose backend and pool are
+    # least occupied (in-flight + uncertain + queued, relative to their limits), and spill over to the next
+    # replica when admission refuses the first. Different models are never treated as replicas, and a pinned
+    # session, tool round trip or continuation stays where it is. "off": ranking order only (default).
+    replica_scheduling: Literal["off", "least_loaded"] = "off"
 
 
 class CascadeConfig(StrictModel):
@@ -309,7 +319,7 @@ class EmbeddingContract(StrictModel):
     note: str = ""
     # Input modalities of this index contract. Text-only by default: an image or audio item is refused
     # unless the contract lists the modality (and the deployment and backend path can embed it).
-    modalities: tuple[Literal["text", "image", "audio"], ...] = ("text",)
+    modalities: tuple[Literal["text", "image", "audio", "video"], ...] = ("text",)
 
     @model_validator(mode="after")
     def _check(self) -> EmbeddingContract:
@@ -363,6 +373,30 @@ class GuardrailPipelineConfig(StrictModel):
         return v
 
 
+class OcrLayoutConfig(StrictModel):
+    """Optional layout stage for ``POST /v1/ocr`` (``"layout": true``): an operator-run layout-detection
+    service is asked for the page's regions, the gateway crops them (needs the ``ocr-layout`` extra) and the
+    OCR model recognises each one. The gateway runs no layout model itself. ``url`` is the full endpoint,
+    e.g. a PaddleX-served PP-DocLayout model; the request is ``{<image_field>: <base64 image>}``."""
+
+    url: str | None = None
+    image_field: str = "image"
+    locality: Literal["local", "remote"] = "local"
+    timeout_s: float = Field(default=60.0, gt=0, le=600)
+    min_score: float = Field(default=0.5, ge=0.0, le=1.0)
+    # Layout label -> OCR task; labels listed in skip_labels are reported but not recognised; any other
+    # label is recognised as text.
+    label_tasks: dict[str, str] = Field(default_factory=lambda: {"table": "table", "formula": "formula", "display formula": "formula", "display_formula": "formula"})
+    skip_labels: tuple[str, ...] = ("image", "figure", "chart", "seal", "header image", "footer image", "header_image", "footer_image")
+
+    @field_validator("url")
+    @classmethod
+    def _u(cls, v: str | None) -> str | None:
+        if v is not None and not (v.startswith("http://") or v.startswith("https://")):
+            raise ValueError("pipelines.ocr.layout.url must start with http:// or https://")
+        return v
+
+
 class OcrPipelineConfig(StrictModel):
     """``POST /v1/ocr``: recognition stage only (no layout analysis). Task -> the model's task-prefix prompt."""
 
@@ -372,6 +406,7 @@ class OcrPipelineConfig(StrictModel):
     max_regions: int = Field(default=16, ge=1, le=256)
     max_output_tokens: int = Field(default=4096, ge=16, le=65536)
     max_image_bytes: int = Field(default=8_000_000, ge=1024, le=64_000_000)
+    layout: OcrLayoutConfig = OcrLayoutConfig()
 
 
 class LearningConfig(StrictModel):
@@ -388,9 +423,34 @@ class LearningConfig(StrictModel):
     retention_days: int = Field(default=30, ge=1, le=3650)
 
 
+class ResponsesStoreConfig(StrictModel):
+    """Opt-in local response store for ``POST /v1/responses`` (responses_store.py). Enabling it lets a
+    request ask for ``store: true`` and continue with ``previous_response_id``; content is then kept at
+    rest in the state database, per API key, until ``ttl_s`` passes or the response is deleted."""
+
+    enabled: bool = False
+    ttl_s: float = Field(default=86400.0, gt=0, le=90 * 86400)
+    max_bytes: int = Field(default=2_000_000, ge=1024, le=64_000_000)
+    max_chain: int = Field(default=64, ge=1, le=1024)
+
+
+class ProtocolsConfig(StrictModel):
+    responses_store: ResponsesStoreConfig = ResponsesStoreConfig()
+
+
+class EnsembleConfig(StrictModel):
+    """Bounded ensembles over CLOSED choices only (``POST /v1/vote``; ``ensemble`` on ``/v1/guardrails``).
+    Free-text answers are never aggregated."""
+
+    max_members: int = Field(default=3, ge=2, le=9)
+    max_choices: int = Field(default=16, ge=2, le=64)
+    max_output_tokens: int = Field(default=1024, ge=16, le=8192)
+
+
 class PipelinesConfig(StrictModel):
     guardrail: GuardrailPipelineConfig = GuardrailPipelineConfig()
     ocr: OcrPipelineConfig = OcrPipelineConfig()
+    ensemble: EnsembleConfig = EnsembleConfig()
 
 
 class Config(StrictModel):
@@ -417,6 +477,7 @@ class Config(StrictModel):
     observability: ObservabilityConfig = ObservabilityConfig()
     pipelines: PipelinesConfig = PipelinesConfig()
     learning: LearningConfig = LearningConfig()
+    protocols: ProtocolsConfig = ProtocolsConfig()
 
     # Set by the loader; not part of the file.
     config_path: str | None = Field(default=None, exclude=True)

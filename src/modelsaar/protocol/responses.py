@@ -127,7 +127,7 @@ def _tool_choice_to_chat(tc: Any) -> Any:
     raise _bad("tool_choice must be auto, none, required or {type: function, name}; hosted tool choices are not supported", "tool_choice")
 
 
-def responses_to_chat(body: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+def responses_to_chat(body: dict[str, Any], stateful: bool = False) -> tuple[dict[str, Any], dict[str, Any]]:
     """Translate a Responses request into a chat-completions body. Raises ProtocolError (400) for
     anything outside the stateless contract. Returns ``(chat_body, ctx)``; ``ctx`` carries what the
     response object echoes back and the lossless translation notes."""
@@ -137,12 +137,18 @@ def responses_to_chat(body: dict[str, Any]) -> tuple[dict[str, Any], dict[str, A
     if not isinstance(body.get("model"), str) or not body["model"]:
         raise _bad("model is required", "model", "invalid_request_error")
     for k, why in _STATEFUL.items():
-        if body.get(k) is not None:
+        if body.get(k) is not None and not (stateful and k == "previous_response_id"):
+            if stateful:
+                why = "it is not part of the local response store (only store and previous_response_id are)"
             raise _bad(f"{k} is not supported: {why}", k, "unsupported_stateful_feature")
-    if body.get("store") is True:
+    if stateful and body.get("previous_response_id") is not None and not isinstance(body["previous_response_id"], str):
+        raise _bad("previous_response_id must be a string", "previous_response_id", "invalid_request_error")
+    if body.get("store") not in (None, True, False):
+        raise _bad("store must be a boolean", "store", "invalid_request_error")
+    if body.get("store") is True and not stateful:
         raise _bad(
-            "store=true is not supported: the gateway keeps no response store. Send store=false (or omit it); "
-            "the response object reports store=false",
+            "store=true is not supported: this gateway's response store is disabled (protocols.responses_store.enabled). "
+            "Send store=false (or omit it); the response object reports store=false",
             "store",
             "unsupported_stateful_feature",
         )
@@ -285,6 +291,9 @@ def responses_to_chat(body: dict[str, Any]) -> tuple[dict[str, Any], dict[str, A
         if so is not None and (not isinstance(so, dict) or set(so) - {"include_obfuscation"}):
             raise _bad("stream_options supports only include_obfuscation", "stream_options")
     ctx = {
+        "store": bool(stateful and body.get("store") is True),
+        "previous_response_id": body.get("previous_response_id") if stateful else None,
+        "input_messages": messages[1:] if body.get("instructions") is not None else list(messages),
         "model": body["model"],
         "instructions": body.get("instructions"),
         "tools": body.get("tools") or [],
@@ -333,9 +342,9 @@ def response_skeleton(ctx: dict[str, Any], rid: str, created: int, status: str) 
         "model": ctx["model"],
         "output": [],
         "parallel_tool_calls": ctx.get("parallel_tool_calls", True),
-        "previous_response_id": None,
+        "previous_response_id": ctx.get("previous_response_id"),
         "reasoning": ctx.get("reasoning") or {"effort": None, "summary": None},
-        "store": False,
+        "store": bool(ctx.get("store")),
         "temperature": ctx.get("temperature"),
         "text": ctx.get("text") or {"format": {"type": "text"}},
         "tool_choice": ctx.get("tool_choice", "auto"),
@@ -364,7 +373,7 @@ def chat_to_response(chat: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any
     cannot be represented faithfully (the caller answers 502; nothing is invented)."""
     choice = (chat.get("choices") or [{}])[0]
     msg = choice.get("message") or {}
-    resp = response_skeleton(ctx, _rid("resp"), int(chat.get("created") or time.time()), "completed")
+    resp = response_skeleton(ctx, ctx.get("response_id") or _rid("resp"), int(chat.get("created") or time.time()), "completed")
     out: list[dict[str, Any]] = []
     rc = msg.get("reasoning_content") or msg.get("reasoning")
     if isinstance(rc, str) and rc:
@@ -412,7 +421,7 @@ class ResponsesStreamTranslator:
     def __init__(self, ctx: dict[str, Any]) -> None:
         self.ctx = ctx
         self.seq = 0
-        self.resp = response_skeleton(ctx, _rid("resp"), int(time.time()), "in_progress")
+        self.resp = response_skeleton(ctx, ctx.get("response_id") or _rid("resp"), int(time.time()), "in_progress")
         self.started = False
         self.items: list[dict[str, Any]] = []
         self.msg: dict[str, Any] | None = None

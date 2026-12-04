@@ -51,10 +51,33 @@ The gateway reports results; it takes no action on them.
 * Tasks map to the model's task-prefix prompt (`pipelines.ocr.task_prompts`; defaults `text` → `Text
   Recognition:`, `table` → `Table Recognition:`, `formula` → `Formula Recognition:`, as documented for
   GLM-OCR). `instruction` sends a free-form extraction instruction instead.
-* **Recognition stage only.** GLM-OCR's reference pipeline first runs a separate layout model; the gateway
-  does not. Send one image, or up to `pipelines.ocr.max_regions` already-cropped regions, which are
-  recognised one after another on one deployment and returned in order. `"layout_analysis": false` is
-  part of every result.
+* **Recognition is the gateway's part; layout is optional and external.** Send one image, or up to
+  `pipelines.ocr.max_regions` already-cropped regions, which are recognised one after another on one
+  deployment and returned in order (`"layout_analysis": false`).
+* **Layout stage (`"layout": true`).** GLM-OCR's reference pipeline first runs a layout model
+  (PP-DocLayout). The gateway runs no such model; it can call one that the operator serves:
+
+  ```yaml
+  pipelines:
+    ocr:
+      layout:
+        url: http://127.0.0.1:8080/layout-analysis   # your layout-detection service
+        locality: local          # a remote service is refused under security.locality_mode: local_only
+        min_score: 0.5
+  ```
+
+  The page is posted as `{"image": <base64>}`; the answer's boxes are read in the shape PaddleX documents
+  for its layout modules (`boxes[]` with `label`, `score`, `coordinate: [x1, y1, x2, y2]` and, for
+  PP-DocLayoutV3, `order`) or as an object-detection result (`result.detectedObjects[]` with `bbox`,
+  `categoryName`, `score`). Reading order is the layout model's `order` when present, otherwise top to
+  bottom. Each box is cropped (needs `pip install 'modelsaar[ocr-layout]'`, i.e. Pillow), its label is
+  mapped to a task (`label_tasks`: table → `table`, formula → `formula`, anything else → `text`;
+  `skip_labels` such as `image` and `seal` are reported, not recognised) and recognised. The result has
+  `"layout_analysis": true`, each region's `label` and `bbox`, and a `layout` summary. More regions than
+  `max_regions`, no recognisable region, a box outside the page or an unreadable answer are errors
+  (`413`/`422`/`502 layout_contract_violation`) — nothing is guessed. **Evidence:** `tests/test_ocr_layout.py`
+  against a scripted layout service in both shapes; the object-detection HTTP shape was not re-verified
+  against PaddleX's serving documentation in this session, and no real PP-DocLayout service was run.
 * Images must be inline `data:image/…;base64` URLs (PNG, JPEG, WebP, GIF, BMP, TIFF) of at most
   `pipelines.ocr.max_image_bytes`. URLs, paths and PDFs are refused: the gateway fetches and rasterises
   nothing.
@@ -67,8 +90,20 @@ a deployment whose `audio_in` capability is `supported` — from the runtime's o
 `/api/show` lists `audio`), an operator declaration, or the new probe
 `modelsaar probe <id> --which audio_in`, which sends a generated 0.25 s WAV tone and records **protocol
 acceptance** (HTTP 200 and a well-formed answer), not transcription quality. `unknown` never qualifies.
-Remote audio (`audio_url`), video (`video_url`, `input_video`) and file parts are still rejected with
-`400 unsupported_content_type` before any backend is contacted: no runtime contract for them is verified.
+Remote audio (`audio_url`), `input_video` and file parts are rejected with `400 unsupported_content_type`
+before any backend is contacted.
+
+## Video input for chat
+
+vLLM documents `video_url` content parts on its OpenAI-compatible chat API. The gateway accepts such a
+part only **inline** (`data:video/…;base64,…`; a remote URL would be fetched by the backend and is
+refused) and routes the request only to a deployment whose `video_in` capability is `supported`. Nothing
+reports that capability automatically and there is no probe (the gateway bundles no video): declare it for
+the model you verified, `backends[].models[].capabilities.video_in: supported`. The Ollama path is marked
+`unsupported` by the adapter itself (its OpenAI layer documents no video parts), so an Ollama deployment
+is never chosen for video whatever is declared. Each video part adds `routing.token_estimate.video_tokens`
+(default 8192) to the context estimate. Evidence: `tests/test_multimodal.py` (fixture); no real video
+model was run.
 
 ## Multimodal embeddings
 
@@ -89,11 +124,44 @@ Remote audio (`audio_url`), video (`video_url`, `input_video`) and file parts ar
   its documented embed API accepts text only (docs.ollama.com/openapi.yaml, checked 2026-12-05), so
   EmbeddingGemma 2's image/audio inputs are not reachable through an Ollama backend today.
 * Every vector passes the same validation as text embeddings (dimensions, finite values, unit norm); the
-  alias's identity anchoring is unchanged. Video items are not accepted.
+  alias's identity anchoring is unchanged. Inline `video_url` items work the same way (modality `video`,
+  capability `video_in`) through the same vLLM request form.
+
+## Bounded ensembles over closed choices
+
+Several models answering one request is only aggregated where aggregation is well defined: a **closed**
+set of answers. Free-text answers are never merged or voted on.
+
+```json
+POST /v1/vote
+{"model": "auto", "messages": [{"role": "user", "content": "Is this ticket billing, bug or other?"}],
+ "choices": ["billing", "bug", "other"], "voters": 3, "policy": "majority"}
+```
+
+```json
+{"object": "vote.result", "policy": "majority", "decided": true, "winner": "bug", "tally": {"bug": 2, "billing": 1},
+ "ballots": [{"deployment": "ollama/a", "choice": "bug", "valid": true}, …], "usage": {…}}
+```
+
+* Voters are the first `voters` (2..`pipelines.ensemble.max_members`, default 3) distinct eligible
+  deployments of the alias, in its ranking order — never the same deployment twice. Each casts one ballot
+  under a strict JSON schema whose only property is an enum of the choices, so **only deployments with a
+  verified `json_schema` capability can vote**; fewer than two → `422 insufficient_members`.
+* `plurality`: strictly most votes; `majority`: more than half of all voters; `unanimous`: every voter. A
+  tie, an unmet threshold or too many invalid ballots yields `"decided": false, "winner": null`. An answer
+  outside the choices is an invalid ballot; it is shown, not repaired, and the gateway never breaks a tie.
+* Cost is `voters` inferences, sequential, each under normal admission; `usage` is the sum.
+* `POST /v1/guardrails` accepts `"ensemble": {"policy": "any" | "all" | "majority" | "unanimous", "members": 2}`
+  with `model: "auto"`: that many distinct guardrail deployments judge each criterion and every vote is
+  returned. Too few judge deployments → `422`; a judge is never asked twice to fake a quorum.
+
+Evidence: `tests/test_ensembles.py` (6, scripted ballots). No accuracy claim: whether three local models
+voting beat the best one on a real task has not been measured.
 
 ## Evidence and limits
 
-`tests/test_pipelines.py` (9) and `tests/test_multimodal.py` (5): real HTTP against scripted fixture
+`tests/test_pipelines.py` (9), `tests/test_multimodal.py` (7), `tests/test_ocr_layout.py` (5) and
+`tests/test_ensembles.py` (6): real HTTP against scripted fixture
 models that emulate the documented formats. **Not run:** Granite Guardian, GLM-OCR, an audio-capable
 model or a multimodal embedding model on real hardware — the default guardian template in particular has
 not been exercised against the real model, which is why it is configurable and why a malformed verdict is

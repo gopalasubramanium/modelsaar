@@ -54,8 +54,13 @@ Each with its own tests before being described as supported:
   * Cascades (opt-in per alias) and opt-in adaptive learning with versioning, holdout gate, privacy controls
     and rollback (`docs/cascades-and-learning.md`).
   * Optional LLM-judge pass as a separate report (`docs/evaluation.md`).
-* **Still not implemented:** video input; multimodal embeddings through Ollama (blocked: its embed API is
-  text-only); ensembles; distributed scheduling across hosts beyond per-backend pools.
-* **Explicit non-goals:** stateful Responses features and hosted tools; OCR layout analysis; automatic model
-  eviction or downloads; exploration (bandits) in learning.
+  * Stateful Responses through an opt-in local response store (`store`, `previous_response_id`, retrieval,
+    deletion); inline video input and video embedding items on the vLLM-documented forms; an optional OCR
+    layout stage through an operator-run layout service; bounded ensembles over closed choices
+    (`POST /v1/vote`, guardrail ensembles); replica scheduling across hosts.
+* **Blocked by the runtime:** multimodal embeddings and video through Ollama (its embed API is text-only and
+  its OpenAI layer documents no video parts).
+* **Explicit non-goals:** hosted tools, the Conversations API and background Responses; running a layout
+  model inside the gateway; free-text ensembles; a cluster scheduler; automatic model eviction or
+  downloads; exploration (bandits) in learning.
 * PyPI package and container image publication (requires separate authorization).

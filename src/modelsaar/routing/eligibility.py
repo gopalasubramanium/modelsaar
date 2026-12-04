@@ -121,6 +121,8 @@ def filter_deployments(
                     ex.remedies.append("send images as data: URLs (base64)")
             if req.needs_audio:
                 _cap_check(dep, "audio_in", "audio input", ex)
+            if req.needs_video:
+                _cap_check(dep, "video_in", "video input", ex)
             if req.needs_continuation:
                 _cap_check(dep, "continuation", "reasoning continuation state", ex)
             if dep.context_length is None:

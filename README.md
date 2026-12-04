@@ -198,6 +198,7 @@ against real models (owner's GX10 via Tailscale, 2026-10-11); **D** documented f
 | Several real deployments routed by `auto` (chat → qwen3.6, code/tools → qwen3-coder, vision → qwen3.6, agent → gemma4) | **L** — see [docs/verification-report.md](docs/verification-report.md) |
 | Live evaluation vs fixed/rules/random/oracle baselines (3-deployment subset) | **L** (2026-10-11, pre-hardening evaluator: auto 0.875 vs fixed-strong 0.906, overlapping CIs, 0 capability violations — historical; a rerun with the repaired evaluator is recorded in docs/verification-report.md when complete) |
 | `POST /v1/responses` (stateless subset) and `POST /v1/messages` (Anthropic Messages), fail-closed translations onto the chat path — `docs/protocols.md` | F; **S**: official `openai` and `anthropic` Python SDKs against the installed `modelsaar serve` with simulated models (`scripts/protocol_sdk_check.py`); real model / agent client **NOT RUN** |
+| Stateful Responses via the opt-in local response store; `POST /v1/vote` and guardrail ensembles (closed choices); optional OCR layout stage; inline video input; replica scheduling across hosts — `docs/protocols.md`, `docs/pipelines.md`, `docs/cascades-and-learning.md` | F; nothing run on real models, a real layout service or two real hosts |
 | `POST /v1/guardrails`, `POST /v1/ocr`, audio input (`audio_in` probe), multimodal embedding items — `docs/pipelines.md` | F (scripted fixture models); real Granite Guardian / GLM-OCR / audio / multimodal-embedding model **NOT RUN**; multimodal embeddings through Ollama are refused (its embed API is text-only) |
 | Exact chat-template token counts and served context for vLLM / llama.cpp; Ollama served-context options — `docs/routing.md` | F (fixture servers emulating the documented endpoints); real vLLM / llama.cpp **NOT RUN** |
 | Managed lifecycle (opt-in), llama-swap composition — `docs/lifecycle.md` | F; real Ollama / llama-swap **NOT RUN** |
@@ -212,10 +213,12 @@ against real models (owner's GX10 via Tailscale, 2026-10-11); **D** documented f
 * Ollama's OpenAI layer does not support `tool_choice=required/named`, remote image URLs,
   `logit_bias`, `n`, `logprobs`; such requests are rejected with blockers rather than altered.
 * The 0.2 candidate adds Responses/Messages translations, guardrail and OCR pipelines, audio input,
-  multimodal embedding items, managed lifecycle, cascades and opt-in learning — all **fixture-tested
-  only** so far (see the matrix above and [docs/roadmap-matrix.md](docs/roadmap-matrix.md)). Still out of
-  scope: video input, ensembles, cross-host scheduling, stateful Responses features, hosted tools,
-  layout analysis for OCR, automatic model eviction or downloads.
+  multimodal embedding items, video input on the vLLM-documented form, an optional OCR layout stage,
+  an opt-in response store for stateful Responses, managed lifecycle, cascades, closed-choice ensembles,
+  replica scheduling and opt-in learning — all **fixture-tested only** so far (see the matrix above and
+  [docs/roadmap-matrix.md](docs/roadmap-matrix.md)). Out of scope: hosted tools, the Conversations API,
+  running a layout model in the gateway, free-text ensembles, a cluster scheduler, automatic model eviction
+  or downloads; multimodal embeddings and video through Ollama are blocked by Ollama's own API.
 * The evaluation harness executes model-written code only under bubblewrap / `sandbox-exec` / Docker; without one of those, code tasks are skipped (reported), never run on the host.
 * Quality priors from the catalogue are hypotheses; run `modelsaar eval --mode live --save-measurements`
   to replace them with measurements on your hardware.

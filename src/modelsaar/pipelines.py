@@ -25,7 +25,7 @@ import binascii
 import re
 from typing import Any
 
-from .config import GuardrailPipelineConfig, OcrPipelineConfig
+from .config import EnsembleConfig, GuardrailPipelineConfig, OcrPipelineConfig
 from .protocol.openai import ProtocolError
 
 _SCORE = re.compile(r"<score>\s*(yes|no)\s*</score>", re.IGNORECASE)
@@ -41,7 +41,7 @@ def _bad(msg: str, param: str | None = None, code: str = "invalid_request_error"
 # Guardrails
 # --------------------------------------------------------------------------- #
 def parse_guardrail_request(body: dict[str, Any], cfg: GuardrailPipelineConfig) -> dict[str, Any]:
-    unknown = set(body) - {"model", "messages", "criteria", "target", "think", "modelsaar"}
+    unknown = set(body) - {"model", "messages", "criteria", "target", "think", "modelsaar", "ensemble"}
     if unknown:
         raise _bad(f"unsupported request field(s): {sorted(unknown)}", sorted(unknown)[0])
     if not isinstance(body.get("model"), str) or not body["model"]:
@@ -86,7 +86,12 @@ def parse_guardrail_request(body: dict[str, Any], cfg: GuardrailPipelineConfig) 
     think = body.get("think", False)
     if not isinstance(think, bool):
         raise _bad("think must be a boolean", "think")
-    return {"model": body["model"], "messages": clean, "target": target, "criteria": criteria, "think": think}
+    ens = body.get("ensemble")
+    if ens is not None:
+        if not isinstance(ens, dict) or set(ens) - {"policy", "members"} or ens.get("policy", "majority") not in POLICIES or isinstance(ens.get("members", 2), bool) or not isinstance(ens.get("members", 2), int):
+            raise _bad(f"ensemble must be {{policy: one of {sorted(POLICIES)}, members: integer}}", "ensemble")
+        ens = {"policy": ens.get("policy", "majority"), "members": ens.get("members", 2)}
+    return {"model": body["model"], "messages": clean, "target": target, "criteria": criteria, "think": think, "ensemble": ens}
 
 
 def guardrail_chat_body(req: dict[str, Any], criterion_text: str, cfg: GuardrailPipelineConfig) -> dict[str, Any]:
@@ -150,7 +155,7 @@ def _check_image(url: Any, where: str, cfg: OcrPipelineConfig) -> str:
 
 
 def parse_ocr_request(body: dict[str, Any], cfg: OcrPipelineConfig) -> dict[str, Any]:
-    unknown = set(body) - {"model", "image", "task", "instruction", "regions", "modelsaar"}
+    unknown = set(body) - {"model", "image", "task", "instruction", "regions", "modelsaar", "layout"}
     if unknown:
         raise _bad(f"unsupported request field(s): {sorted(unknown)}", sorted(unknown)[0])
     if not isinstance(body.get("model"), str) or not body["model"]:
@@ -187,6 +192,12 @@ def parse_ocr_request(body: dict[str, Any], cfg: OcrPipelineConfig) -> dict[str,
         if len({x["id"] for x in out}) != len(out):
             raise _bad("region ids must be unique", "regions")
         return {"model": body["model"], "regions": out, "single": False}
+    if body.get("layout") not in (None, False, True):
+        raise _bad("layout must be a boolean", "layout")
+    if body.get("layout"):
+        if body.get("task") is not None or body.get("instruction") is not None:
+            raise _bad("with layout=true the task of each region comes from the layout service's labels; omit task/instruction", "layout")
+        return {"model": body["model"], "regions": [], "single": False, "layout_image": _check_image(body.get("image"), "image", cfg)}
     item = one(body, "", None)
     item["id"] = "0"
     return {"model": body["model"], "regions": [item], "single": True}
@@ -211,3 +222,147 @@ def parse_ocr_answer(chat: Any) -> tuple[str | None, str, bool]:
     if not isinstance(text, str):
         return None, "backend answer has no text content", False
     return text, "", choice.get("finish_reason") == "length"
+
+
+# --------------------------------------------------------------------------- #
+# Bounded ensembles over closed choices
+# --------------------------------------------------------------------------- #
+POLICIES = frozenset({"plurality", "majority", "unanimous", "any", "all"})
+
+
+def decide(ballots: list[str | None], policy: str, positive: str | None = None) -> tuple[str | None, dict[str, int]]:
+    """Aggregate closed-choice ballots (None = invalid ballot). Returns (winner or None, tally).
+    plurality: strictly most valid votes; majority: more than half of ALL members; unanimous: every member.
+    any / all (binary verdicts only): ``positive`` wins if at least one / every member voted for it.
+    A tie or an unmet threshold yields None — the gateway never breaks a tie on its own."""
+    tally: dict[str, int] = {}
+    for b in ballots:
+        if b is not None:
+            tally[b] = tally.get(b, 0) + 1
+    n = len(ballots)
+    if policy in ("any", "all"):
+        yes = tally.get(positive or "", 0)
+        if policy == "any":
+            return (positive if yes >= 1 else (None if None in ballots else "no")), tally
+        return (positive if yes == n else ("no" if any(b is not None and b != positive for b in ballots) else None)), tally
+    if not tally:
+        return None, tally
+    top = max(tally.values())
+    leaders = [c for c, v in tally.items() if v == top]
+    if len(leaders) != 1:
+        return None, tally
+    need = {"plurality": 1, "majority": n // 2 + 1, "unanimous": n}[policy]
+    return (leaders[0] if top >= need else None), tally
+
+
+def parse_vote_request(body: dict[str, Any], cfg: EnsembleConfig) -> dict[str, Any]:
+    unknown = set(body) - {"model", "messages", "choices", "voters", "policy", "modelsaar"}
+    if unknown:
+        raise _bad(f"unsupported request field(s): {sorted(unknown)}", sorted(unknown)[0])
+    if not isinstance(body.get("model"), str) or not body["model"]:
+        raise _bad("model is required (a chat alias such as 'auto'; the voters are its eligible deployments)", "model")
+    msgs = body.get("messages")
+    if not isinstance(msgs, list) or not msgs:
+        raise _bad("messages must be a non-empty chat message list", "messages")
+    ch = body.get("choices")
+    if not isinstance(ch, list) or not (2 <= len(ch) <= cfg.max_choices) or not all(isinstance(c, str) and c.strip() and len(c) <= 200 for c in ch) or len(set(ch)) != len(ch):
+        raise _bad(f"choices must be 2..{cfg.max_choices} distinct non-empty strings: voting is defined over a closed set only", "choices")
+    voters = body.get("voters", 3)
+    if isinstance(voters, bool) or not isinstance(voters, int) or not (2 <= voters <= cfg.max_members):
+        raise _bad(f"voters must be an integer 2..{cfg.max_members} (pipelines.ensemble.max_members)", "voters")
+    policy = body.get("policy", "majority")
+    if policy not in ("plurality", "majority", "unanimous"):
+        raise _bad("policy must be plurality, majority or unanimous", "policy")
+    return {"model": body["model"], "messages": msgs, "choices": ch, "voters": voters, "policy": policy}
+
+
+def vote_chat_body(req: dict[str, Any], cfg: EnsembleConfig) -> dict[str, Any]:
+    """The ballot request: the caller's messages plus a schema-constrained answer. Only deployments with a
+    verified ``json_schema`` capability are eligible voters (the routing filter enforces it)."""
+    schema = {"type": "object", "properties": {"choice": {"type": "string", "enum": req["choices"]}}, "required": ["choice"], "additionalProperties": False}
+    return {
+        "model": req["model"],
+        "messages": req["messages"],
+        "response_format": {"type": "json_schema", "json_schema": {"name": "ballot", "strict": True, "schema": schema}},
+        "temperature": 0,
+        "max_tokens": cfg.max_output_tokens,
+    }
+
+
+def parse_ballot(chat: Any, choices: list[str]) -> str | None:
+    import json as _json
+
+    try:
+        doc = _json.loads(chat["choices"][0]["message"].get("content") or "")
+    except (KeyError, IndexError, TypeError, AttributeError, ValueError):
+        return None
+    c = doc.get("choice") if isinstance(doc, dict) else None
+    return c if isinstance(c, str) and c in choices else None
+
+
+# --------------------------------------------------------------------------- #
+# OCR layout stage (optional; an operator-run layout service + cropping)
+# --------------------------------------------------------------------------- #
+def parse_layout_boxes(payload: Any, min_score: float) -> list[dict[str, Any]]:
+    """Boxes from a layout service answer, in reading order. Two shapes are understood: PaddleX's documented
+    layout result (``boxes[]`` with ``label``, ``score``, ``coordinate: [x1, y1, x2, y2]`` and, for
+    PP-DocLayoutV3, ``order``), anywhere under ``res`` / ``result``; and an object-detection serving result
+    (``result.detectedObjects[]`` with ``bbox``, ``categoryName``, ``score``). Raises ValueError otherwise."""
+    node = payload
+    for key in ("result", "res"):
+        if isinstance(node, dict) and isinstance(node.get(key), dict):
+            node = node[key]
+    raw = node.get("boxes") if isinstance(node, dict) and isinstance(node.get("boxes"), list) else node.get("detectedObjects") if isinstance(node, dict) else None
+    if not isinstance(raw, list):
+        raise ValueError("no boxes[] or detectedObjects[] list in the layout service answer")
+    out = []
+    for i, b in enumerate(raw):
+        if not isinstance(b, dict):
+            raise ValueError(f"box {i} is not an object")
+        coord = b.get("coordinate", b.get("bbox"))
+        label = b.get("label", b.get("categoryName"))
+        score = b.get("score", 1.0)
+        if not (isinstance(coord, list) and len(coord) == 4 and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in coord)) or not isinstance(label, str):
+            raise ValueError(f"box {i} has no [x1, y1, x2, y2] coordinate or no label")
+        if isinstance(score, (int, float)) and score < min_score:
+            continue
+        x1, y1, x2, y2 = (float(v) for v in coord)
+        if x2 <= x1 or y2 <= y1:
+            raise ValueError(f"box {i} has an empty area")
+        out.append({"bbox": [x1, y1, x2, y2], "label": label.strip().lower(), "score": float(score), "order": b.get("order") if isinstance(b.get("order"), int) else None})
+    if all(b["order"] is not None for b in out):
+        out.sort(key=lambda b: b["order"])  # the layout model's own reading order
+    else:
+        out.sort(key=lambda b: (round(b["bbox"][1] / 16), b["bbox"][0]))  # top-to-bottom, then left-to-right
+    return out
+
+
+def crop_regions(image_url: str, boxes: list[dict[str, Any]], cfg: OcrPipelineConfig) -> list[dict[str, Any]]:
+    """Crop each recognisable box out of the page (PNG, inline). Needs Pillow (the ``ocr-layout`` extra)."""
+    try:
+        from PIL import Image
+    except ImportError as e:  # pragma: no cover - exercised only without the extra
+        raise ProtocolError("layout=true needs the optional dependency: pip install 'modelsaar[ocr-layout]'", status=501, code="layout_unavailable") from e
+    import io
+
+    try:
+        page = Image.open(io.BytesIO(base64.b64decode(image_url.split(",", 1)[1])))
+        page.load()
+    except Exception as e:  # noqa: BLE001 - any decoder failure is the caller's image
+        raise _bad(f"image cannot be decoded for cropping: {e.__class__.__name__}", "image") from e
+    w, h = page.size
+    regions = []
+    for i, b in enumerate(boxes):
+        if b["label"] in cfg.layout.skip_labels:
+            regions.append({"id": str(i), "label": b["label"], "bbox": b["bbox"], "skipped": True})
+            continue
+        task = cfg.layout.label_tasks.get(b["label"], "text")
+        if task not in cfg.task_prompts:
+            raise _bad(f"pipelines.ocr.layout.label_tasks maps {b['label']!r} to unknown task {task!r}", "layout", status=500)
+        x1, y1, x2, y2 = max(0, int(b["bbox"][0])), max(0, int(b["bbox"][1])), min(w, int(b["bbox"][2] + 0.999)), min(h, int(b["bbox"][3] + 0.999))
+        if x2 <= x1 or y2 <= y1:
+            raise ValueError(f"box {i} lies outside the {w}x{h} page")
+        buf = io.BytesIO()
+        page.crop((x1, y1, x2, y2)).convert("RGB").save(buf, format="PNG")
+        regions.append({"id": str(i), "label": b["label"], "bbox": b["bbox"], "task": task, "prompt": cfg.task_prompts[task], "image": "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()})
+    return regions

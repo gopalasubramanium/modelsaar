@@ -36,8 +36,26 @@ even if it also fails a check (`X-ModelSaar-Cascade: stages=2; accepted=false`);
 The cost is real: an escalation adds the first stage's full latency. The decision record carries the plan
 and the trace (`cascade.stages`, `cascade.trace`).
 
-Not implemented: ensembles (several models answering one request) and cross-host distributed
-scheduling beyond the existing per-backend pools — see `docs/roadmap-matrix.md`.
+Ensembles are implemented only where aggregation is well defined — bounded voting over closed choices
+(`POST /v1/vote`, guardrail ensembles; `docs/pipelines.md`). Free-text ensembles are an explicit non-goal.
+
+## Scheduling across hosts (replicas)
+
+```yaml
+routing:
+  replica_scheduling: least_loaded     # default: off
+```
+
+When the best-ranked deployment has **verified replicas** — the same model identity (e.g. the same Ollama
+digest) served by another backend, typically another host with its own `resource_pool` — the request goes
+to the replica whose backend and pool are least occupied (in-flight + uncertain + queued, relative to
+their limits), and if admission refuses that one it spills over to the next replica before anything is
+dispatched. Different models are never treated as replicas (ranking decides between models), and a pinned
+session, a tool round trip or a reasoning continuation stays on its deployment. The decision records
+`scheduling.replicas` and the occupancy it saw. Occupancy is what *this gateway* dispatched; load put on a
+host by other clients is invisible to it. This is replica-level load sharing, not a cluster scheduler:
+there is no work stealing, no cross-host batching and no placement of models. Evidence:
+`tests/test_replica_scheduling.py` (3; two fixture backends as two hosts); not run on two real hosts.
 
 ## Adaptive learning from outcomes
 
@@ -84,6 +102,6 @@ not per prompt. This is why activation is an administrator's decision on a visib
 
 ## Evidence
 
-`tests/test_cascade.py` (6) and `tests/test_learning.py` (5), real HTTP against the fake backend
+`tests/test_cascade.py` (6), `tests/test_learning.py` (5) and `tests/test_replica_scheduling.py` (3), real HTTP against the fake backend
 (scripted outcomes). No claim of routing benefit on real traffic is made for either feature: that needs a
 measured run in the style of `docs/plans/measured-routing-quality.md` and has **not** been run.

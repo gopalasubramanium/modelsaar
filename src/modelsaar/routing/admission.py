@@ -184,6 +184,11 @@ class Admission:
         """Active plus uncertain reservations currently held for ``dep`` (its implicit leases)."""
         return max((s.holders.get(dep.id, 0) for s in self._slots_for(dep)), default=0)
 
+    def occupancy(self, dep: Deployment) -> float:
+        """How busy the backend and pool behind ``dep`` are right now: the largest (in-flight + uncertain +
+        queued) / limit over its slots. 0 = idle, >= 1 = a new request would queue."""
+        return max(((s.used + s.waiting) / max(1, s.limit) for s in self._slots_for(dep)), default=0.0)
+
     def forget_resident(self, dep: Deployment) -> None:
         """An unload was confirmed by the runtime: the weights are no longer assumed resident."""
         for s in self._slots_for(dep):

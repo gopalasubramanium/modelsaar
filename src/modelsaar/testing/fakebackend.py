@@ -65,6 +65,8 @@ class FakeModel:
     modelfile_num_ctx: bool = True
     # Simulated LLM judge that always answers PASS or FAIL regardless of the answer ("" = look at the answer).
     judge_always: str = ""
+    # Simulated ballot for POST /v1/vote ("" = the first option; "OUT-OF-SET" = an answer outside the choices).
+    votes: str = ""
 
 
 def _expected_json(text: str) -> dict[str, Any]:
@@ -132,6 +134,8 @@ class FakeBackend:
         self.flavor = flavor
         # Served context reported by /api/ps for loaded models (None = the model's context_length).
         self.ps_context: dict[str, int] = {}
+        self.layout_boxes: list[dict[str, Any]] | None = None  # scripted layout result (None = the service fails)
+        self.layout_requests: list[dict[str, Any]] = []
         self.embedding_requests: list[dict[str, Any]] = []  # metadata only (model, form, kinds)
         self.lifecycle_requests: list[dict[str, Any]] = []  # load/unload calls (metadata only)
         self.active = 0
@@ -160,6 +164,8 @@ class FakeBackend:
                 Route("/embeddings", self.v1_embeddings, methods=["POST"]),
                 Route("/tokenize", self.tokenize, methods=["POST"]),
                 Route("/props", self.props, methods=["GET"]),
+                Route("/layout-analysis", self.layout, methods=["POST"]),
+                Route("/object-detection", self.layout, methods=["POST"]),
                 Route("/api/generate", self.api_generate, methods=["POST"]),
                 Route("/running", self.swap_running, methods=["GET"]),
                 Route("/api/models/unload/{model:path}", self.swap_unload, methods=["POST"]),
@@ -258,6 +264,16 @@ class FakeBackend:
         m.loaded = False
         return JSONResponse({"msg": "ok"})
 
+    async def layout(self, request: Request) -> Response:
+        """A layout-detection service in the two answer shapes the gateway understands (scripted boxes)."""
+        body = await request.json()
+        self.layout_requests.append({"path": request.url.path, "fields": sorted(body), "bytes": len(str(body.get("image", "")))})
+        if self.layout_boxes is None:
+            return JSONResponse({"errorCode": 500, "errorMsg": "no model"}, status_code=500)
+        if request.url.path == "/object-detection":
+            return JSONResponse({"errorCode": 0, "result": {"detectedObjects": [{"bbox": b["coordinate"], "categoryName": b["label"], "score": b.get("score", 0.9)} for b in self.layout_boxes]}})
+        return JSONResponse({"res": {"boxes": self.layout_boxes}})
+
     async def props(self, request: Request) -> Response:
         if self.flavor != "llamacpp":
             return JSONResponse({"error": "not found"}, status_code=404)
@@ -348,6 +364,9 @@ class FakeBackend:
                 )
             return {"tool_calls": calls}
         rf = body.get("response_format") or {}
+        if rf.get("type") == "json_schema" and (rf.get("json_schema") or {}).get("name") == "ballot" and m.json_schema_ok:
+            enum = rf["json_schema"]["schema"]["properties"]["choice"]["enum"]
+            return {"content": json.dumps({"choice": m.votes if m.votes in enum or m.votes == "OUT-OF-SET" else enum[0]})}
         if rf.get("type") == "json_schema":
             if m.json_schema_ok:
                 return {"content": json.dumps({"city": "Paris", "population_millions": 2.1})}
@@ -385,6 +404,12 @@ class FakeBackend:
             return JSONResponse(
                 {"error": {"message": "unknown field 'reasoning_content' in messages[].", "type": "invalid_request_error"}}, status_code=400
             )
+        if "video" not in m.capabilities and any(
+            isinstance(p, dict) and p.get("type") == "video_url"
+            for x in body.get("messages") or [] if isinstance(x, dict) and isinstance(x.get("content"), list)
+            for p in x["content"]
+        ):
+            return JSONResponse({"error": {"message": "this model does not support video input", "type": "invalid_request_error"}}, status_code=400)
         if "audio" not in m.capabilities and any(
             isinstance(p, dict) and p.get("type") == "input_audio"
             for x in body.get("messages") or [] if isinstance(x, dict) and isinstance(x.get("content"), list)

@@ -38,7 +38,7 @@ def test_audio_request_routes_only_to_an_audio_capable_deployment(afake):
         r = chat(g, "ollama/small:1b", [{"type": "text", "text": "transcribe"}, AUDIO])
         assert r.status_code == 422 and len(afake.requests) == n
         # Video and remote audio stay rejected by the protocol layer.
-        for part in ({"type": "video_url", "video_url": {"url": "data:video/mp4;base64,AAAA"}}, {"type": "audio_url", "audio_url": {"url": "https://example.org/a.wav"}}):
+        for part in ({"type": "video_url", "video_url": {"url": "https://example.org/v.mp4"}}, {"type": "input_video", "input_video": {"data": "AAAA"}}, {"type": "audio_url", "audio_url": {"url": "https://example.org/a.wav"}}):
             r = chat(g, "auto", [{"type": "text", "text": "x"}, part])
             assert r.status_code == 400 and r.json()["error"]["code"] == "unsupported_content_type"
     finally:
@@ -138,7 +138,7 @@ def test_media_is_refused_by_a_text_contract_a_text_model_and_unlisted_modalitie
         assert r.status_code == 422 and "vision is unknown" in r.text
         for bad, code in (
             ([{"type": "image_url", "image_url": {"url": "https://example.org/x.png"}}], "unsupported_image_source"),
-            ([{"type": "video_url", "video_url": {"url": "data:video/mp4;base64,AAAA"}}], "unsupported_content_type"),
+            ([{"type": "video_url", "video_url": {"url": "https://example.org/v.mp4"}}], "unsupported_content_type"),
             ([{"type": "input_file", "file_id": "f1"}], "unsupported_content_type"),
         ):
             r = g.client.post("/v1/embeddings", json={"model": "mm-index", "input": bad})
@@ -164,5 +164,56 @@ def test_backend_without_a_verified_wire_form_refuses_media(mm, fake):
         r = g.client.post("/v1/embeddings", json={"model": "idx", "input": [IMG]})
         assert r.status_code == 501 and "accepts text" in r.text and "docs.ollama.com" in r.text
         assert g.client.post("/v1/embeddings", json={"model": "idx", "input": "plain text"}).status_code == 200
+    finally:
+        g.gw.stop()
+
+
+# ------------------------------------------------------------------ video (vLLM-documented video_url parts)
+VIDEO = {"type": "video_url", "video_url": {"url": "data:video/mp4;base64,AAAAIGZ0eXBpc29t"}}
+
+
+def test_inline_video_needs_a_declared_video_capability_on_a_path_that_documents_it(afake):
+    afake.models["vl:8b"] = FakeModel("vl:8b", ["completion", "vision", "video"], 65536, parameter_size="8B")
+    models = (
+        DeclaredModel(name="vl:8b", context_length=65536, capabilities=Capabilities(vision="supported", video_in="supported")),
+        DeclaredModel(name="omni:4b", context_length=16384),
+    )
+    g = build_gateway(
+        f"http://127.0.0.1:{afake.port}",
+        backends=(
+            BackendConfig(id="ollama", type="ollama", base_url=f"http://127.0.0.1:{afake.port}", resource_pool="pool"),
+            BackendConfig(id="vllm", type="openai_compatible", base_url=f"http://127.0.0.1:{afake.port}", resource_pool="pool", models=models),
+        ),
+        deployments=(),
+    )
+    try:
+        r = chat(g, "auto", [{"type": "text", "text": "what happens in the clip?"}, VIDEO])
+        assert r.status_code == 200, r.text
+        assert r.headers["x-modelsaar-deployment"] == "vllm/vl:8b"
+        dec = g.decision(r.headers["x-modelsaar-request-id"])
+        assert dec["requirements"]["needs_video"] is True and dec["requirements"]["tokens"]["input_estimate"] > 8192
+        # Every Ollama deployment is excluded by the adapter path itself; the undeclared one by "unknown".
+        assert any("video" in b for b in dec["exclusions"]["ollama/vl:8b"]) and any("video" in b for b in dec["exclusions"]["vllm/omni:4b"])
+        n = len(afake.requests)
+        assert chat(g, "ollama/vl:8b", [{"type": "text", "text": "x"}, VIDEO]).status_code == 422 and len(afake.requests) == n
+    finally:
+        g.gw.stop()
+
+
+def test_video_embedding_item_through_the_vllm_form(mm):
+    mm.models["mm-embed"].capabilities = ["embedding", "vision", "video"]
+    models = (DeclaredModel(name="mm-embed", role="embedding", embedding_dimensions=8, identity="rev-mm-1", capabilities=Capabilities(vision="supported", video_in="supported")),)
+    g = build_gateway(
+        f"http://127.0.0.1:{mm.port}",
+        backends=(BackendConfig(id="vllm", type="openai_compatible", base_url=f"http://127.0.0.1:{mm.port}/v1", resource_pool="pool", models=models),),
+        deployments=(),
+        embeddings=(EmbeddingContract(alias="clips", deployments=("vllm/mm-embed",), dimensions=8, modalities=("text", "video")),),
+    )
+    try:
+        r = g.client.post("/v1/embeddings", json={"model": "clips", "input": ["a cat jumps", VIDEO]})
+        assert r.status_code == 200 and len(r.json()["data"]) == 2
+        assert mm.embedding_requests[-1] == {"model": "mm-embed", "form": "messages", "kinds": ["video_url"]}
+        r = g.client.post("/v1/embeddings", json={"model": "clips", "input": [IMG]})
+        assert r.status_code == 400 and "does not accept image" in r.text
     finally:
         g.gw.stop()

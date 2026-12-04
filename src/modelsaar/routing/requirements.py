@@ -38,6 +38,7 @@ class Requirements:
     needs_streaming: bool = False
     needs_vision: bool = False
     needs_audio: bool = False
+    needs_video: bool = False
     has_remote_image_url: bool = False
     needs_continuation: bool = False  # reasoning_content present in history
     outstanding_tool_call_ids: list[str] = field(default_factory=list)
@@ -62,6 +63,7 @@ class Requirements:
             "needs_streaming": self.needs_streaming,
             "needs_vision": self.needs_vision,
             "needs_audio": self.needs_audio,
+            "needs_video": self.needs_video,
             "has_remote_image_url": self.has_remote_image_url,
             "needs_continuation": self.needs_continuation,
             "outstanding_tool_call_ids": self.outstanding_tool_call_ids,
@@ -208,6 +210,8 @@ def analyze_chat(body: dict[str, Any], cfg: TokenEstimateConfig, thinking_possib
                         req.has_remote_image_url = True
                 elif t in ("input_audio", "audio"):
                     req.needs_audio = True
+                elif t == "video_url":
+                    req.needs_video = True
         if role in ("system", "developer"):
             system_text += text + "\n"
         elif role == "user":

@@ -26,6 +26,7 @@ CAPABILITY_KEYS = (
     "streaming",
     "vision",
     "audio_in",
+    "video_in",
     "thinking",
     "continuation",
 )

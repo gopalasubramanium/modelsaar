@@ -26,10 +26,12 @@ protocol, and any real agent client (Codex CLI, Claude Code) end to end.
 | `tools` of type `function`; `tool_choice` `auto`/`none`/`required`/`{type: function, name}`; `parallel_tool_calls` | translated; the backend path's own limits still apply (Ollama: no `required`/named) |
 | `text.format` `text` / `json_object` / `json_schema` | `response_format`; a schema is routed only to a deployment with verified `json_schema` |
 | `max_output_tokens`, `temperature`, `top_p`, `reasoning.effort`, `metadata`, `user`, `stream` | translated |
-| `store` omitted or `false` | accepted; the response object always says `"store": false` |
-| `previous_response_id`, `conversation`, `store: true`, `background`, `prompt`, `item_reference` items, encrypted `reasoning` items | **400 `unsupported_stateful_feature`** |
+| `store` omitted or `false` | accepted; the response object says `"store": false` |
+| `store: true`, `previous_response_id` | **default: 400 `unsupported_stateful_feature`**; with the opt-in local response store (below) they are real state |
+| `conversation`, `background`, `prompt`, `item_reference` items, encrypted `reasoning` items | **400 `unsupported_stateful_feature`** (always) |
 | `include`, `truncation: auto`, hosted tools (`web_search`, `file_search`, `code_interpreter`, `computer_use`, `mcp`, `image_generation`, …), `input_file`/audio parts, `top_logprobs`, `max_tool_calls`, `service_tier`, unknown fields | **400 `unsupported_responses_feature`** / `unsupported_content_type` |
-| `GET/DELETE /v1/responses/{id}`, `/v1/responses/{id}/cancel`, `/input_items` | **501 `unsupported_protocol`** (there is no response store) |
+| `GET/DELETE /v1/responses/{id}` | **501** by default; served from the opt-in local response store when enabled |
+| `/v1/responses/{id}/cancel`, `/input_items` | **501 `unsupported_protocol`** (always) |
 
 Response: a `response` object (`output` items `reasoning`, `message` with `output_text`, `function_call`
 with the backend's `call_id`), `usage` mapped from the backend, `status` `completed` or `incomplete`
@@ -38,6 +40,35 @@ events (`response.created` … `response.output_text.delta` … `response.functi
 `response.completed`/`response.incomplete`). A backend failure after the response was committed ends the
 stream with **`response.failed`** carrying the gateway's diagnostics — never `response.completed`, never a
 second model's text.
+
+### Stateful Responses: the opt-in local response store
+
+The original build brief lists *stateful Responses* as later work and forbids emulating it "by renaming
+Chat Completions fields". It is therefore implemented as actual state, and only when an operator turns it on:
+
+```yaml
+protocols:
+  responses_store:
+    enabled: true      # default false
+    ttl_s: 86400       # stored responses expire
+    max_bytes: 2000000
+    max_chain: 64
+```
+
+* `store: true` persists the finished response object and that turn's input in the gateway's state
+  database, scoped to the calling API key. This is the one place where the gateway keeps prompts and
+  answers at rest; it is per request (`store` omitted = not stored), time-limited and deletable.
+* `previous_response_id` continues from a stored response of the same key: the stored turns are replayed
+  as ordinary history (text and tool calls) before the new `input`, and the request is routed and filtered
+  like any other. A chain is one affinity session, so follow-up turns prefer the deployment that answered
+  before. Unknown, expired or foreign ids → `404 previous_response_not_found`; longer than `max_chain` → `400`.
+* `GET /v1/responses/{id}` returns the stored object; `DELETE` removes it (and breaks continuation from it).
+* A failed or truncated stream is never stored. Stored `reasoning` items are returned on retrieval but are
+  **not** replayed into the next turn (recorded as a protocol note on the decision).
+* Still not state this gateway has, and still refused: the Conversations API (`conversation`), background
+  runs, `prompt` templates, `item_reference`, hosted tools, encrypted reasoning, `/cancel`, `/input_items`.
+
+Evidence: `tests/test_responses_store.py` (5). Not run with a real client that relies on stored state.
 
 ## `POST /v1/messages` — Anthropic Messages
 

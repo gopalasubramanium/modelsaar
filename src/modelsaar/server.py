@@ -15,10 +15,12 @@ import contextlib
 import json
 import logging
 import time
+import uuid
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
+import httpx
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
@@ -30,13 +32,19 @@ from .config import Config
 from .learning import LearningError
 from .lifecycle import LifecycleError
 from .pipelines import (
+    crop_regions,
     guardrail_chat_body,
     ocr_chat_body,
+    parse_ballot,
     parse_guardrail_answer,
     parse_guardrail_request,
+    parse_layout_boxes,
     parse_ocr_answer,
     parse_ocr_request,
+    parse_vote_request,
+    vote_chat_body,
 )
+from .pipelines import decide as ensemble_decide
 from .protocol.anthropic import (
     MessagesStreamTranslator,
     chat_to_message,
@@ -59,6 +67,7 @@ from .protocol.responses import (
     responses_to_chat,
 )
 from .protocol.sse import SSEParser, StreamObserver, rewrite_model_field
+from .responses_store import ResponseStore, ResponseStoreError
 from .routing.admission import AdmissionRejected
 from .routing.cascade import acceptance_problem
 from .routing.decision import Decision
@@ -80,6 +89,7 @@ class GatewayState:
         self.requests_total = 0
         self.requests_failed = 0
         self._bg: list[asyncio.Task] = []
+        self.response_store = ResponseStore(store, cfg.protocols.responses_store)
         self.loop: asyncio.AbstractEventLoop | None = None
 
 
@@ -228,6 +238,13 @@ async def _chat_core(
         try:
             reservation = await router.admission.acquire(dep, timeout=None)
         except AdmissionRejected as e:
+            # Scheduling across hosts: a verified replica of the same model on another backend may take the
+            # request (nothing has been dispatched). Never for a pinned or continuity-bound request.
+            spill = next((r for r in dec.scheduling.get("replicas", []) if r not in tried), None) if dec.failover_allowed else None
+            if spill:
+                dec.reasons.append(f"replica scheduling: admission refused {dep_id} ({e.message}); spilling over to replica {spill}")
+                dec.chosen = spill
+                continue
             state.requests_failed += 1
             dec.outcome = "admission_rejected"
             dec.outcome_detail = e.message
@@ -546,9 +563,9 @@ async def embeddings(request: Request) -> Response:
     if media is not None:
         # Multimodal items: the contract must list each modality and the deployment must be able to take it.
         used = sorted({it["modality"] for it in media})
-        allowed = set(contract.modalities) if contract else {"text", "image", "audio"}
+        allowed = set(contract.modalities) if contract else {"text", "image", "audio", "video"}
         missing = [m for m in used if m not in allowed]
-        cap_for = {"image": "vision", "audio": "audio_in"}
+        cap_for = {"image": "vision", "audio": "audio_in", "video": "video_in"}
         lacking = [f"{m} ({cap_for[m]} is {dep.cap(cap_for[m])})" for m in used if m in cap_for and dep.cap(cap_for[m]) != "supported"]
         problem = (
             f"embeddings alias {contract.alias!r} is a {'/'.join(contract.modalities)} contract; it does not accept {', '.join(missing)} items "
@@ -789,24 +806,49 @@ async def guardrails_endpoint(request: Request) -> Response:
     headers = {"X-ModelSaar-Request-Id": dec.request_id, "X-ModelSaar-Deployment": dec.chosen or ""}
     results: list[dict[str, Any]] = []
     usage = {"input_tokens": 0, "output_tokens": 0}
-    for name, chat_body in bodies:
-        chat, err = await _role_call(state, router, dec, chat_body)
-        if err is not None:
+    ens = req["ensemble"]
+    members = [dec.chosen]
+    if ens:
+        # Bounded ensemble over a closed (yes/no) verdict: several judge deployments, one policy.
+        members = [c["deployment"] for c in dec.candidates][: ens["members"]]
+        if dec.explicit or len(members) < ens["members"] or not 2 <= ens["members"] <= state.cfg.pipelines.ensemble.max_members or ens["policy"] == "plurality":
             state.requests_failed += 1
-            router.record(dec)
-            return err
-        verdict, problem = parse_guardrail_answer(chat)
-        if verdict is None:
-            state.requests_failed += 1
-            dec.outcome, dec.outcome_detail = "guardrail_contract_violation", f"{name}: {problem}"
-            router.record(dec)
-            return _json(
-                502,
-                error_body(f"judge answer for criterion {name!r} is not a verdict: {problem}", code="guardrail_contract_violation", modelsaar={"request_id": dec.request_id, "deployment": dec.chosen}),
-                headers,
+            why = (
+                "an ensemble needs model 'auto'" if dec.explicit
+                else f"members must be 2..{state.cfg.pipelines.ensemble.max_members} and policy one of any, all, majority, unanimous" if len(members) >= ens["members"] or ens["policy"] == "plurality"
+                else f"only {len(members)} eligible guardrail deployment(s) for an ensemble of {ens['members']}; a judge is never asked twice to fake a quorum"
             )
-        _sum_usage(usage, chat)
-        results.append({"criterion": name, "flagged": verdict == "yes", "score": verdict})
+            dec.outcome, dec.outcome_detail = "insufficient_members", why
+            router.record(dec)
+            return _json(422, error_body(why, code="insufficient_members", modelsaar={"request_id": dec.request_id, "eligible": members}), headers)
+        headers["X-ModelSaar-Deployment"] = ",".join(members)
+    for name, chat_body in bodies:
+        votes: dict[str, str] = {}
+        for member in members:
+            dec.chosen = member
+            chat, err = await _role_call(state, router, dec, chat_body)
+            if err is not None:
+                state.requests_failed += 1
+                router.record(dec)
+                return err
+            verdict, problem = parse_guardrail_answer(chat)
+            if verdict is None:
+                state.requests_failed += 1
+                dec.outcome, dec.outcome_detail = "guardrail_contract_violation", f"{name}: {problem}"
+                router.record(dec)
+                return _json(
+                    502,
+                    error_body(f"judge answer for criterion {name!r} is not a verdict: {problem}", code="guardrail_contract_violation", modelsaar={"request_id": dec.request_id, "deployment": dec.chosen}),
+                    headers,
+                )
+            _sum_usage(usage, chat)
+            votes[member] = verdict
+        if ens:
+            winner, _ = ensemble_decide(list(votes.values()), ens["policy"], positive="yes")
+            results.append({"criterion": name, "flagged": winner == "yes", "score": winner if winner in ("yes", "no") else "undecided", "votes": votes, "policy": ens["policy"]})
+        else:
+            results.append({"criterion": name, "flagged": verdict == "yes", "score": verdict})
+    dec.chosen = members[0]
     dec.outcome = "ok"
     dec.outcome_detail = f"{len(results)} verdict(s), {sum(1 for r in results if r['flagged'])} flagged"
     router.record(dec)
@@ -820,6 +862,63 @@ async def guardrails_endpoint(request: Request) -> Response:
             "results": results,
             "usage": usage,
         },
+        headers,
+    )
+
+
+async def vote_endpoint(request: Request) -> Response:
+    """``POST /v1/vote``: a bounded ensemble over a CLOSED set of choices. Up to ``voters`` distinct eligible
+    deployments of a chat alias each cast one schema-constrained ballot; the tally and every ballot are
+    returned. No free-text answer is aggregated, and a tie or unmet threshold is reported as undecided."""
+    state: GatewayState = request.app.state.gw
+    router = state.router
+    state.requests_total += 1
+    ecfg = state.cfg.pipelines.ensemble
+    try:
+        caller = _require_caller(state, request)
+        body = await _read_json(request, state.cfg.server.max_request_bytes)
+        req = parse_vote_request(body, ecfg)
+        chat_body = vote_chat_body(req, ecfg)
+        parse_chat_request(chat_body)
+    except ProtocolError as e:
+        state.requests_failed += 1
+        return _json(e.status, e.body())
+    try:
+        dec = await router.route_chat(chat_body, {}, caller)
+    except NoEligibleDeployment as e:
+        state.requests_failed += 1
+        e.decision.endpoint = "vote"
+        return _no_eligible_response(e.decision)
+    dec.endpoint = "vote"
+    voters = [c["deployment"] for c in dec.candidates][: req["voters"]]
+    headers = {"X-ModelSaar-Request-Id": dec.request_id, "X-ModelSaar-Deployment": ",".join(voters)}
+    if dec.explicit or len(voters) < 2:
+        state.requests_failed += 1
+        why = "voting needs a chat alias with at least two eligible deployments that have a verified json_schema capability" + (" (an explicit deployment is one voter)" if dec.explicit else f" ({len(voters)} eligible)")
+        dec.outcome, dec.outcome_detail = "insufficient_members", why
+        router.record(dec)
+        return _json(422, error_body(why, code="insufficient_members", modelsaar={"request_id": dec.request_id, "blockers": dec.exclusions}), headers)
+    ballots: list[dict[str, Any]] = []
+    usage = {"input_tokens": 0, "output_tokens": 0}
+    for v in voters:
+        dec.chosen = v
+        chat, err = await _role_call(state, router, dec, {**chat_body, "model": v})
+        if err is not None:
+            state.requests_failed += 1
+            router.record(dec)
+            return err
+        _sum_usage(usage, chat)
+        choice = parse_ballot(chat, req["choices"])
+        ballots.append({"deployment": v, "choice": choice, "valid": choice is not None})
+    winner, tally = ensemble_decide([b["choice"] for b in ballots], req["policy"])
+    dec.chosen = voters[0]
+    dec.outcome = "ok"
+    dec.outcome_detail = f"{len(ballots)} ballots, policy {req['policy']}, {'winner decided' if winner else 'undecided'}"
+    dec.reasons.append(f"ensemble vote: {len(voters)} of {len(dec.candidates)} eligible deployments asked (bounded by voters={req['voters']})")
+    router.record(dec)
+    return _json(
+        200,
+        {"object": "vote.result", "model": dec.requested_model, "policy": req["policy"], "choices": req["choices"], "decided": winner is not None, "winner": winner, "tally": tally, "ballots": ballots, "usage": usage},
         headers,
     )
 
@@ -838,8 +937,37 @@ async def ocr_endpoint(request: Request) -> Response:
     except ProtocolError as e:
         state.requests_failed += 1
         return _json(e.status, e.body())
+    layout_info: dict[str, Any] | None = None
+    if req.get("layout_image"):
+        # Layout stage: ask the operator-configured layout service for the regions, crop them here.
+        lc = ocfg.layout
+        if not lc.url:
+            state.requests_failed += 1
+            return _json(501, error_body("layout=true needs an operator-run layout service (pipelines.ocr.layout.url); the gateway runs no layout model itself", code="layout_unavailable"))
+        if lc.locality != "local" and state.cfg.security.locality_mode == "local_only":
+            state.requests_failed += 1
+            return _json(422, error_body("the configured layout service is declared remote; refused under security.locality_mode=local_only", code="locality"))
+        try:
+            async with httpx.AsyncClient(timeout=lc.timeout_s, follow_redirects=False) as hc:
+                lr = await hc.post(lc.url, json={lc.image_field: req["layout_image"].split(",", 1)[1]})
+            if lr.status_code != 200:
+                raise ValueError(f"HTTP {lr.status_code}")
+            boxes = parse_layout_boxes(lr.json(), lc.min_score)
+            cropped = crop_regions(req["layout_image"], boxes, ocfg)
+        except ProtocolError as e:
+            state.requests_failed += 1
+            return _json(e.status, e.body())
+        except (httpx.HTTPError, ValueError) as e:
+            state.requests_failed += 1
+            return _json(502, error_body(f"layout service answer is unusable: {redact(str(e))[:200]}", code="layout_contract_violation"))
+        req["regions"] = [r for r in cropped if not r.get("skipped")]
+        layout_info = {"boxes": len(boxes), "recognised": len(req["regions"]), "skipped": [{"id": r["id"], "label": r["label"], "bbox": r["bbox"]} for r in cropped if r.get("skipped")]}
+        if not req["regions"] or len(req["regions"]) > ocfg.max_regions:
+            state.requests_failed += 1
+            why = "the layout service reported no recognisable region" if not req["regions"] else f"the layout service reported {len(req['regions'])} regions; the limit is pipelines.ocr.max_regions={ocfg.max_regions}"
+            return _json(422 if not req["regions"] else 413, error_body(why, code="layout_regions", modelsaar={"layout": layout_info}))
     try:
-        dec = router.route_role("ocr", "ocr", req["model"], ocr_chat_body(req["model"], req["regions"][0], ocfg), True, f"ocr:{len(req['regions'])} region(s)")
+        dec = router.route_role("ocr", "ocr", req["model"], ocr_chat_body(req["model"], req["regions"][0], ocfg), True, f"ocr:{len(req['regions'])} region(s){' after layout' if layout_info else ''}")
     except NoEligibleDeployment as e:
         state.requests_failed += 1
         return _no_eligible_response(e.decision)
@@ -860,16 +988,18 @@ async def ocr_endpoint(request: Request) -> Response:
             router.record(dec)
             return _json(502, error_body(f"OCR answer for region {region['id']!r} is unusable: {problem}", code="ocr_contract_violation", modelsaar={"request_id": dec.request_id, "deployment": dec.chosen}), headers)
         _sum_usage(usage, chat)
-        out.append({"id": region["id"], "task": region["task"], "text": text, "truncated": truncated})
+        out.append({"id": region["id"], "task": region["task"], "text": text, "truncated": truncated, **({"label": region["label"], "bbox": region["bbox"]} if layout_info else {})})
     dec.outcome = "ok"
     dec.outcome_detail = f"{len(out)} region(s)" + (", truncated output present" if any(r["truncated"] for r in out) else "")
     router.record(dec)
     result: dict[str, Any] = {
         "object": "ocr.result",
         "model": dec.requested_model if state.cfg.server.response_model_field == "requested" else dec.chosen,
-        "layout_analysis": False,
+        "layout_analysis": layout_info is not None,
         "usage": usage,
     }
+    if layout_info:
+        result["layout"] = layout_info
     if req["single"]:
         result.update({"task": out[0]["task"], "text": out[0]["text"], "truncated": out[0]["truncated"]})
     else:
@@ -992,7 +1122,7 @@ async def unsupported_protocol(request: Request) -> Response:
 # --------------------------------------------------------------------------- #
 # Protocol translations: Responses (stateless subset) and Anthropic Messages
 # --------------------------------------------------------------------------- #
-async def _translated_stream(inner: AsyncIterator[bytes], translator: Any) -> AsyncIterator[bytes]:
+async def _translated_stream(inner: AsyncIterator[bytes], translator: Any, on_done: Any = None) -> AsyncIterator[bytes]:
     """Re-encode the gateway's own validated chat SSE as another protocol's events. The inner iterator is
     ``_relay``: it owns commitment, occupancy and decision recording; a client disconnect or cancellation
     propagates into it unchanged."""
@@ -1001,7 +1131,10 @@ async def _translated_stream(inner: AsyncIterator[bytes], translator: Any) -> As
         async for chunk in inner:
             for ev in parser.feed(chunk):
                 if ev.kind == "done":
-                    for frame in translator.finish():
+                    frames = translator.finish()
+                    if frames and on_done is not None and not getattr(translator, "failed", False):
+                        on_done(translator.resp)  # persist before the terminal event is sent
+                    for frame in frames:
                         yield frame
                     continue
                 obj = ev.json()
@@ -1028,19 +1161,54 @@ async def _translated_endpoint(request: Request, protocol: str) -> Response:
     else:
         to_chat, from_chat, translator_cls = messages_to_chat, chat_to_message, MessagesStreamTranslator
         err = error_to_anthropic
+    rstore = state.response_store if protocol == "responses" else None
+    req_headers = dict(request.headers)
+    save = None
     try:
         caller = _require_caller(state, request)
         body = await _read_json(request, state.cfg.server.max_request_bytes)
-        chat_body, ctx = to_chat(body)
+        if rstore is not None and rstore.enabled:
+            chat_body, ctx = to_chat(body, stateful=True)
+            notes = ctx.setdefault("notes", [])
+            root = None
+            if ctx["previous_response_id"]:
+                history, root = rstore.history(ctx["previous_response_id"], caller)
+                sysmsgs = [m for m in chat_body["messages"][:1] if m["role"] == "system" and body.get("instructions") is not None]
+                chat_body["messages"] = [*sysmsgs, *history, *ctx["input_messages"]]
+                notes.append(f"continued from stored response {ctx['previous_response_id']} ({len(history)} replayed messages; stored reasoning items are not replayed)")
+            if ctx["store"] or root:
+                # One conversation chain = one affinity session (keyed by the chain's first response id), so
+                # follow-up turns prefer the deployment that answered before. Hard filters still apply.
+                ctx["response_id"] = "resp_" + uuid.uuid4().hex[:24]
+                req_headers["x-modelsaar-session"] = f"resp-chain:{root or ctx['response_id']}"
+            if ctx["store"]:
+
+                def save(resp_obj: dict[str, Any], dep: str | None = None) -> None:
+                    rstore.save(caller, resp_obj, ctx["input_messages"], ctx["previous_response_id"], dep)
+
+        else:
+            chat_body, ctx = to_chat(body)
         req = parse_chat_request(chat_body)
     except ProtocolError as e:
         state.requests_failed += 1
         return _json(e.status, err(e.status, e.body()))
-    resp = await _chat_core(state, router, caller, dict(request.headers), chat_body, req, protocol=protocol, protocol_notes=ctx.get("notes"))
+    except ResponseStoreError as e:
+        state.requests_failed += 1
+        return _json(e.status, error_body(e.message, code=e.code, param=e.param))
+    resp = await _chat_core(state, router, caller, req_headers, chat_body, req, protocol=protocol, protocol_notes=ctx.get("notes"))
     keep = {k: v for k, v in resp.headers.items() if k.lower().startswith("x-modelsaar-") or k.lower() == "retry-after"}
     if isinstance(resp, StreamingResponse):
+        on_done = None
+        if save is not None:
+
+            def on_done(resp_obj: dict[str, Any]) -> None:
+                try:
+                    save(resp_obj, keep.get("x-modelsaar-deployment"))
+                except ResponseStoreError as e:
+                    log.warning("response not stored: %s", e.message)
+
         return StreamingResponse(
-            _translated_stream(resp.body_iterator, translator_cls(ctx)),
+            _translated_stream(resp.body_iterator, translator_cls(ctx), on_done),
             status_code=200,
             media_type="text/event-stream",
             headers={**keep, "Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
@@ -1053,7 +1221,13 @@ async def _translated_endpoint(request: Request, protocol: str) -> Response:
     if resp.status_code != 200:
         return _json(resp.status_code, err(resp.status_code, payload), keep)
     try:
-        return _json(200, from_chat(payload, ctx), keep)
+        out = from_chat(payload, ctx)
+        if save is not None:
+            try:
+                save(out, keep.get("x-modelsaar-deployment"))
+            except ResponseStoreError as e:
+                return _json(e.status, error_body(e.message, code=e.code), keep)
+        return _json(200, out, keep)
     except ValueError as e:
         # The backend answered, but the answer cannot be represented faithfully in the requested protocol.
         state.requests_failed += 1
@@ -1067,6 +1241,26 @@ async def _translated_endpoint(request: Request, protocol: str) -> Response:
 
 async def responses_endpoint(request: Request) -> Response:
     return await _translated_endpoint(request, "responses")
+
+
+async def stored_response(request: Request) -> Response:
+    """``GET`` / ``DELETE /v1/responses/{id}`` — only with the opt-in local response store; otherwise 501."""
+    state: GatewayState = request.app.state.gw
+    if not state.response_store.enabled:
+        return await unsupported_protocol(request)
+    try:
+        caller = _require_caller(state, request)
+    except ProtocolError as e:
+        return _json(e.status, e.body())
+    rid = request.path_params["response_id"]
+    if request.method == "DELETE":
+        if state.response_store.delete(rid, caller):
+            return _json(200, {"id": rid, "object": "response", "deleted": True})
+    else:
+        obj = state.response_store.get(rid, caller)
+        if obj is not None:
+            return _json(200, obj)
+    return _json(404, error_body(f"response {rid!r} was not found for this API key", code="response_not_found", param="response_id"))
 
 
 async def messages_endpoint(request: Request) -> Response:
@@ -1300,8 +1494,10 @@ def build_app(cfg: Config, router: Router, auth: Auth, store: Store | None) -> S
             Route("/v1/decisions", decisions, methods=["POST"]),
             Route("/v1/guardrails", guardrails_endpoint, methods=["POST"]),
             Route("/v1/ocr", ocr_endpoint, methods=["POST"]),
+            Route("/v1/vote", vote_endpoint, methods=["POST"]),
             Route("/v1/models", list_models, methods=["GET"]),
             Route("/v1/responses", responses_endpoint, methods=["POST"]),
+            Route("/v1/responses/{response_id}", stored_response, methods=["GET", "DELETE"]),
             Route("/v1/responses/{rest:path}", unsupported_protocol, methods=["GET", "POST", "DELETE"]),
             Route("/v1/messages", messages_endpoint, methods=["POST"]),
             Route("/v1/messages/{rest:path}", unsupported_protocol, methods=["GET", "POST"]),

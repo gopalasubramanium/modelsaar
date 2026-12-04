@@ -61,6 +61,8 @@ def main() -> int:
         update={
             "backends": (b.model_copy(update={"lifecycle": b.lifecycle.model_copy(update={"managed": True, "keep_alive_s": 600})}),),
             "learning": cfg.learning.model_copy(update={"enabled": True}),
+            "protocols": cfg.protocols.model_copy(update={"responses_store": cfg.protocols.responses_store.model_copy(update={"enabled": True})}),
+            "routing": cfg.routing.model_copy(update={"replica_scheduling": "least_loaded"}),
             "aliases": {**cfg.aliases, "auto-cascade": cfg.aliases["auto"].model_copy(update={"cascade": cfg.aliases["auto"].cascade.model_copy(update={"enabled": True})})},
         }
     )
@@ -88,6 +90,15 @@ def main() -> int:
         r = c.post("/v1/chat/completions", json={"model": "auto-cascade", "messages": [{"role": "user", "content": "hello"}]})
         check("cascade alias", r.status_code == 200 and r.headers.get("x-modelsaar-cascade") == "stages=1; accepted=true", r.headers.get("x-modelsaar-cascade", ""))
         rid = r.headers["x-modelsaar-request-id"]
+
+        s1 = c.post("/v1/responses", json={"model": "auto", "input": "Reply with a single word: ready", "store": True})
+        s2 = c.post("/v1/responses", json={"model": "auto", "input": "and again: Reply with a single word: ready", "previous_response_id": s1.json().get("id")})
+        got = c.get(f"/v1/responses/{s1.json().get('id')}")
+        check("stateful Responses (opt-in store): store, continue, retrieve, delete", s1.status_code == 200 and s1.json()["store"] is True and s2.status_code == 200 and s2.json()["previous_response_id"] == s1.json()["id"] and got.json()["id"] == s1.json()["id"] and c.delete(f"/v1/responses/{s1.json()['id']}").json().get("deleted") is True)
+        r = c.post("/v1/vote", json={"model": "auto", "messages": [{"role": "user", "content": "billing or bug?"}], "choices": ["billing", "bug"], "voters": 2})
+        check("POST /v1/vote refuses to fake a quorum (no deployment has a verified json_schema capability yet)", r.status_code == 422 and r.json()["error"]["code"] in ("insufficient_members", "no_eligible_deployment"), r.json()["error"]["code"])
+        r = c.post("/v1/ocr", json={"model": "auto", "image": PNG, "layout": True})
+        check("OCR layout stage is explicit when no layout service is configured", r.status_code == 501 and r.json()["error"]["code"] == "layout_unavailable")
 
         p = cli("lifecycle", "load", "ollama/big:27b", "--hold", "60")
         check("modelsaar lifecycle load --hold", p.returncode == 0 and '"outcome": "ok"' in p.stdout and '"loaded_observed": true' in p.stdout)

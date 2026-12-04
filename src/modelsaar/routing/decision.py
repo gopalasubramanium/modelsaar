@@ -44,6 +44,8 @@ class Decision:
     # Cascade plan and trace (aliases.<name>.cascade): {"stages": [...], "trace": [{deployment, accepted, reason}]}
     # or {"not_applied": reason}. Empty when the alias has no cascade.
     cascade: dict[str, Any] = field(default_factory=dict)
+    # Replica scheduling across hosts (routing.replica_scheduling): {"replicas": [ids by occupancy], "occupancy": {...}}.
+    scheduling: dict[str, Any] = field(default_factory=dict)
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -76,6 +78,7 @@ class Decision:
             "requirements_note": self.requirements_note,
             "compat": self.compat,
             "cascade": self.cascade,
+            "scheduling": self.scheduling,
         }
 
     def summary_line(self) -> str:

@@ -35,6 +35,8 @@ class OllamaAdapter(BaseAdapter):
     type_name = "ollama"
     reports_residency = True  # /api/ps is a real observation of resident models
     adapter_capabilities = {
+        # Ollama's OpenAI-compatible layer documents no video content parts (checked 2026-12-05).
+        "video_in": "unsupported",
         "tool_choice_required": "unsupported",  # OpenAI layer ignores tool_choice
         "json_object": "supported",
         "streaming": "supported",

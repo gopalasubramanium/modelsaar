@@ -483,6 +483,16 @@ class Router:
                         cands.insert(0, cands.pop(i))
                     c.notes.append("affinity: pinned deployment kept")
                     break
+        if self.cfg.routing.replica_scheduling == "least_loaded" and not affinity_dep and cands:
+            top = cands[0].deployment
+            group = [c for c in cands if c.deployment.identity and c.deployment.identity == top.identity and c.deployment.role == top.role]
+            if len({c.deployment.backend_id for c in group}) > 1:
+                occ = {c.deployment.id: round(self.admission.occupancy(c.deployment), 3) for c in group}
+                order = sorted(group, key=lambda c: (occ[c.deployment.id], cands.index(c)))
+                dec.scheduling = {"policy": "least_loaded", "replicas": [c.deployment.id for c in order], "occupancy": occ}
+                if order[0] is not cands[0]:
+                    order[0].notes.append(f"replica scheduling: least occupied replica of {top.id} ({occ[order[0].deployment.id]} vs {occ[top.id]})")
+                    cands.insert(0, cands.pop(cands.index(order[0])))
         for c in cands:
             mv = self.admission.memory_view(c.deployment)
             if mv is not None:
@@ -505,6 +515,11 @@ class Router:
         dec.chosen = chosen.deployment.id
         dec.evidence = chosen.evidence.split(' (blend')[0]
         dec.reasons.extend(self._reasons(dec, chosen, len(res.eligible), len(res.exclusions)))
+        if dec.scheduling:
+            dec.reasons.append(
+                f"replica scheduling: {dec.chosen} is the least occupied of {len(dec.scheduling['replicas'])} verified replicas "
+                f"(same model identity on different backends); occupancy {dec.scheduling['occupancy']}"
+            )
         cas = alias.cascade if alias else None
         if cas and cas.enabled:
             if body.get("stream"):
@@ -933,6 +948,7 @@ class Router:
         res.eligible.sort(key=lambda d: (not d.loaded, d.id))
         chosen = res.eligible[0]
         dec.chosen = chosen.id
+        dec.candidates = [{"deployment": d.id, "loaded": d.loaded} for d in res.eligible]
         dec.evidence = "explicit" if dec.explicit else "deterministic"
         dec.reasons.append(
             f"{role} deployment {'requested explicitly' if dec.explicit else 'selected among ' + str(len(res.eligible)) + ' eligible'}; "

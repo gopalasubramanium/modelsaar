@@ -99,11 +99,12 @@ class ToolCall(BaseModel):
 # file, input_file, refusal, ...) is rejected before any backend is contacted: a part the gateway
 # cannot classify could carry media or fetch instructions for a backend that is not allowed to
 # receive them.
-SUPPORTED_PART_TYPES = frozenset({"text", "image_url", "input_audio"})
+SUPPORTED_PART_TYPES = frozenset({"text", "image_url", "input_audio", "video_url"})
 _PART_KEYS = {
     "text": {"type", "text"},
     "image_url": {"type", "image_url"},
     "input_audio": {"type", "input_audio"},
+    "video_url": {"type", "video_url"},
 }
 
 
@@ -137,6 +138,17 @@ def validate_content_parts(content: Any, where: str) -> None:
                 raise ProtocolError(f"{loc}: image_url part requires image_url.url (string)", param=loc)
             if isinstance(iu, dict) and set(iu.keys()) - {"url", "detail"}:
                 raise ProtocolError(f"{loc}: unexpected keys in image_url", param=loc)
+        if t == "video_url":
+            # vLLM documents `video_url` chat parts. The gateway accepts them only INLINE (data:video/...):
+            # a remote URL would be fetched by the backend, which the gateway never arranges.
+            vu = part.get("video_url")
+            url = vu.get("url") if isinstance(vu, dict) else None
+            if not isinstance(url, str) or not url.startswith("data:video/") or set(vu) - {"url"}:
+                raise ProtocolError(
+                    f"{loc}: video_url parts must carry an inline data:video/... URL (remote video is not fetched or forwarded)",
+                    param=loc,
+                    code="unsupported_content_type",
+                )
         if t == "input_audio":
             ia = part.get("input_audio")
             if not isinstance(ia, dict) or not isinstance(ia.get("data"), str) or not isinstance(ia.get("format"), str):
@@ -283,9 +295,15 @@ def embedding_media_items(body: dict[str, Any]) -> list[dict[str, Any]] | None:
             if not isinstance(ia, dict) or not isinstance(ia.get("data"), str) or not isinstance(ia.get("format"), str) or set(ia) - {"data", "format"} or set(x) - {"type", "input_audio"}:
                 raise ProtocolError(f"{loc}: input_audio item requires inline input_audio.data and .format", param=loc)
             out.append({"modality": "audio", "part": {"type": "input_audio", "input_audio": {"data": ia["data"], "format": ia["format"]}}})
+        elif t == "video_url":
+            vu = x.get("video_url")
+            url = vu.get("url") if isinstance(vu, dict) else None
+            if not isinstance(url, str) or not url.startswith("data:video/") or set(x) - {"type", "video_url"} or set(vu) - {"url"}:
+                raise ProtocolError(f"{loc}: video_url item requires an inline data:video/... URL only", param=loc, code="unsupported_content_type")
+            out.append({"modality": "video", "part": {"type": "video_url", "video_url": {"url": url}}})
         else:
             raise ProtocolError(
-                f"{loc}: unsupported embedding input type {t!r} (supported: text, image_url, input_audio; video and files are not embedded)",
+                f"{loc}: unsupported embedding input type {t!r} (supported: text, image_url, input_audio, video_url; files are not embedded)",
                 param=loc,
                 code="unsupported_content_type",
             )
