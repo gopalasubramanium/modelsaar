@@ -1,6 +1,6 @@
 # ModelSaar
 
-**Status: public alpha** — pinned candidate commits; no stable release, no PyPI package or container image. The GitHub-only **release candidates** `v0.1.0-rc.1` and `v0.1.0-rc.2` (pre-releases for testing the opt-in decision-model features; rc.2 adds the `continuation` probe) are described below; see `docs/verification-report.md` for what has and has not been executed and `docs/roadmap.md` for scope.
+**Current release: [ModelSaar 0.2.0](https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0).** Install the [PyPI package](https://pypi.org/project/modelsaar/0.2.0/), pull the container, or use the [guided installer](https://modelsaar.com/get-started/). The [support matrix](docs/roadmap-matrix.md) lists which capabilities have been exercised on real hardware.
 
 [![ci](https://github.com/gopalasubramanium/modelsaar/actions/workflows/ci.yml/badge.svg)](https://github.com/gopalasubramanium/modelsaar/actions/workflows/ci.yml)
 
@@ -20,7 +20,7 @@ client ──/v1/chat/completions (model: auto)──▶ ModelSaar ──▶ oll
                                                   └─ X-ModelSaar-Deployment, /admin/explain
 ```
 
-Status: **0.1.0 — first release candidate.** Core routing, streaming, embeddings, probes, CLI,
+**Validation history.** Core routing, streaming, embeddings, probes, CLI,
 client config generation, evaluation harness and a fault-injection test suite are implemented and
 tested against controlled backends, and exercised live against a real Ollama server with eight models
 (discovery, probes, routing, streaming, tool calls, evaluation). Read the
@@ -51,8 +51,7 @@ what is fixture-tested and what has run on real hardware). Ways to install it:
 git clone https://github.com/gopalasubramanium/modelsaar.git && cd modelsaar && git checkout v0.2.0
 python3 -m venv .venv && . .venv/bin/activate && pip install .
 
-# 2. From PyPI / as a container image — published by the release workflow for the tag; check that the
-#    version exists before relying on it (https://pypi.org/project/modelsaar/, ghcr.io/gopalasubramanium/modelsaar)
+# 2. From PyPI or the public container registry
 pip install modelsaar==0.2.0
 docker run -v modelsaar-data:/data -v ./config.yaml:/data/config.yaml:ro -p 127.0.0.1:8484:8484 ghcr.io/gopalasubramanium/modelsaar:v0.2.0
 ```
@@ -81,9 +80,7 @@ benefit is claimed. The continuation probe establishes protocol acceptance of `r
 assistant history, not semantic continuity; it was run live once from `v0.1.0-rc.2` against `ollama/qwen3.8:latest`
 (Ollama 0.40.5) and reported `supported` (`docs/live-runs/2026-10-29-rc2-continuation-probe/`; one deployment,
 no override, nothing about other models or a real client's follow-up turn). A candidate is GitHub-only: no PyPI package, no container image, and the package
-version stays `0.1.0` (`docs/release.md`, "GitHub-only pre-releases"). The one-line installer still pins
-an earlier commit and is unchanged — do not point it at the candidate, that would replace a stable
-installation. To try the candidate side by side with a stable install, use the ordinary source install
+version stays `0.1.0` (`docs/release.md`, "GitHub-only pre-releases"). The one-line installer now installs version 0.2.0, which includes these features. To try the candidate side by side with a stable install, use the ordinary source install
 at the tag with its own home:
 
 ```bash
@@ -105,8 +102,8 @@ Prerequisites: Python 3.10+, and a running local inference server with at least 
 (Ollama is the first-class path; any OpenAI-compatible server works with declared models).
 
 ```bash
-# 1. install from source (no PyPI package is published yet)
-git clone https://github.com/gopalasubramanium/modelsaar.git && cd modelsaar
+# 1. install from the release source
+git clone --branch v0.2.0 https://github.com/gopalasubramanium/modelsaar.git && cd modelsaar
 python3 -m venv .venv && . .venv/bin/activate      # or: uv venv && . .venv/bin/activate
 pip install -e .                                   # or: uv pip install -e .
 
@@ -216,7 +213,7 @@ against real models (owner's GX10 via Tailscale, 2026-10-11); **D** documented f
 * Pool `memory_gb` budgets use weights-only estimates plus a margin; they prevent clearly oversized dispatches, not every OOM.
 * Ollama's OpenAI layer does not support `tool_choice=required/named`, remote image URLs,
   `logit_bias`, `n`, `logprobs`; such requests are rejected with blockers rather than altered.
-* The 0.2 candidate adds Responses/Messages translations, guardrail and OCR pipelines, audio input,
+* Version 0.2.0 adds Responses/Messages translations, guardrail and OCR pipelines, audio input,
   multimodal embedding items, video input on the vLLM-documented form, an optional OCR layout stage,
   an opt-in response store for stateful Responses, managed lifecycle, cascades, closed-choice ensembles,
   replica scheduling and opt-in learning — all **fixture-tested only** so far (see the matrix above and

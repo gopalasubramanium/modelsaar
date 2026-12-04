@@ -371,7 +371,7 @@ def llms_txt(site_url: str, pages: list[tuple[str, str, str]]) -> str:
         "",
         f"> {TAGLINE_LONG}",
         "",
-        f"ModelSaar is {LICENSE}-licensed open source ({REPO_URL}). Status: {STATUS}; no stable release has been tagged and no package is published (one GitHub-only pre-release tag, v0.1.0-rc.1, for testing the opt-in decision-model features). "
+        f"ModelSaar is {LICENSE}-licensed open source ({REPO_URL}). Status: {STATUS}; current release {STABLE_TAG} ({STABLE_RELEASE_URL}), available through the pinned installer, PyPI and the public container registry. "
         "It is an OpenAI-compatible HTTP gateway (Chat Completions incl. streaming, /v1/models, /v1/embeddings) that routes each request to one of the "
         "model deployments you run (Ollama first; any OpenAI-compatible server with declared models) using the request's requirements, verified "
         "capability evidence, locality/privacy policy, health and capacity, and records a decision you can inspect. It never downloads models and "

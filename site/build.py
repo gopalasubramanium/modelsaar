@@ -329,7 +329,7 @@ def build(site: Site) -> None:
         ("/benchmarks/", "Benchmarks and evidence", "Methodology, actual results and limitations of the ModelSaar evaluation, with links to the raw per-request records.", "benchmarks.html"),
         ("/privacy/", "Privacy", "What the ModelSaar gateway does with your requests, and what this website collects (nothing beyond the host's access logs).", "privacy.html"),
         ("/roadmap/", "Roadmap and status", "Current status of ModelSaar and clearly identified future work.", "roadmap.html"),
-        ("/preview/decision-models/", "Release candidate: decision models", "Try ModelSaar's opt-in decision-model features (POST /v1/decisions and the decision-model classifier) from the GitHub pre-release v0.1.0-rc.1 — experimental, not a stable release.", "preview-decision-models.html"),
+        ("/preview/decision-models/", "Release candidate: decision models", "Decision-model requests, classifier configuration and live checks, including reproduction instructions for the historical release candidate.", "preview-decision-models.html"),
         ("/docs/", "Documentation", "ModelSaar documentation: installation, configuration, routing, API, operations, evaluation, clients.", "docs-index.html"),
     ]
     for path, title, desc, frag in pages:
