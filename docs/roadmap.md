@@ -1,6 +1,10 @@
 # Roadmap
 
-## Status, 2026-10-14
+## Current delivery, 2026-12-05
+
+The [0.2.0 release](https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0) is available through the public installer, PyPI and the container registry. The production GX10 is running the tagged revision. The [acceptance matrix](roadmap-matrix.md) records implementation, live checks and remaining hardware coverage for each roadmap item.
+
+## October 2026 baseline
 
 Done (evidence in `CHANGELOG.md`, `docs/verification-report.md` and the repository's CI runs):
 
@@ -21,17 +25,11 @@ revision; the optional live classifier was disabled; real-model embeddings, vLLM
 the other client workflows are unverified; the macOS code-evaluation sandbox stays disabled pending
 verification. See `docs/backlog-post-alpha.md`.
 
-## Next milestone: Measured Routing Quality
+## Measured Routing Quality, completed October 2026
 
-Evaluate the current revision with the existing harness on a representative subset of the GX10's installed
-models, with separate calibration and held-out splits, fixed-model and deterministic-rule baselines and an
-optional classifier off/on comparison. Plan and commands: `docs/plans/measured-routing-quality.md`. The
-run starts only with the owner's approval of a GX10 window; the simpler router stays if extra
-classification does not demonstrate value.
+Stages A–C ran on the GX10. The accepted four-model run routed 30 of 32 held-out tasks successfully. The later eight-model run chose the same model as the fixed-strong baseline on every task. See the [results and limitations](https://modelsaar.com/benchmarks/).
 
-## Later milestones (not implemented)
-
-Each with its own tests before being described as supported:
+## Features delivered in 0.2.0
 
 * Native decision-model adapters (Ollama `/v1/systemone`: clef, nimble, laya): **as routing
   classifiers — implemented, opt-in (`routing.classifier.mode: decision`; see `docs/routing.md` §C)**;
@@ -41,10 +39,8 @@ Each with its own tests before being described as supported:
   answer quality, not the classifier decision rule. Offered as the opt-in GitHub-only release candidates
   `v0.1.0-rc.1` (pre-release tag; code identical to `6075cdcf…`) and `v0.1.0-rc.2` (adds the
   `continuation` probe and the corrected `422` remedy; README "Release candidate: decision
-  models"; modelsaar.com/preview/decision-models/); the default
-  installer pin is unchanged.
-* **Implemented on branch `roadmap/v0.2` (staged candidate `v0.2.0-rc.1`, 2026-12-05; fixture-tested, nothing
-  run on real models; evidence per item in `docs/roadmap-matrix.md`):**
+  models"; modelsaar.com/preview/decision-models/); the stable installer now includes these features.
+* **Shipped in 0.2.0** ([evidence by feature](roadmap-matrix.md)):
   * Responses API (stateless subset) and Anthropic Messages as fail-closed translations (`docs/protocols.md`).
   * Exact chat-template tokenization for vLLM and llama.cpp; served-context detection (vLLM, llama.cpp, Ollama
     `/api/ps` on the residency refresh, `default_context_length`, opt-in `remember_served_context`).
@@ -63,4 +59,4 @@ Each with its own tests before being described as supported:
 * **Explicit non-goals:** hosted tools, the Conversations API and background Responses; running a layout
   model inside the gateway; free-text ensembles; a cluster scheduler; automatic model eviction or
   downloads; exploration (bandits) in learning.
-* PyPI package and container image publication (requires separate authorization).
+* [PyPI package](https://pypi.org/project/modelsaar/0.2.0/) and public Linux container images for amd64 and arm64.

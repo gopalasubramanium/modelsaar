@@ -1,12 +1,18 @@
 # Installation, upgrade, rollback, uninstall
 
-## Native (recommended)
+## Install version 0.2.0
+
+For a first installation or an upgrade of an installer-managed service, follow the [installation guide](https://modelsaar.com/get-started/). The installer pins the commit tagged `v0.2.0` and preserves existing keys and configuration during upgrades.
+
+To install the [Python distribution](https://pypi.org/project/modelsaar/0.2.0/) inside a virtual environment, run `python -m pip install modelsaar==0.2.0`. To download the public container for Linux amd64 or arm64, run `docker pull ghcr.io/gopalasubramanium/modelsaar:v0.2.0`.
+
+## Install from source
 
 Prerequisites: Python 3.10+ (`python3 --version`), `git`, and a running inference server with at
 least one model (e.g. `ollama serve` + `ollama pull gemma4:e4b`). ModelSaar never downloads models.
 
 ```bash
-git clone <repository> modelsaar && cd modelsaar
+git clone --branch v0.2.0 https://github.com/gopalasubramanium/modelsaar.git && cd modelsaar
 python3 -m venv .venv && . .venv/bin/activate
 pip install -e .            # editable install from source; `pip install .` for a plain install
 modelsaar init              # discovers Ollama on 127.0.0.1:11434 or pass --endpoint/--type

@@ -1,5 +1,7 @@
 # Release process
 
+Version 0.2.0 was released and deployed to the production GX10 on 2026-12-05. The [release notes](https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0), [install guide](installation.md) and [acceptance matrix](roadmap-matrix.md) record the published artifacts and live checks. The October readiness table below is historical.
+
 1. `python -m pytest` green locally; CI (`ci.yml`) green on `main` (lint, tests on 3.10/3.12/3.13,
    pip-audit of runtime dependencies, gitleaks secret scan, local Docker image build + smoke).
 2. Update `CHANGELOG.md`; bump `version` in `pyproject.toml` and `src/modelsaar/__init__.py`
