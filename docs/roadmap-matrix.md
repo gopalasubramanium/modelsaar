@@ -39,6 +39,11 @@ falls back to a cloud service.
 
 ## 2. Roadmap (after the first release)
 
+Released as `v0.2.0` (commit `31b8dc68de6a5a14b93a959391702920ac423f5d`). **L** evidence on that exact commit —
+operator-reported, `docs/live-runs/2026-12-05-gx10-0.2.0-canary/`: installer upgrade and rollback, chat,
+streaming, continuation probe and replay, one plain `/v1/responses` and `/v1/messages` request each (HTTP and
+official SDKs) on one model. Every other row below remains **F** only.
+
 | # | item | state | evidence | not established / next gate |
 |---|---|---|---|---|
 | R1 | Decision-model adapters: classifier `mode: decision`, `POST /v1/decisions` | done, opt-in (`v0.1.0-rc.1`) | F; L: 3-request smoke (2026-10-28) | answer quality; classifier benefit |
