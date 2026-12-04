@@ -46,9 +46,18 @@ reconciliation with the original first-release acceptance: `docs/roadmap-matrix.
     identity on different backends) share load by occupancy, with spill-over when admission refuses.
   * *Video* — inline `video_url` chat parts and video embedding items on the forms vLLM documents;
     capability `video_in` (declared; the Ollama path is `unsupported`); `token_estimate.video_tokens`.
-  * *OCR layout stage* — `"layout": true` calls an operator-run layout service (PaddleX box shape), crops
-    with Pillow (`modelsaar[ocr-layout]`) and recognises regions in reading order.
-* Package version `0.2.0` (proposal; see `docs/release.md`, "Staged: v0.2.0-rc.1"). Tests 294 → 381 → 401.
+  * *OCR layout stage* — `"layout": true` calls an operator-run layout service, crops with Pillow
+    (`modelsaar[ocr-layout]`) and recognises regions in reading order. Answer shapes: PaddleX's documented
+    `POST /object-detection` serving answer (`result.detectedObjects[]`) and its Python/CLI result format
+    (`boxes[]`, for an operator's own wrapper).
+  * *Layout-stage resource bounds (review correction)* — the decoded page is limited by its header
+    dimensions before any decode or outbound call (`max_page_pixels`, `413 image_too_large`); the region
+    count and the summed crop area are checked before the page is decoded, the summed encoded crop size
+    while cropping (`413 layout_regions` / `layout_budget_exceeded`); the layout answer is bounded in bytes
+    and boxes; non-finite or non-numeric coordinates and scores are rejected (`502
+    layout_contract_violation`). Previously the page was fully decoded before any dimension check and crops
+    accumulated without an aggregate budget.
+* Package version `0.2.0` (proposal; see `docs/release.md`, "Staged: v0.2.0-rc.1"). Tests 294 → 381 → 401 → 405.
   Includes the PR #24 evidence branch (entry below) as a merge.
 
 ## Unreleased — evidence: the rc.2 continuation probe run live once, 2026-10-29

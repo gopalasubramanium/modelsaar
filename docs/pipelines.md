@@ -66,18 +66,41 @@ The gateway reports results; it takes no action on them.
         min_score: 0.5
   ```
 
-  The page is posted as `{"image": <base64>}`; the answer's boxes are read in the shape PaddleX documents
-  for its layout modules (`boxes[]` with `label`, `score`, `coordinate: [x1, y1, x2, y2]` and, for
-  PP-DocLayoutV3, `order`) or as an object-detection result (`result.detectedObjects[]` with `bbox`,
-  `categoryName`, `score`). Reading order is the layout model's `order` when present, otherwise top to
-  bottom. Each box is cropped (needs `pip install 'modelsaar[ocr-layout]'`, i.e. Pillow), its label is
-  mapped to a task (`label_tasks`: table → `table`, formula → `formula`, anything else → `text`;
-  `skip_labels` such as `image` and `seal` are reported, not recognised) and recognised. The result has
-  `"layout_analysis": true`, each region's `label` and `bbox`, and a `layout` summary. More regions than
-  `max_regions`, no recognisable region, a box outside the page or an unreadable answer are errors
-  (`413`/`422`/`502 layout_contract_violation`) — nothing is guessed. **Evidence:** `tests/test_ocr_layout.py`
-  against a scripted layout service in both shapes; the object-detection HTTP shape was not re-verified
-  against PaddleX's serving documentation in this session, and no real PP-DocLayout service was run.
+  The page is posted as `{"image": <base64>}` (plus `layout.request_extra`, e.g. `{visualize: false}`).
+  Two answer shapes are read:
+
+  * **PaddleX's documented HTTP answer for a served detection pipeline** (`POST /object-detection`, started
+    with `paddlex --serve --pipeline …`): `result.detectedObjects[]` with `bbox` (x1, y1, x2, y2),
+    `categoryName`, `score`. PaddleX serves pipelines, not single modules, so a layout model such as
+    PP-DocLayout is served through its object-detection pipeline. Checked against the PaddleX pipeline
+    tutorial on 2026-12-05.
+  * **PaddleX's Python/CLI result format** — `boxes[]` with `label`, `score`, `coordinate` and, for
+    PP-DocLayoutV3, `order` (under `res` or `result`). PaddleX does not expose this shape over HTTP itself;
+    it is accepted for an operator's own thin wrapper around the Python API, and is the only shape that
+    carries the layout model's reading order.
+
+  Reading order is the layout model's `order` when every box has one, otherwise top to bottom. Each box is
+  cropped (needs `pip install 'modelsaar[ocr-layout]'`, i.e. Pillow), its label is mapped to a task
+  (`label_tasks`: table → `table`, formula → `formula`, anything else → `text`; `skip_labels` such as
+  `image` and `seal` are reported, not recognised) and recognised. The result has `"layout_analysis": true`,
+  each region's `label` and `bbox`, and a `layout` summary.
+
+  **Resource bounds.** The compressed-size cap does not limit what a decoder allocates, so the layout
+  stage has its own explicit limits, each checked *before* the allocation it protects:
+
+  | limit (`pipelines.ocr.layout.*`) | default | checked | error |
+  |---|---|---|---|
+  | `max_page_pixels` | 40 000 000 | from the image header, before any decode and before the layout service is called | `413 image_too_large` |
+  | `max_response_bytes` / `max_boxes` | 4 000 000 / 512 | while reading / before parsing the layout answer | `502 layout_contract_violation` |
+  | `pipelines.ocr.max_regions` | 16 | on the planned crops, before the page is decoded | `413 layout_regions` |
+  | `max_crop_pixels_total` | 80 000 000 | sum of the planned crop areas (overlaps count per box), before the page is decoded | `413 layout_budget_exceeded` |
+  | `max_crop_bytes_total` | 64 000 000 | running sum of the encoded crops; stops at the first region over budget | `413 layout_budget_exceeded` |
+
+  A non-finite or non-numeric coordinate or score (including `NaN`/`Infinity` literals in the JSON), a box
+  outside the page, no recognisable region or an unreadable answer is an error (`502
+  layout_contract_violation` / `422`) — nothing is guessed, and no recognition runs for a refused request.
+  **Evidence:** `tests/test_ocr_layout.py` (9) against a scripted layout service in both shapes, with
+  lowered limits for the bounds (no load test). No real PaddleX service or PP-DocLayout model was run.
 * Images must be inline `data:image/…;base64` URLs (PNG, JPEG, WebP, GIF, BMP, TIFF) of at most
   `pipelines.ocr.max_image_bytes`. URLs, paths and PDFs are refused: the gateway fetches and rasterises
   nothing.
@@ -160,7 +183,7 @@ voting beat the best one on a real task has not been measured.
 
 ## Evidence and limits
 
-`tests/test_pipelines.py` (9), `tests/test_multimodal.py` (7), `tests/test_ocr_layout.py` (5) and
+`tests/test_pipelines.py` (9), `tests/test_multimodal.py` (7), `tests/test_ocr_layout.py` (9) and
 `tests/test_ensembles.py` (6): real HTTP against scripted fixture
 models that emulate the documented formats. **Not run:** Granite Guardian, GLM-OCR, an audio-capable
 model or a multimodal embedding model on real hardware — the default guardian template in particular has

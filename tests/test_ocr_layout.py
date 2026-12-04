@@ -108,3 +108,127 @@ def test_a_remote_layout_service_is_refused_under_local_only(lfake):
         assert r.status_code == 422 and r.json()["error"]["code"] == "locality" and len(lfake.layout_requests) == n
     finally:
         g.gw.stop()
+
+
+# ------------------------------------------------------------------ bounded resources (lowered limits; no load test)
+def _png_header(width: int, height: int) -> str:
+    """A PNG that only DECLARES its dimensions: signature, IHDR and an IDAT chunk holding a few bytes instead
+    of the megabytes of pixel data the header promises."""
+    import struct
+    import zlib
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return "data:image/png;base64," + base64.b64encode(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(b"\0" * 16))).decode()
+
+
+def _counts(lfake):
+    return len(lfake.layout_requests), len(lfake.requests)
+
+
+def test_decoded_page_size_is_checked_from_the_header_before_any_decode_or_call(lfake):
+    g = _gw(lfake, layout={"max_page_pixels": 10_000})
+    try:
+        before = _counts(lfake)
+        r = g.client.post("/v1/ocr", json={"model": "auto", "image": page(), "layout": True})  # 200x200 = 40 000 px
+        assert r.status_code == 413 and r.json()["error"]["code"] == "image_too_large" and "40000 pixels" in r.text
+        assert _counts(lfake) == before, "neither the layout service nor the OCR model was contacted"
+    finally:
+        g.gw.stop()
+    # Default limit: a tiny file that declares 9000x9000 (81 MP) is refused by its header alone. The file
+    # has no pixel data, so reaching the size error at all shows that nothing tried to decode it.
+    g = _gw(lfake)
+    try:
+        before = _counts(lfake)
+        r = g.client.post("/v1/ocr", json={"model": "auto", "image": _png_header(9000, 9000), "layout": True})
+        assert r.status_code == 413 and r.json()["error"]["code"] == "image_too_large" and "nothing was decoded" in r.text
+        r = g.client.post("/v1/ocr", json={"model": "auto", "image": _png_header(60000, 60000), "layout": True})  # beyond the decoder's own bomb limit
+        assert r.status_code == 413 and r.json()["error"]["code"] == "image_too_large"
+        assert _counts(lfake) == before
+        # A page within the limit whose pixel data is missing: a clean 400 after the layout call, no recognition.
+        r = g.client.post("/v1/ocr", json={"model": "auto", "image": _png_header(200, 200), "layout": True})
+        assert r.status_code == 400 and "cannot be decoded" in r.text and len(lfake.requests) == before[1]
+    finally:
+        g.gw.stop()
+
+
+def test_cumulative_crop_budgets_are_enforced_before_the_allocation_they_protect(lfake):
+    from modelsaar.config import OcrLayoutConfig, OcrPipelineConfig
+    from modelsaar.pipelines import crop_regions, open_page, parse_layout_boxes
+    from modelsaar.protocol.openai import ProtocolError
+
+    boxes = parse_layout_boxes({"res": {"boxes": BOXES}}, 0.5)  # recognisable areas: 4500 + 12600 + 10800 = 27 900 px
+    # Summed crop area: refused before the page is decoded (load() is never reached).
+    cfg = OcrPipelineConfig(layout=OcrLayoutConfig(max_crop_pixels_total=20_000))
+    pg = open_page(page(), cfg)
+    pg.load = lambda *a, **k: (_ for _ in ()).throw(AssertionError("page was decoded before the budget check"))
+    with pytest.raises(ProtocolError) as e:
+        crop_regions(pg, boxes, cfg)
+    assert e.value.status == 413 and e.value.code == "layout_budget_exceeded" and "27900 pixels" in e.value.message
+    # Region count: also before any decode.
+    cfg = OcrPipelineConfig(max_regions=2)
+    pg = open_page(page(), cfg)
+    pg.load = lambda *a, **k: (_ for _ in ()).throw(AssertionError("page was decoded before the region-count check"))
+    with pytest.raises(ProtocolError) as e:
+        crop_regions(pg, boxes, cfg)
+    assert e.value.code == "layout_regions"
+    # Summed encoded size: stops at the first region that crosses the budget.
+    cfg = OcrPipelineConfig(layout=OcrLayoutConfig(max_crop_bytes_total=100))
+    with pytest.raises(ProtocolError) as e:
+        crop_regions(open_page(page(), cfg), boxes, cfg)
+    assert e.value.status == 413 and e.value.code == "layout_budget_exceeded" and "max_crop_bytes_total=100" in e.value.message
+    # Within generous limits the same input works, and overlapping boxes count per box (area is summed).
+    out = crop_regions(open_page(page(), OcrPipelineConfig()), boxes, OcrPipelineConfig())
+    assert [r.get("task") for r in out] == ["text", "text", "table", None] and all("_rect" not in r for r in out)
+    # Over HTTP: typed 413s and no recognition.
+    g = _gw(lfake, layout={"max_crop_pixels_total": 20_000})
+    try:
+        n = len(lfake.requests)
+        r = g.client.post("/v1/ocr", json={"model": "auto", "image": page(), "layout": True})
+        assert r.status_code == 413 and r.json()["error"]["code"] == "layout_budget_exceeded" and len(lfake.requests) == n
+    finally:
+        g.gw.stop()
+
+
+def test_non_finite_and_oversized_layout_answers_are_rejected_cleanly(lfake):
+    nan, inf = float("nan"), float("inf")
+    for bad in (
+        {"boxes": [{"label": "text", "score": 0.9, "coordinate": [0.0, nan, 5.0, 5.0]}]},
+        {"boxes": [{"label": "text", "score": 0.9, "coordinate": [0.0, 0.0, inf, 5.0]}]},
+        {"boxes": [{"label": "text", "score": nan, "coordinate": [0.0, 0.0, 5.0, 5.0]}]},
+        {"boxes": [{"label": "text", "score": -inf, "coordinate": [0.0, 0.0, 5.0, 5.0]}]},
+        {"boxes": [{"label": "text", "score": "high", "coordinate": [0.0, 0.0, 5.0, 5.0]}]},
+        {"boxes": [{"label": "text", "score": True, "coordinate": [0.0, 0.0, 5.0, 5.0]}]},
+        {"result": {"detectedObjects": [{"categoryName": "text", "score": 0.9, "bbox": [0, 0, True, 5]}]}},
+    ):
+        with pytest.raises(ValueError):
+            parse_layout_boxes(bad, 0.5)
+    with pytest.raises(ValueError, match="max_boxes=4"):
+        parse_layout_boxes({"boxes": BOXES}, 0.5, max_boxes=4)
+    g = _gw(lfake, layout={"max_response_bytes": 400})
+    try:
+        n = len(lfake.requests)
+        # The service answers with JSON that carries NaN / Infinity literals.
+        for raw in (b'{"res": {"boxes": [{"label": "text", "score": NaN, "coordinate": [0, 0, 5, 5]}]}}', b'{"res": {"boxes": [{"label": "text", "score": 0.9, "coordinate": [0, 0, Infinity, 5]}]}}', b"not json"):
+            lfake.layout_raw = raw
+            r = g.client.post("/v1/ocr", json={"model": "auto", "image": page(), "layout": True})
+            assert r.status_code == 502 and r.json()["error"]["code"] == "layout_contract_violation", r.text
+        lfake.layout_raw = b'{"res": {"boxes": [], "padding": "' + b"x" * 1000 + b'"}}'
+        r = g.client.post("/v1/ocr", json={"model": "auto", "image": page(), "layout": True})
+        assert r.status_code == 502 and "max_response_bytes=400" in r.text
+        assert len(lfake.requests) == n
+    finally:
+        lfake.layout_raw = None
+        g.gw.stop()
+
+
+def test_request_extra_is_sent_and_the_documented_serving_shape_is_read(lfake):
+    g = _gw(lfake, "/object-detection", layout={"request_extra": {"visualize": False}})
+    try:
+        r = g.client.post("/v1/ocr", json={"model": "auto", "image": page(), "layout": True})
+        assert r.status_code == 200 and r.json()["layout"]["recognised"] == 3
+        assert lfake.layout_requests[-1]["fields"] == ["image", "visualize"]
+    finally:
+        g.gw.stop()

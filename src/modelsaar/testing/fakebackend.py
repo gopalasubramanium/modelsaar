@@ -135,6 +135,7 @@ class FakeBackend:
         # Served context reported by /api/ps for loaded models (None = the model's context_length).
         self.ps_context: dict[str, int] = {}
         self.layout_boxes: list[dict[str, Any]] | None = None  # scripted layout result (None = the service fails)
+        self.layout_raw: bytes | None = None  # a raw answer body (e.g. one carrying NaN), served as is
         self.layout_requests: list[dict[str, Any]] = []
         self.embedding_requests: list[dict[str, Any]] = []  # metadata only (model, form, kinds)
         self.lifecycle_requests: list[dict[str, Any]] = []  # load/unload calls (metadata only)
@@ -268,10 +269,14 @@ class FakeBackend:
         """A layout-detection service in the two answer shapes the gateway understands (scripted boxes)."""
         body = await request.json()
         self.layout_requests.append({"path": request.url.path, "fields": sorted(body), "bytes": len(str(body.get("image", "")))})
+        if self.layout_raw is not None:
+            return Response(self.layout_raw, media_type="application/json")
         if self.layout_boxes is None:
             return JSONResponse({"errorCode": 500, "errorMsg": "no model"}, status_code=500)
         if request.url.path == "/object-detection":
-            return JSONResponse({"errorCode": 0, "result": {"detectedObjects": [{"bbox": b["coordinate"], "categoryName": b["label"], "score": b.get("score", 0.9)} for b in self.layout_boxes]}})
+            # PaddleX's documented answer for a served detection pipeline (POST /object-detection).
+            objs = [{"bbox": b["coordinate"], "categoryName": b["label"], "categoryId": b.get("cls_id", 0), "score": b.get("score", 0.9)} for b in self.layout_boxes]
+            return JSONResponse({"logId": "fake", "errorCode": 0, "errorMsg": "Success", "result": {"detectedObjects": objs, "image": None}})
         return JSONResponse({"res": {"boxes": self.layout_boxes}})
 
     async def props(self, request: Request) -> Response:

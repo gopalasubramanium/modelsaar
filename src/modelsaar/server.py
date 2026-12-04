@@ -35,6 +35,7 @@ from .pipelines import (
     crop_regions,
     guardrail_chat_body,
     ocr_chat_body,
+    open_page,
     parse_ballot,
     parse_guardrail_answer,
     parse_guardrail_request,
@@ -948,12 +949,18 @@ async def ocr_endpoint(request: Request) -> Response:
             state.requests_failed += 1
             return _json(422, error_body("the configured layout service is declared remote; refused under security.locality_mode=local_only", code="locality"))
         try:
+            page = open_page(req["layout_image"], ocfg)  # header only: an oversized page is refused before any decode or call
+            answer = bytearray()
             async with httpx.AsyncClient(timeout=lc.timeout_s, follow_redirects=False) as hc:
-                lr = await hc.post(lc.url, json={lc.image_field: req["layout_image"].split(",", 1)[1]})
-            if lr.status_code != 200:
-                raise ValueError(f"HTTP {lr.status_code}")
-            boxes = parse_layout_boxes(lr.json(), lc.min_score)
-            cropped = crop_regions(req["layout_image"], boxes, ocfg)
+                async with hc.stream("POST", lc.url, json={**lc.request_extra, lc.image_field: req["layout_image"].split(",", 1)[1]}) as lr:
+                    if lr.status_code != 200:
+                        raise ValueError(f"HTTP {lr.status_code}")
+                    async for chunk in lr.aiter_bytes():
+                        answer += chunk
+                        if len(answer) > lc.max_response_bytes:
+                            raise ValueError(f"answer exceeds pipelines.ocr.layout.max_response_bytes={lc.max_response_bytes}")
+            boxes = parse_layout_boxes(json.loads(answer), lc.min_score, lc.max_boxes)
+            cropped = crop_regions(page, boxes, ocfg)
         except ProtocolError as e:
             state.requests_failed += 1
             return _json(e.status, e.body())

@@ -60,7 +60,7 @@ PyPI/GHCR publication, no installer-pin change, no production change.** Existing
 
 1. Review and merge PR #24 (or let the `roadmap/v0.2` PR carry it; the merge commit `d14e111` contains it).
 2. Open the `roadmap/v0.2` pull request against `main`; CI must be green: `test` (3.10/3.12/3.13), `sdk`
-   (official SDK wire check, new), `audit`, `container`, `installer`, and `site` (`TEST_COUNTS` = 401).
+   (official SDK wire check, new), `audit`, `container`, `installer`, and `site` (`TEST_COUNTS` = 405).
 3. Decide the version. The branch proposes `0.2.0` (new endpoints and configuration keys; no breaking
    change to existing ones, `CONFIG_VERSION` stays 1). If `0.1.1` is preferred, change `pyproject.toml`,
    `src/modelsaar/__init__.py` and the candidate tag name together.

@@ -381,9 +381,21 @@ class OcrLayoutConfig(StrictModel):
 
     url: str | None = None
     image_field: str = "image"
+    # Extra JSON fields sent with every layout request, e.g. {"visualize": false} for a PaddleX-served
+    # pipeline so that it does not return a rendered image.
+    request_extra: dict[str, bool | int | float | str | None] = Field(default_factory=dict)
     locality: Literal["local", "remote"] = "local"
     timeout_s: float = Field(default=60.0, gt=0, le=600)
     min_score: float = Field(default=0.5, ge=0.0, le=1.0)
+    # Resource bounds of the layout stage. The compressed-size cap (max_image_bytes) does not bound what a
+    # decoder allocates, so the DECODED page is limited by its header dimensions before any pixel is loaded,
+    # and the crops by their summed area (before cropping) and summed encoded size (while cropping).
+    max_page_pixels: int = Field(default=40_000_000, ge=1, le=400_000_000)
+    max_crop_pixels_total: int = Field(default=80_000_000, ge=1, le=800_000_000)
+    max_crop_bytes_total: int = Field(default=64_000_000, ge=1, le=1_000_000_000)
+    # Bounds on the layout service's answer: bytes read and boxes accepted.
+    max_response_bytes: int = Field(default=4_000_000, ge=64, le=64_000_000)
+    max_boxes: int = Field(default=512, ge=1, le=10_000)
     # Layout label -> OCR task; labels listed in skip_labels are reported but not recognised; any other
     # label is recognised as text.
     label_tasks: dict[str, str] = Field(default_factory=lambda: {"table": "table", "formula": "formula", "display formula": "formula", "display_formula": "formula"})

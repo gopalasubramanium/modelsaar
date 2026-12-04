@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import math
 import re
 from typing import Any
 
@@ -303,11 +304,17 @@ def parse_ballot(chat: Any, choices: list[str]) -> str | None:
 # --------------------------------------------------------------------------- #
 # OCR layout stage (optional; an operator-run layout service + cropping)
 # --------------------------------------------------------------------------- #
-def parse_layout_boxes(payload: Any, min_score: float) -> list[dict[str, Any]]:
-    """Boxes from a layout service answer, in reading order. Two shapes are understood: PaddleX's documented
-    layout result (``boxes[]`` with ``label``, ``score``, ``coordinate: [x1, y1, x2, y2]`` and, for
-    PP-DocLayoutV3, ``order``), anywhere under ``res`` / ``result``; and an object-detection serving result
-    (``result.detectedObjects[]`` with ``bbox``, ``categoryName``, ``score``). Raises ValueError otherwise."""
+def parse_layout_boxes(payload: Any, min_score: float, max_boxes: int = 512) -> list[dict[str, Any]]:
+    """Boxes from a layout service answer, in reading order. Two shapes are understood:
+
+    * the HTTP answer of a PaddleX-served detection pipeline, as PaddleX documents it for ``POST
+      /object-detection``: ``result.detectedObjects[]`` with ``bbox`` (x1, y1, x2, y2), ``categoryName``,
+      ``score``;
+    * PaddleX's Python/CLI result format for its layout modules — ``boxes[]`` with ``label``, ``score``,
+      ``coordinate`` and, for PP-DocLayoutV3, ``order`` — anywhere under ``res`` / ``result``. PaddleX does
+      not serve this shape over HTTP itself; it is what an operator's own thin wrapper would return.
+
+    Every number must be finite; anything else raises ValueError (the caller answers 502, nothing is guessed)."""
     node = payload
     for key in ("result", "res"):
         if isinstance(node, dict) and isinstance(node.get(key), dict):
@@ -315,6 +322,12 @@ def parse_layout_boxes(payload: Any, min_score: float) -> list[dict[str, Any]]:
     raw = node.get("boxes") if isinstance(node, dict) and isinstance(node.get("boxes"), list) else node.get("detectedObjects") if isinstance(node, dict) else None
     if not isinstance(raw, list):
         raise ValueError("no boxes[] or detectedObjects[] list in the layout service answer")
+    if len(raw) > max_boxes:
+        raise ValueError(f"the layout service reported {len(raw)} boxes; the limit is pipelines.ocr.layout.max_boxes={max_boxes}")
+
+    def num(v: Any) -> bool:
+        return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
     out = []
     for i, b in enumerate(raw):
         if not isinstance(b, dict):
@@ -322,14 +335,17 @@ def parse_layout_boxes(payload: Any, min_score: float) -> list[dict[str, Any]]:
         coord = b.get("coordinate", b.get("bbox"))
         label = b.get("label", b.get("categoryName"))
         score = b.get("score", 1.0)
-        if not (isinstance(coord, list) and len(coord) == 4 and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in coord)) or not isinstance(label, str):
-            raise ValueError(f"box {i} has no [x1, y1, x2, y2] coordinate or no label")
-        if isinstance(score, (int, float)) and score < min_score:
+        if not (isinstance(coord, list) and len(coord) == 4 and all(num(v) for v in coord)) or not isinstance(label, str):
+            raise ValueError(f"box {i} has no finite [x1, y1, x2, y2] coordinate or no label")
+        if not num(score):
+            raise ValueError(f"box {i} has a non-finite or non-numeric score")
+        if score < min_score:
             continue
         x1, y1, x2, y2 = (float(v) for v in coord)
         if x2 <= x1 or y2 <= y1:
             raise ValueError(f"box {i} has an empty area")
-        out.append({"bbox": [x1, y1, x2, y2], "label": label.strip().lower(), "score": float(score), "order": b.get("order") if isinstance(b.get("order"), int) else None})
+        order = b.get("order")
+        out.append({"bbox": [x1, y1, x2, y2], "label": label.strip().lower(), "score": float(score), "order": order if isinstance(order, int) and not isinstance(order, bool) else None})
     if all(b["order"] is not None for b in out):
         out.sort(key=lambda b: b["order"])  # the layout model's own reading order
     else:
@@ -337,32 +353,87 @@ def parse_layout_boxes(payload: Any, min_score: float) -> list[dict[str, Any]]:
     return out
 
 
-def crop_regions(image_url: str, boxes: list[dict[str, Any]], cfg: OcrPipelineConfig) -> list[dict[str, Any]]:
-    """Crop each recognisable box out of the page (PNG, inline). Needs Pillow (the ``ocr-layout`` extra)."""
+_PAGE_FORMATS = frozenset({"PNG", "JPEG", "WEBP", "GIF", "BMP", "TIFF"})
+
+
+def open_page(image_url: str, cfg: OcrPipelineConfig) -> Any:
+    """Open the page **without decoding it** and refuse it by its header dimensions when the decoded size
+    would exceed ``pipelines.ocr.layout.max_page_pixels``. Needs Pillow (the ``ocr-layout`` extra)."""
     try:
         from PIL import Image
     except ImportError as e:  # pragma: no cover - exercised only without the extra
         raise ProtocolError("layout=true needs the optional dependency: pip install 'modelsaar[ocr-layout]'", status=501, code="layout_unavailable") from e
     import io
 
+    limit = cfg.layout.max_page_pixels
+    too_large = "image_too_large"
     try:
-        page = Image.open(io.BytesIO(base64.b64decode(image_url.split(",", 1)[1])))
-        page.load()
+        page = Image.open(io.BytesIO(base64.b64decode(image_url.split(",", 1)[1])))  # reads the header only
+        w, h = page.size
+    except Image.DecompressionBombError as e:
+        raise ProtocolError(f"image: declared dimensions exceed the decoder's safety limit; the limit here is pipelines.ocr.layout.max_page_pixels={limit}", status=413, code=too_large, param="image") from e
     except Exception as e:  # noqa: BLE001 - any decoder failure is the caller's image
-        raise _bad(f"image cannot be decoded for cropping: {e.__class__.__name__}", "image") from e
+        raise _bad(f"image cannot be read for the layout stage: {e.__class__.__name__}", "image") from e
+    if page.format not in _PAGE_FORMATS:
+        raise _bad(f"image format {page.format!r} is not accepted for the layout stage", "image", "unsupported_content_type")
+    if w <= 0 or h <= 0 or w * h > limit:
+        raise ProtocolError(
+            f"image: {w}x{h} = {w * h} pixels once decoded; the limit is pipelines.ocr.layout.max_page_pixels={limit} (nothing was decoded)",
+            status=413, code=too_large, param="image",
+        )  # fmt: skip
+    return page
+
+
+def crop_regions(page: Any, boxes: list[dict[str, Any]], cfg: OcrPipelineConfig) -> list[dict[str, Any]]:
+    """Crop each recognisable box out of ``page`` (from :func:`open_page`) as an inline PNG. Every bound is
+    checked before the allocation it protects: the number of regions and the summed crop area before the
+    page is decoded or anything is cropped, the summed encoded size before each crop is kept."""
+    import io
+
+    lc = cfg.layout
     w, h = page.size
-    regions = []
+    plan: list[dict[str, Any]] = []
+    area = 0
+    n_rec = 0
     for i, b in enumerate(boxes):
-        if b["label"] in cfg.layout.skip_labels:
-            regions.append({"id": str(i), "label": b["label"], "bbox": b["bbox"], "skipped": True})
+        if b["label"] in lc.skip_labels:
+            plan.append({"id": str(i), "label": b["label"], "bbox": b["bbox"], "skipped": True})
             continue
-        task = cfg.layout.label_tasks.get(b["label"], "text")
+        task = lc.label_tasks.get(b["label"], "text")
         if task not in cfg.task_prompts:
             raise _bad(f"pipelines.ocr.layout.label_tasks maps {b['label']!r} to unknown task {task!r}", "layout", status=500)
-        x1, y1, x2, y2 = max(0, int(b["bbox"][0])), max(0, int(b["bbox"][1])), min(w, int(b["bbox"][2] + 0.999)), min(h, int(b["bbox"][3] + 0.999))
+        x1, y1 = max(0, math.floor(b["bbox"][0])), max(0, math.floor(b["bbox"][1]))
+        x2, y2 = min(w, math.ceil(b["bbox"][2])), min(h, math.ceil(b["bbox"][3]))
         if x2 <= x1 or y2 <= y1:
             raise ValueError(f"box {i} lies outside the {w}x{h} page")
+        area += (x2 - x1) * (y2 - y1)
+        n_rec += 1
+        plan.append({"id": str(i), "label": b["label"], "bbox": b["bbox"], "task": task, "prompt": cfg.task_prompts[task], "_rect": (x1, y1, x2, y2)})
+    if n_rec > cfg.max_regions:
+        raise ProtocolError(f"the layout service reported {n_rec} recognisable regions; the limit is pipelines.ocr.max_regions={cfg.max_regions}", status=413, code="layout_regions")
+    if area > lc.max_crop_pixels_total:
+        raise ProtocolError(
+            f"the regions to crop add up to {area} pixels; the limit is pipelines.ocr.layout.max_crop_pixels_total={lc.max_crop_pixels_total} (nothing was cropped)",
+            status=413, code="layout_budget_exceeded",
+        )  # fmt: skip
+    if not n_rec:
+        return plan
+    try:
+        page.load()  # the one full decode, bounded by max_page_pixels
+    except Exception as e:  # noqa: BLE001
+        raise _bad(f"image cannot be decoded for cropping: {e.__class__.__name__}", "image") from e
+    total = 0
+    for r in plan:
+        rect = r.pop("_rect", None)
+        if rect is None:
+            continue
         buf = io.BytesIO()
-        page.crop((x1, y1, x2, y2)).convert("RGB").save(buf, format="PNG")
-        regions.append({"id": str(i), "label": b["label"], "bbox": b["bbox"], "task": task, "prompt": cfg.task_prompts[task], "image": "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()})
-    return regions
+        page.crop(rect).convert("RGB").save(buf, format="PNG")
+        total += buf.tell()
+        if total > lc.max_crop_bytes_total:
+            raise ProtocolError(
+                f"the encoded regions exceed pipelines.ocr.layout.max_crop_bytes_total={lc.max_crop_bytes_total} bytes at region {r['id']}; nothing was recognised",
+                status=413, code="layout_budget_exceeded",
+            )  # fmt: skip
+        r["image"] = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+    return plan

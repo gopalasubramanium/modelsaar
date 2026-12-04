@@ -12,9 +12,9 @@ model quality and not behaviour on real hardware. No GX10, no production service
 | `install-check.txt` | `scripts/install-check.sh` — clean wheel build and install into a fresh venv (`modelsaar 0.2.0`), loopback default, 0600 keys, one routed request, scheme-1 state DB opened by this build | PASS |
 | `container-note.txt` | `docker info` | no Docker daemon in this container: `scripts/compose-smoke.sh` and the image build are **NOT RUN** here (CI job `container` runs them) |
 
-Also run at the same revision: `pytest` (401 collected; 6 sandbox tests skipped here for lack of
+Also run at the same revision: `pytest` (405 collected; 6 sandbox tests skipped here for lack of
 bubblewrap/Docker, as in earlier container runs), `ruff check src tests`, `modelsaar eval --mode simulated
---limit 12`, `python site/build.py` + `python site/check_site.py` (32 pages, test count 401 consistent).
+--limit 12`, `python site/build.py` + `python site/check_site.py` (32 pages, test count 405 consistent).
 
 In the simulated judge run the judge's agreement with the exact scorers is low (0.2) and the report says
 "do not use these verdicts" — expected: the scripted judge does not understand the tasks. It demonstrates
