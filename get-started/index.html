@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=e06f6e59">
+<link rel="stylesheet" href="/assets/site.css?v=cc6bae17">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Get started", "description": "Prerequisites, installation, first request and client connection for ModelSaar on macOS, Linux and WSL.", "url": "https://modelsaar.com/get-started/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "Get started", "item": "https://modelsaar.com/get-started/"}]}</script>
 </head>
 <body>
@@ -60,7 +60,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
   <ul>
     <li><strong>An inference backend with at least one model.</strong> Ollama is the first-class path: <code>ollama serve</code> running and a model pulled (for example <code>ollama pull gemma4:e4b</code>). Any OpenAI-compatible server (vLLM, llama.cpp server, LM Studio) also works; you will declare its models in the config. ModelSaar never downloads models and never accepts a model's licence for you.</li>
     <li><strong>Python 3.10 or newer is helpful but not required.</strong> The one-line installer uses your <code>uv</code> or <code>pipx</code> if you have one; otherwise it creates its own virtual environment with your Python 3.10+, and if your Python cannot do that (no <code>python3-venv</code> on Debian/Ubuntu, or an older Python) it downloads one pinned, checksum-verified <code>uv</code> binary into <code>~/.local/share/modelsaar</code> and lets it create the environment. Nothing is installed into the operating system's Python and <code>sudo</code> is never used.</li>
-    <li><strong>macOS (Apple silicon or Intel), Linux, or Windows through WSL2.</strong> macOS arm64 and Linux x86_64 are the platforms the project has actually run on; native Windows is untested.</li>
+    <li><strong>macOS (Apple silicon or Intel), Linux, or Windows through WSL2.</strong> macOS arm64, Linux x86_64 and Linux arm64 are the platforms the project has actually run on; native Windows is untested.</li>
     <li><strong>Hardware:</strong> whatever your backend needs for the models you chose. ModelSaar itself is a small Python process.</li>
   </ul>
 </section>
@@ -118,7 +118,7 @@ API key:   msk_…  (the line printed by the command above)</code></pre></div><p
 <section aria-labelledby="ops-title">
   <h2 id="ops-title">Running it day to day</h2>
   <dl>
-    <dt>Keep it running</dt><dd>Run <code>modelsaar serve</code> under your service manager; a <code>launchd</code> plist and a <code>systemd</code> unit are in <a href="https://github.com/gopalasubramanium/modelsaar/tree/e06f6e595cd49f6ed0958ebd186fb80bc82ee842/examples"><code>examples/</code></a>. Docker Compose is documented in <a href="/docs/installation/">Installation</a> (gateway only; models stay with your runtime).</dd>
+    <dt>Keep it running</dt><dd>Run <code>modelsaar serve</code> under your service manager; a <code>launchd</code> plist and a <code>systemd</code> unit are in <a href="https://github.com/gopalasubramanium/modelsaar/tree/cc6bae177dc1afdcda8e88288176e190a0545d55/examples"><code>examples/</code></a>. Docker Compose is documented in <a href="/docs/installation/">Installation</a> (gateway only; models stay with your runtime).</dd>
     <dt>Stop / restart</dt><dd>Ctrl-C in the terminal, or your service manager's stop/restart. Configuration changes need a restart; in-flight requests finish on the old config.</dd>
     <dt>Update</dt><dd>Re-run the same installer command. With an existing configuration it upgrades in place: nothing is re-initialised, the new revision is validated against your configuration before it becomes current, the previous environment is kept for rollback, and on Linux a <code>modelsaar.service</code> user unit that belongs to the installation is restarted and checked at the address it actually listens on (details in <a href="/docs/installation/">Installation</a>). With uv/pipx re-run the install command with the new commit. Then <code>modelsaar config validate</code> and <code>modelsaar doctor</code>. Keys and state are untouched; evidence from an older evidence scheme is kept but not used until you re-probe.</dd>
     <dt>Troubleshoot</dt><dd><code>modelsaar doctor</code> first; then <code>modelsaar decisions --limit 10</code> for the last routing records and <code>modelsaar explain -m "…" [--tools --image --json-schema]</code> to dry-run a request. More in <a href="/docs/troubleshooting/">Troubleshooting</a>.</dd>
@@ -137,7 +137,7 @@ API key:   msk_…  (the line printed by the command above)</code></pre></div><p
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/e06f6e595cd49f6ed0958ebd186fb80bc82ee842">e06f6e595cd4</a> on 2026-12-04. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0">v0.2.0</a> (commit 31b8dc68de6a), which the installer pins.</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/cc6bae177dc1afdcda8e88288176e190a0545d55">cc6bae177dc1</a> on 2026-12-04. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0">v0.2.0</a> (commit 31b8dc68de6a), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -149,6 +149,6 @@ API key:   msk_…  (the line printed by the command above)</code></pre></div><p
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=e06f6e59" defer></script>
+<script src="/assets/site.js?v=cc6bae17" defer></script>
 </body>
 </html>

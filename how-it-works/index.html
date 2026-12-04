@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=e06f6e59">
+<link rel="stylesheet" href="/assets/site.css?v=cc6bae17">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "How it works", "description": "How ModelSaar turns a chat request into a routing decision: requirements, hard filters, evidence-based ranking, continuity and the decision record.", "url": "https://modelsaar.com/how-it-works/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "How it works", "item": "https://modelsaar.com/how-it-works/"}]}</script>
 </head>
 <body>
@@ -106,7 +106,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 
 <section aria-labelledby="req-title">
   <h2 id="req-title">1. Requirements</h2>
-  <p>The whole request body is analysed structurally (<code>routing/requirements.py</code>): message roles; text, image and audio parts (typed — unknown part types such as <code>audio_url</code>, <code>video_url</code> or <code>file</code> are rejected with <code>400 unsupported_content_type</code> before anything is sent anywhere); tools and <code>tool_choice</code>; <code>response_format</code> (JSON object or strict schema); outstanding tool-call ids from the last assistant turn; <code>reasoning_content</code> that implies continuation state; and a conservative token budget — input estimate (chars/3 for Latin text, 1 token per CJK character, plus per-message, per-tool and per-image overheads, +5 %), the requested output allowance, and a reasoning allowance for deployments that can think.</p>
+  <p>The whole request body is analysed structurally (<code>routing/requirements.py</code>): message roles; text, image, audio (<code>input_audio</code>) and — from 0.2 — inline <code>video_url</code> parts (typed: unknown part types such as <code>audio_url</code> or <code>file</code>, and video that is not an inline <code>data:video/…</code> URL, are rejected with <code>400 unsupported_content_type</code> before anything is sent anywhere); tools and <code>tool_choice</code>; <code>response_format</code> (JSON object or strict schema); outstanding tool-call ids from the last assistant turn; <code>reasoning_content</code> that implies continuation state; and a conservative token budget — input estimate (chars/3 for Latin text, 1 token per CJK character, plus per-message, per-tool and per-image overheads, +5 %), the requested output allowance, and a reasoning allowance for deployments that can think.</p>
   <p>Deterministic multi-label task signals (conversation, coding, agent, math, extraction, summarization, translation, rag, decision, document_vision) give a primary task label. An <em>optional</em> local classifier can refine the label when the deterministic result is ambiguous; it has bounded input, a strict JSON schema, a timeout and a deterministic fallback, and it must be a local deployment unless you opt in twice (<code>routing.classifier.allow_remote</code> and <code>security.locality_mode: allow_remote</code>). It can only change the task label — never policy, endpoints or eligibility.</p>
 </section>
 
@@ -155,7 +155,12 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
       <tr><td><code>POST /v1/embeddings</code></td><td>supported with the contract above</td></tr>
       <tr><td><code>/healthz</code>, <code>/readyz</code></td><td>supported (ready = at least one healthy deployment)</td></tr>
       <tr><td><code>/admin/status</code>, <code>/admin/decisions</code>, <code>/admin/explain</code>, <code>/admin/refresh</code>, <code>/admin/probe</code>, <code>/admin/ui</code></td><td>admin key only</td></tr>
-      <tr><td>Responses API, Anthropic Messages, audio/video input, OCR and decision-model pipelines</td><td>not implemented (explicit 501 / 400)</td></tr>
+      <tr><td><code>POST /v1/responses</code> (OpenAI Responses, stateless subset) and <code>POST /v1/messages</code> (Anthropic Messages)</td><td>supported from 0.2 as fail-closed translations onto the same routing path: a field that cannot be represented is refused, not dropped. <strong>Exercised live</strong> on 2026-12-05 with plain requests through the official OpenAI and Anthropic Python SDKs, and fixture-tested (streaming, tools and images over these two protocols: fixture only)</td></tr>
+      <tr><td>Stored Responses: <code>store: true</code>, <code>previous_response_id</code>, <code>GET</code>/<code>DELETE /v1/responses/{id}</code></td><td>off by default (<code>400</code> / <code>501</code>); with the opt-in local response store they are real state, scoped to the calling key. Fixture-tested only — live, only the default refusal was observed</td></tr>
+      <tr><td><code>POST /v1/decisions</code>, <code>/v1/guardrails</code>, <code>/v1/ocr</code>, <code>/v1/vote</code>, <code>/v1/feedback</code></td><td>supported from 0.2 for deployments with the matching role or capability; guardrail, OCR, vote and feedback are <strong>fixture-tested only</strong>, <code>/v1/decisions</code> also had one three-request live smoke test (2026-10-28)</td></tr>
+      <tr><td>Audio input (<code>input_audio</code>), inline video (<code>video_url</code>), image/audio/video embedding items</td><td>routed only to deployments whose capability is established (audio: probe or declaration; video and multimodal embeddings: declared, on runtimes that document the wire form — not through Ollama). Fixture-tested only</td></tr>
+      <tr><td><code>/admin/lifecycle</code>, <code>/admin/learning</code></td><td>admin key only; act only when the opt-in feature is configured. Fixture-tested only</td></tr>
+      <tr><td><code>POST /v1/completions</code>, the Conversations API, background Responses, hosted tools</td><td>not implemented (explicit <code>501</code> / <code>400</code>)</td></tr>
       <tr><td>Ollama path: <code>tool_choice=required/named</code>, remote image URLs, <code>logit_bias</code>, <code>n</code>, <code>logprobs</code></td><td>rejected with blockers (documented Ollama limits), never silently altered</td></tr>
     </tbody>
   </table></div>
@@ -168,7 +173,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/e06f6e595cd49f6ed0958ebd186fb80bc82ee842">e06f6e595cd4</a> on 2026-12-04. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0">v0.2.0</a> (commit 31b8dc68de6a), which the installer pins.</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/cc6bae177dc1afdcda8e88288176e190a0545d55">cc6bae177dc1</a> on 2026-12-04. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0">v0.2.0</a> (commit 31b8dc68de6a), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -180,6 +185,6 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=e06f6e59" defer></script>
+<script src="/assets/site.js?v=cc6bae17" defer></script>
 </body>
 </html>

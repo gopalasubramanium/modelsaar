@@ -1,0 +1,123 @@
+<!doctype html>
+<!--
+ModelSaar. Created by Gopala Subramanium: https://me.sgopala.com
+Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
+-->
+<html lang="en" data-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Release notes: 0.2.0 · ModelSaar</title>
+<meta name="description" content="What ModelSaar 0.2.0 adds, how to upgrade and roll back, and what was and was not verified.">
+<meta name="author" content="Gopala Subramanium">
+<link rel="canonical" href="https://modelsaar.com/docs/releases/v0.2.0/">
+
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="ModelSaar">
+<meta property="og:title" content="Release notes: 0.2.0 · ModelSaar">
+<meta property="og:description" content="What ModelSaar 0.2.0 adds, how to upgrade and roll back, and what was and was not verified.">
+<meta property="og:url" content="https://modelsaar.com/docs/releases/v0.2.0/">
+<meta property="og:image" content="https://modelsaar.com/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="ModelSaar — one address for your local AI">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Release notes: 0.2.0 · ModelSaar">
+<meta name="twitter:description" content="What ModelSaar 0.2.0 adds, how to upgrade and roll back, and what was and was not verified.">
+<meta name="twitter:image" content="https://modelsaar.com/assets/og.png">
+<meta name="theme-color" content="#0f5c50">
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/assets/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="sitemap" type="application/xml" href="/sitemap.xml">
+<link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/site.css?v=cc6bae17">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Release notes: 0.2.0", "description": "What ModelSaar 0.2.0 adds, how to upgrade and roll back, and what was and was not verified.", "url": "https://modelsaar.com/docs/releases/v0.2.0/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "releases", "item": "https://modelsaar.com/docs/releases/"}, {"@type": "ListItem", "position": 4, "name": "Release notes: 0.2.0", "item": "https://modelsaar.com/docs/releases/v0.2.0/"}]}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <a class="wordmark" href="/" aria-label="ModelSaar home">
+    <svg class="mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" focusable="false"><path d="M3 6h7l4 8-4 8H3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="M14 14h11" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M10 6h5M10 22h5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" opacity=".45"/></svg>
+    <span>ModelSaar</span>
+  </a>
+  <nav class="main-nav" aria-label="Main">
+    <ul id="nav-list"><li><a href="/get-started/">Get started</a></li><li><a href="/how-it-works/">How it works</a></li><li><a href="/integrations/">Integrations</a></li><li><a href="/docs/" aria-current="page">Docs</a></li><li><a href="/benchmarks/">Benchmarks</a></li><li><a href="/privacy/">Privacy</a></li><li><a href="/roadmap/">Roadmap</a></li><li><a href="https://github.com/gopalasubramanium/modelsaar" rel="noopener">Source on GitHub</a></li></ul>
+  </nav>
+</header>
+<main id="main" class="docs">
+<nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Release notes: 0.2.0</li></ol></nav>
+<article class="doc"><header class="doc-head"><h1>Release notes: 0.2.0</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/cc6bae177dc1afdcda8e88288176e190a0545d55/docs/releases/v0.2.0.md"><code>docs/releases/v0.2.0.md</code></a> at commit <code>cc6bae177dc1</code>. The repository file is authoritative.</p></header><p>First stable version tag. The package remains alpha-classified: 0.2.0 adds a large set of <strong>additive or
+opt-in</strong> surfaces to the 0.1 gateway, and most of them have so far been verified against controlled fixture
+backends, not on real models. <code>docs/roadmap-matrix.md</code> in the tagged tree lists the evidence level of every
+item; the summary below repeats the limits.</p>
+<h2 id="upgrade-notes">Upgrade notes</h2>
+<ul>
+<li>A 0.1 configuration loads unchanged (<code>CONFIG_VERSION</code> 1). No default behaviour changes: every new feature is
+  off until configured or addressed by its own endpoint.</li>
+<li>The state database gains tables only when an opt-in feature is first used; rolling back to 0.1 leaves them
+  unused.</li>
+<li><code>/v1/responses</code> and <code>/v1/messages</code> used to answer <code>501</code>; they now answer real requests. Clients that probed
+  for <code>501</code> will see <code>200</code>/<code>400</code> instead.</li>
+</ul>
+<h2 id="added">Added</h2>
+<ul>
+<li><strong>Protocols</strong> — <code>POST /v1/responses</code> (stateless subset; stateful <code>store</code> / <code>previous_response_id</code> /
+  <code>GET</code>·<code>DELETE /v1/responses/{id}</code> through an opt-in local response store) and <code>POST /v1/messages</code>
+  (Anthropic Messages), both as fail-closed translations onto the chat path with the same routing, admission
+  and commitment rules. Hosted tools, the Conversations API, background runs, thinking budgets and similar
+  provider-hosted features are refused with typed <code>400</code>s before any backend is contacted.</li>
+<li><strong>Token counts and served context</strong> — chat-template-exact counts for vLLM and llama.cpp; served context from
+  vLLM, llama.cpp and Ollama (<code>/api/ps</code> on the residency refresh, <code>default_context_length</code>, opt-in
+  <code>remember_served_context</code>); <code>doctor</code> fails when the runtime serves less context than configured.</li>
+<li><strong>Managed lifecycle (opt-in)</strong> — explicit load/unload under leases and locks (<code>modelsaar lifecycle</code>);
+  llama-swap residency and per-model unload. No automatic eviction.</li>
+<li><strong>Pipelines</strong> — <code>POST /v1/guardrails</code> (judge verdicts), <code>POST /v1/ocr</code> (recognition; optional layout stage
+  through an operator-run layout service, with explicit decoded-page and crop budgets), <code>POST /v1/vote</code> and
+  guardrail ensembles (bounded voting over closed choices), audio input with an <code>audio_in</code> probe, inline video
+  input and image/audio/video embedding items on the request forms vLLM documents.</li>
+<li><strong>Routing options (opt-in)</strong> — cascades with structural escalation; replica scheduling across hosts;
+  adaptive learning from outcomes with holdout-gated activation, rollback and purge (<code>modelsaar learn</code>).</li>
+<li><strong>Evaluation</strong> — <code>modelsaar judge</code>, an optional LLM-judge pass as a separate, disclosed report. The harness
+  and scorers are unchanged.</li>
+<li><strong>Release mechanics</strong> — sdist and wheel are installed fresh and exercised before publication; the container
+  image is published for linux/amd64 and linux/arm64, each built and smoke-tested on a native runner.</li>
+</ul>
+<h2 id="what-the-evidence-does-and-does-not-show">What the evidence does and does not show</h2>
+<ul>
+<li>Shown: contract behaviour against scripted fixture backends over real HTTP (405 tests in CI on Python 3.10,
+  3.12 and 3.13); wire compatibility of <code>/v1/responses</code> and <code>/v1/messages</code> with the official <code>openai</code> and
+  <code>anthropic</code> Python SDKs; fresh installs from the built wheel and sdist; the installer on a real systemd user
+  unit (x86_64 and arm64).</li>
+<li>Not shown: quality or benefit of any new feature on real models; real Granite Guardian, GLM-OCR, audio,
+  video or multimodal-embedding models; a real vLLM, llama.cpp, llama-swap or PaddleX service; real agent
+  clients on the new protocols. Each gap is a NOT RUN row in <code>docs/roadmap-matrix.md</code>.</li>
+<li>Blocked by the runtime: multimodal embeddings and video through Ollama. Not planned: hosted tools, a layout
+  model inside the gateway, free-text ensembles, a cluster scheduler, automatic model eviction or downloads.</li>
+</ul>
+<h2 id="artifacts">Artifacts</h2>
+<p>Source: tag <code>v0.2.0</code>. PyPI <code>modelsaar==0.2.0</code> and <code>ghcr.io/gopalasubramanium/modelsaar:v0.2.0</code> are published by
+the release workflow of this tag; their actual state is recorded in the GitHub release text.</p></article>
+</main>
+<footer class="foot">
+  <div class="foot-grid">
+    <div>
+      <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
+      <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/cc6bae177dc1afdcda8e88288176e190a0545d55">cc6bae177dc1</a> on 2026-12-04. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0">v0.2.0</a> (commit 31b8dc68de6a), which the installer pins.</p>
+    </div>
+    <ul class="foot-links">
+      <li><a href="/get-started/">Get started</a></li>
+      <li><a href="/docs/">Documentation</a></li>
+      <li><a href="/benchmarks/">Benchmarks and evidence</a></li>
+      <li><a href="/privacy/">Privacy</a></li>
+      <li><a href="https://github.com/gopalasubramanium/modelsaar/issues">Report a problem</a></li>
+      <li><a href="/llms.txt">llms.txt</a></li>
+    </ul>
+  </div>
+</footer>
+<script src="/assets/site.js?v=cc6bae17" defer></script>
+</body>
+</html>
