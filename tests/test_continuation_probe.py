@@ -31,6 +31,18 @@ def test_probeable_set_matches_probe_names():
 
     assert _PROBEABLE == PROBE_NAMES - {"latency"}
     assert "continuation" in PROBE_NAMES
+    # The CLI offers exactly the probes that exist: every name the 422 remedy recommends
+    # (`modelsaar probe <id> --which <capability>`) must parse, e.g. `--which audio_in`.
+    from modelsaar.cli import build_parser
+
+    parser = build_parser()
+    for name in sorted(PROBE_NAMES):
+        assert parser.parse_args(["probe", "ollama/x", "--which", name]).which == [name]
+    assert parser.parse_args(["probe", "ollama/x", "--which", "audio_in", "continuation"]).which == ["audio_in", "continuation"]
+    import pytest
+
+    with pytest.raises(SystemExit):
+        parser.parse_args(["probe", "ollama/x", "--which", "not_a_probe"])
 
 
 def test_probe_sends_the_reasoning_history_shape(gateway, fake):
