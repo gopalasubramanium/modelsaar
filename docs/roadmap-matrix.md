@@ -1,0 +1,60 @@
+# Acceptance and roadmap matrix
+
+One tracked table for (1) the original first-release acceptance (build prompt §15/§17, milestones A–D)
+and (2) the later roadmap. Scope is kept separate on purpose: the first release is the alpha that
+`v0.1.0-rc.*` candidates were cut from; roadmap rows are later work and say exactly what kind of evidence
+they have. Evidence levels: **F** fixture-tested in CI (controlled fake backend, real HTTP), **S** real
+client library or installed entry point against simulated models, **L** live on real models/hardware,
+**NOT RUN** runnable procedure exists but was not executed. Rows changed on branch `roadmap/v0.2` are
+marked ◆ with the commit that introduced them (see `CHANGELOG.md`).
+
+## 1. First release — milestones A–D (build prompt §17)
+
+| milestone | state | evidence |
+|---|---|---|
+| A — grounded design (ADR, references, API contract) | done | `docs/decisions/ADR-001-build-vs-adapt.md`, `docs/research/*` (2026-10-11) |
+| B — working gateway (config, discovery, registry, filters, deterministic routing, chat, streaming, embeddings, source install) | done | F: `tests/test_acceptance.py`; L: GX10 runs 2026-10-11 … 2026-10-24 (`docs/live-runs/`) |
+| C — classifier (optional, chat and decision-model modes), ranking, inspection, affinity, admission, timeouts/cancellation/failover, privacy defaults | done; classifier stays **off** by default (the 2026-10-25 comparison failed its timeout criteria) | F; L: `docs/live-runs/2026-10-25-gx10-classifier-comparison/` |
+| D — init/doctor, client config, docs, CI, evaluation, adversarial tests, real-environment checks | done with labelled gaps (below) | CI green on `main` `6e3c2ea1`; three independent reviews |
+
+### §15 acceptance cases
+
+All nineteen cases map to named tests in `docs/verification-report.md` ("Acceptance cases → tests") and
+pass in CI (F). Live evidence beyond fixtures, and the remaining gaps:
+
+| case | beyond fixtures | open gap |
+|---|---|---|
+| one healthy model; no eligible model; tool task; strict schema; large context; classifier failure; no session id; failover before commit; stream failure after commit; shared-pool admission; evidence invalidation; malicious destination; two callers | L for routing, tools, schema, streaming, session pinning (GX10, Ollama 0.32.13 → 0.40.5) | fault-injection cases are fixture-only by nature |
+| image input | L (vision routed to vision-capable deployments, 2026-10-11) | — |
+| outstanding tool results / continuation | L: Open WebUI tool round trip and Odysseus `reasoning_content` follow-up against `v0.1.0-rc.1` (2026-10-29, override); rc.2 `continuation` probe live once (`docs/live-runs/2026-10-29-rc2-continuation-probe/`, PR #24) | an Odysseus follow-up turn on a probed (no-override) deployment: NOT RUN |
+| embedding fallback | F only | real-model embeddings: NOT RUN |
+| offline / local-only | F (fixture-scoped claim) | network-blocked run on real hardware: NOT RUN |
+| fresh install / uninstall | S: installer job on a real systemd user unit (x86_64, arm64); L: owner's Mac and GX10 | — |
+| named clients (§7) | L: Open WebUI and Odysseus chat/tool turns | OpenClaw, OpenCode, Hermes Agent real-client workflows: NOT RUN (guides are documented + fixture-level wire checks) |
+| backends (§7) | L: Ollama | vLLM / llama.cpp real server: NOT RUN (generic adapter is F) |
+
+Explicit first-release non-goals (unchanged): no agent framework, RAG platform, training system or
+Kubernetes distribution; the gateway executes no tools, fetches no media, downloads no models, and never
+falls back to a cloud service.
+
+## 2. Roadmap (after the first release)
+
+| # | item | state | evidence | not established / next gate |
+|---|---|---|---|---|
+| R1 | Decision-model adapters: classifier `mode: decision`, `POST /v1/decisions` | done, opt-in (`v0.1.0-rc.1`) | F; L: 3-request smoke (2026-10-28) | answer quality; classifier benefit |
+| R2 | `continuation` probe + corrected 422 remedy | done (`v0.1.0-rc.2`) | F; L once (PR #24, merged into this branch as `d14e111`) | semantic use of replayed reasoning |
+| R3 | Measured Routing Quality | done (Stage A–C, 2026-10-14 … 10-24) | L: `docs/live-runs/2026-10-1{4,5,6}-*`, `2026-10-24-gx10-stage-c/` | reasoning-budget sensitivity run: NOT RUN |
+| R4 ◆ | Responses API (stateless subset, fail-closed) | **implemented** | F: `tests/test_protocol_translations.py`; S: official `openai` SDK via `scripts/protocol_sdk_check.py` | real model; Codex-style agent client: NOT RUN |
+| R5 ◆ | Anthropic Messages (fail-closed translation) | **implemented** | F; S: official `anthropic` SDK (same script) | real model; Claude-Code-style client: NOT RUN |
+| R6 | Exact tokenization for more runtimes; served-context detection | pending on this branch | — | — |
+| R7 | Managed model lifecycle under leases and locks; llama-swap composition | pending on this branch | — | — |
+| R8 | Guardrail and OCR pipelines as separate results | pending on this branch | — | — |
+| R9 | Audio/video inputs; multimodal embeddings | pending on this branch | — | — |
+| R10 | Cascades/ensembles; distributed scheduling | pending on this branch | — | — |
+| R11 | Opt-in adaptive learning (versioning, holdout, privacy, rollback) | pending on this branch | — | — |
+| R12 | Optional LLM-judge scorers | pending on this branch | — | — |
+| R13 | PyPI package and container image | **staged, not executed** — needs separate release authority | `release.yml` (stable tags only) | owner: Trusted Publisher + `pypi` environment, then a stable tag |
+| R14 | Stable release / installer pin move / production GX10 cutover | **staged, not executed** | `docs/release.md` | owner decisions |
+
+Backlog rows that are not features (`docs/backlog-post-alpha.md`): macOS sandbox default, recorded
+real-client workflows, real-model embeddings, vLLM/llama.cpp live run, website copy.

@@ -27,6 +27,12 @@ from starlette.routing import Route
 from . import __version__
 from .adapters.base import AdapterError, UpstreamResponse, UpstreamStream
 from .config import Config
+from .protocol.anthropic import (
+    MessagesStreamTranslator,
+    chat_to_message,
+    error_to_anthropic,
+    messages_to_chat,
+)
 from .protocol.decisions import decision_answers_problem, parse_decisions_request
 from .protocol.openai import (
     ProtocolError,
@@ -34,6 +40,12 @@ from .protocol.openai import (
     parse_chat_request,
     parse_embeddings_request,
     sse_error_frame,
+)
+from .protocol.responses import (
+    ResponsesStreamTranslator,
+    chat_to_response,
+    error_to_responses,
+    responses_to_chat,
 )
 from .protocol.sse import SSEParser, StreamObserver, rewrite_model_field
 from .routing.admission import AdmissionRejected
@@ -135,11 +147,37 @@ async def chat_completions(request: Request) -> Response:
         state.requests_failed += 1
         return _json(e.status, e.body())
 
+    return await _chat_core(state, router, caller, dict(request.headers), body, req)
+
+
+async def _chat_core(
+    state: GatewayState,
+    router: Router,
+    caller: str,
+    req_headers: dict[str, str],
+    body: dict[str, Any],
+    req: Any,
+    protocol: str = "chat",
+    protocol_notes: list[str] | None = None,
+) -> Response:
+    """Route and dispatch one validated chat-completions body. Shared by ``/v1/chat/completions`` and by
+    the protocol translations (``/v1/responses``, ``/v1/messages``), which hand in an already translated
+    body: every protocol goes through the same eligibility, admission, failover and commitment rules."""
+
+    def _mark(dec: Decision) -> None:
+        if protocol != "chat":
+            dec.endpoint = protocol
+            dec.compat["protocol"] = f"{protocol}: translated to the chat path (stateless, fail-closed)"
+            if protocol_notes:
+                dec.compat["protocol_notes"] = "; ".join(protocol_notes)
+
     try:
-        dec = await router.route_chat(body, dict(request.headers), caller)
+        dec = await router.route_chat(body, req_headers, caller)
     except NoEligibleDeployment as e:
         state.requests_failed += 1
+        _mark(e.decision)
         return _no_eligible_response(e.decision)
+    _mark(dec)
 
     base_headers = {"X-ModelSaar-Request-Id": dec.request_id}
     attempts = 0
@@ -709,11 +747,95 @@ async def unsupported_protocol(request: Request) -> Response:
     return _json(
         501,
         error_body(
-            f"{request.url.path} is not implemented by ModelSaar 0.1 (Responses and Anthropic Messages are separate "
-            "protocol work). Use /v1/chat/completions. The gateway does not emulate stateful protocols.",
+            f"{request.url.path} is not implemented by ModelSaar. Use /v1/chat/completions, the stateless "
+            "/v1/responses subset or /v1/messages (docs/protocols.md). The gateway does not emulate stateful protocols.",
             code="unsupported_protocol",
         ),
     )
+
+
+# --------------------------------------------------------------------------- #
+# Protocol translations: Responses (stateless subset) and Anthropic Messages
+# --------------------------------------------------------------------------- #
+async def _translated_stream(inner: AsyncIterator[bytes], translator: Any) -> AsyncIterator[bytes]:
+    """Re-encode the gateway's own validated chat SSE as another protocol's events. The inner iterator is
+    ``_relay``: it owns commitment, occupancy and decision recording; a client disconnect or cancellation
+    propagates into it unchanged."""
+    parser = SSEParser()
+    try:
+        async for chunk in inner:
+            for ev in parser.feed(chunk):
+                if ev.kind == "done":
+                    for frame in translator.finish():
+                        yield frame
+                    continue
+                obj = ev.json()
+                if not isinstance(obj, dict):
+                    continue
+                frames = translator.error(obj) if "error" in obj and "choices" not in obj else translator.feed(obj)
+                for frame in frames:
+                    yield frame
+    finally:
+        aclose = getattr(inner, "aclose", None)
+        if aclose:
+            await aclose()
+
+
+async def _translated_endpoint(request: Request, protocol: str) -> Response:
+    state: GatewayState = request.app.state.gw
+    router = state.router
+    state.requests_total += 1
+    if protocol == "responses":
+        to_chat, from_chat, translator_cls = responses_to_chat, chat_to_response, ResponsesStreamTranslator
+
+        def err(status: int, payload: Any) -> Any:
+            return error_to_responses(payload)
+    else:
+        to_chat, from_chat, translator_cls = messages_to_chat, chat_to_message, MessagesStreamTranslator
+        err = error_to_anthropic
+    try:
+        caller = _require_caller(state, request)
+        body = await _read_json(request, state.cfg.server.max_request_bytes)
+        chat_body, ctx = to_chat(body)
+        req = parse_chat_request(chat_body)
+    except ProtocolError as e:
+        state.requests_failed += 1
+        return _json(e.status, err(e.status, e.body()))
+    resp = await _chat_core(state, router, caller, dict(request.headers), chat_body, req, protocol=protocol, protocol_notes=ctx.get("notes"))
+    keep = {k: v for k, v in resp.headers.items() if k.lower().startswith("x-modelsaar-") or k.lower() == "retry-after"}
+    if isinstance(resp, StreamingResponse):
+        return StreamingResponse(
+            _translated_stream(resp.body_iterator, translator_cls(ctx)),
+            status_code=200,
+            media_type="text/event-stream",
+            headers={**keep, "Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+    try:
+        payload = json.loads(bytes(resp.body))
+    except Exception:  # noqa: BLE001 - never forward an unparsed body under another protocol's name
+        payload = error_body("gateway produced an unreadable response", code="internal_error")
+        return _json(500, err(500, payload), keep)
+    if resp.status_code != 200:
+        return _json(resp.status_code, err(resp.status_code, payload), keep)
+    try:
+        return _json(200, from_chat(payload, ctx), keep)
+    except ValueError as e:
+        # The backend answered, but the answer cannot be represented faithfully in the requested protocol.
+        state.requests_failed += 1
+        bad = error_body(
+            f"backend answer cannot be represented as a {protocol} response: {e}",
+            code="upstream_bad_response",
+            modelsaar={"request_id": keep.get("x-modelsaar-request-id")},
+        )
+        return _json(502, err(502, bad), keep)
+
+
+async def responses_endpoint(request: Request) -> Response:
+    return await _translated_endpoint(request, "responses")
+
+
+async def messages_endpoint(request: Request) -> Response:
+    return await _translated_endpoint(request, "messages")
 
 
 # --------------------------------------------------------------------------- #
@@ -873,8 +995,10 @@ def build_app(cfg: Config, router: Router, auth: Auth, store: Store | None) -> S
             Route("/v1/embeddings", embeddings, methods=["POST"]),
             Route("/v1/decisions", decisions, methods=["POST"]),
             Route("/v1/models", list_models, methods=["GET"]),
-            Route("/v1/responses", unsupported_protocol, methods=["POST"]),
-            Route("/v1/messages", unsupported_protocol, methods=["POST"]),
+            Route("/v1/responses", responses_endpoint, methods=["POST"]),
+            Route("/v1/responses/{rest:path}", unsupported_protocol, methods=["GET", "POST", "DELETE"]),
+            Route("/v1/messages", messages_endpoint, methods=["POST"]),
+            Route("/v1/messages/{rest:path}", unsupported_protocol, methods=["GET", "POST"]),
             Route("/v1/completions", unsupported_protocol, methods=["POST"]),
             Route("/healthz", healthz, methods=["GET"]),
             Route("/readyz", readyz, methods=["GET"]),

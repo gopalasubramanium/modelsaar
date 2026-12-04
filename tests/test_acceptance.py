@@ -38,9 +38,12 @@ def test_auth_required_and_admin_separated(gateway):
 
 
 def test_unsupported_protocols_are_explicit(gateway):
-    for path in ("/v1/responses", "/v1/messages"):
-        r = gateway.client.post(path, json={"model": "auto", "input": "x"})
-        assert r.status_code == 501
+    # /v1/responses and /v1/messages are implemented as stateless, fail-closed translations
+    # (tests/test_protocol_translations.py). What stays unimplemented is still an explicit 501: legacy
+    # completions, and the stateful sub-resources (stored responses, batches, token counting).
+    for method, path in (("POST", "/v1/completions"), ("GET", "/v1/responses/resp_123"), ("POST", "/v1/messages/count_tokens"), ("POST", "/v1/messages/batches")):
+        r = gateway.client.request(method, path, json={"model": "auto", "input": "x"} if method == "POST" else None)
+        assert r.status_code == 501, path
         assert r.json()["error"]["code"] == "unsupported_protocol"
 
 
