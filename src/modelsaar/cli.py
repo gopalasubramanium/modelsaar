@@ -779,6 +779,14 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--json", action="store_true")
     s.set_defaults(fn=cmd_lifecycle)
 
+    s = sub.add_parser("judge", help="optional LLM-judge pass over rubric tasks (separate report; never merged into eval scores)")
+    s.add_argument("--judge", required=True, help="deployment id of the judge (an explicit id, not an alias)")
+    s.add_argument("--candidates", nargs="+", required=True, help="deployment ids whose answers are graded")
+    s.add_argument("--tasks", help="task file (default: the built-in fixtures)")
+    s.add_argument("--limit", type=int, default=0)
+    s.add_argument("--out", help="write the JSON report here")
+    s.set_defaults(fn=lambda a: __import__("modelsaar.evaluation.judge", fromlist=["run_judge_cli"]).run_judge_cli(a))
+
     s = sub.add_parser("learn", help="opt-in adaptive learning: status, build a policy version, activate, rollback, purge")
     s.add_argument("action", choices=["status", "build", "activate", "rollback", "purge"])
     s.add_argument("version", nargs="?", type=int, help="policy version (activate)")

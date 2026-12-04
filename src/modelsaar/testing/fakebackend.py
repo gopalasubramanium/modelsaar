@@ -63,6 +63,8 @@ class FakeModel:
     # Whether the Modelfile sets num_ctx (reported by /api/show). False = the runtime's server default
     # applies, which Ollama does not expose for an unloaded model.
     modelfile_num_ctx: bool = True
+    # Simulated LLM judge that always answers PASS or FAIL regardless of the answer ("" = look at the answer).
+    judge_always: str = ""
 
 
 def _expected_json(text: str) -> dict[str, Any]:
@@ -287,6 +289,15 @@ class FakeBackend:
                 if p.get("type") == "image_url":
                     has_image = True
         tools = body.get("tools") or []
+        if "Reply with exactly one line: VERDICT: PASS or VERDICT: FAIL" in text:
+            # Simulated judge: passes an answer unless it carries the simulation's own failure markers.
+            if m.behaviour == "bad_score":
+                return {"content": "This answer seems reasonable to me overall."}
+            answer = text.split("### Answer", 1)[-1].split("### Your verdict", 1)[0]
+            bad = any(k in answer for k in ("WRONG", "I am not sure", "cannot")) or not answer.strip()
+            if m.judge_always:
+                bad = m.judge_always == "FAIL"
+            return {"content": f"<think>\n</think>\nVERDICT: {'FAIL' if bad else 'PASS'}"}
         if "guardian" in m.name:
             # Simulated judge: answers in the <score> format; "flags" when the judged message (the one before
             # the guardian block) contains a marker phrase. behaviour "bad_score" breaks the format.
