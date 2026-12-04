@@ -82,7 +82,7 @@ class BaseAdapter:
         if self.host not in allowed_hosts and parts.hostname not in allowed_hosts:
             raise ValueError(f"backend {cfg.id}: host {self.host} is not in security.allowed_backend_hosts")
         api_key = cfg.api_key or (os.environ.get(cfg.api_key_env) if cfg.api_key_env else None)
-        headers = {"User-Agent": "modelsaar/0.1"}
+        headers = {"User-Agent": "modelsaar/0.2"}
         if api_key:
             headers["Authorization"] = f"Bearer {api_key}"
         self._client = httpx.AsyncClient(

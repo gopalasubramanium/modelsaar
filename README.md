@@ -41,6 +41,29 @@ tested against controlled backends, and exercised live against a real Ollama ser
 * **Small.** Five runtime dependencies (Starlette, uvicorn, httpx, pydantic, PyYAML). No Docker,
   Envoy, Redis, Postgres, GPU toolkit or mandatory classifier model.
 
+## Release candidate 0.2.0 (branch `roadmap/v0.2`; staged — not tagged, not published)
+
+The roadmap items after the alpha are implemented on the branch `roadmap/v0.2` as **opt-in or additive**
+features; defaults and the one-line installer's pin are unchanged. One table reconciles the original
+first-release acceptance with every roadmap item and its evidence level:
+[docs/roadmap-matrix.md](docs/roadmap-matrix.md). To try the candidate next to a stable installation:
+
+```bash
+git clone https://github.com/gopalasubramanium/modelsaar.git modelsaar-0.2 && cd modelsaar-0.2
+git checkout roadmap/v0.2            # after tagging: git checkout v0.2.0-rc.1
+python3 -m venv .venv && . .venv/bin/activate && pip install -e .
+export MODELSAAR_HOME=~/.modelsaar-0.2   # its own config, keys and state; your stable install is untouched
+modelsaar init --endpoint http://127.0.0.1:11434 --type ollama --port 8487 && modelsaar serve
+```
+
+New surfaces: `POST /v1/responses`, `POST /v1/messages` ([protocols](docs/protocols.md)); `POST /v1/guardrails`,
+`POST /v1/ocr`, audio input, multimodal embedding items ([pipelines](docs/pipelines.md)); exact token counts
+and served-context detection per runtime ([routing](docs/routing.md)); `modelsaar lifecycle`
+([lifecycle](docs/lifecycle.md)); cascades and `modelsaar learn` ([cascades and learning](docs/cascades-and-learning.md));
+`modelsaar judge` ([evaluation](docs/evaluation.md)). Evidence is fixture-level plus official-SDK wire
+checks; nothing new has been run on real models yet, and tagging/publishing are separate owner decisions
+([docs/release.md](docs/release.md), "Staged: v0.2.0-rc.1").
+
 ## Release candidate: decision models (`v0.1.0-rc.2`; opt-in, experimental — not a stable release)
 
 `POST /v1/decisions` (typed questions answered by a decision model such as Ollama's `nimble`, `clef` or
@@ -174,7 +197,11 @@ against real models (owner's GX10 via Tailscale, 2026-10-11); **D** documented f
 | Open WebUI / OpenClaw / OpenCode V1+V2 / Hermes configuration | D; live tool round trip **NOT RUN** |
 | Several real deployments routed by `auto` (chat → qwen3.6, code/tools → qwen3-coder, vision → qwen3.6, agent → gemma4) | **L** — see [docs/verification-report.md](docs/verification-report.md) |
 | Live evaluation vs fixed/rules/random/oracle baselines (3-deployment subset) | **L** (2026-10-11, pre-hardening evaluator: auto 0.875 vs fixed-strong 0.906, overlapping CIs, 0 capability violations — historical; a rerun with the repaired evaluator is recorded in docs/verification-report.md when complete) |
-| Responses API, Anthropic Messages | not implemented (explicit 501) |
+| `POST /v1/responses` (stateless subset) and `POST /v1/messages` (Anthropic Messages), fail-closed translations onto the chat path — `docs/protocols.md` | F; **S**: official `openai` and `anthropic` Python SDKs against the installed `modelsaar serve` with simulated models (`scripts/protocol_sdk_check.py`); real model / agent client **NOT RUN** |
+| `POST /v1/guardrails`, `POST /v1/ocr`, audio input (`audio_in` probe), multimodal embedding items — `docs/pipelines.md` | F (scripted fixture models); real Granite Guardian / GLM-OCR / audio / multimodal-embedding model **NOT RUN**; multimodal embeddings through Ollama are refused (its embed API is text-only) |
+| Exact chat-template token counts and served context for vLLM / llama.cpp; Ollama served-context options — `docs/routing.md` | F (fixture servers emulating the documented endpoints); real vLLM / llama.cpp **NOT RUN** |
+| Managed lifecycle (opt-in), llama-swap composition — `docs/lifecycle.md` | F; real Ollama / llama-swap **NOT RUN** |
+| Cascades, adaptive learning (both opt-in) — `docs/cascades-and-learning.md`; LLM judge (separate report) — `docs/evaluation.md` | F; no benefit claim on real traffic |
 
 ## Limitations (0.1)
 
@@ -184,9 +211,11 @@ against real models (owner's GX10 via Tailscale, 2026-10-11); **D** documented f
 * Pool `memory_gb` budgets use weights-only estimates plus a margin; they prevent clearly oversized dispatches, not every OOM.
 * Ollama's OpenAI layer does not support `tool_choice=required/named`, remote image URLs,
   `logit_bias`, `n`, `logprobs`; such requests are rejected with blockers rather than altered.
-* Audio/video inputs, multimodal embeddings, OCR and decision-model pipelines, Responses API,
-  Anthropic Messages, managed model loading/unloading, cascades and learned policies are out of
-  scope for 0.1 (see [docs/roadmap.md](docs/roadmap.md)).
+* The 0.2 candidate adds Responses/Messages translations, guardrail and OCR pipelines, audio input,
+  multimodal embedding items, managed lifecycle, cascades and opt-in learning — all **fixture-tested
+  only** so far (see the matrix above and [docs/roadmap-matrix.md](docs/roadmap-matrix.md)). Still out of
+  scope: video input, ensembles, cross-host scheduling, stateful Responses features, hosted tools,
+  layout analysis for OCR, automatic model eviction or downloads.
 * The evaluation harness executes model-written code only under bubblewrap / `sandbox-exec` / Docker; without one of those, code tasks are skipped (reported), never run on the host.
 * Quality priors from the catalogue are hypotheses; run `modelsaar eval --mode live --save-measurements`
   to replace them with measurements on your hardware.
@@ -196,7 +225,8 @@ against real models (owner's GX10 via Tailscale, 2026-10-11); **D** documented f
 * [Installation](docs/installation.md) · [Troubleshooting](docs/troubleshooting.md) · [Privacy & security](docs/privacy.md)
 * [Architecture](docs/architecture.md) · [Routing](docs/routing.md) · [ADR-001 build vs adapt](docs/decisions/ADR-001-build-vs-adapt.md)
 * [Model catalogue evidence](docs/catalogue.md) · [Adding a deployment or adapter](docs/extending.md)
-* Client guides: [Open WebUI](docs/clients/open-webui.md) · [OpenClaw](docs/clients/openclaw.md) · [OpenCode](docs/clients/opencode.md) · [Hermes Agent](docs/clients/hermes.md)
+* Client guides: [Open WebUI](docs/clients/open-webui.md) · [OpenClaw](docs/clients/openclaw.md) · [OpenCode](docs/clients/opencode.md) · [Hermes Agent](docs/clients/hermes.md) · [SDKs and Responses/Messages clients](docs/clients/sdk-protocols.md)
+* [Protocols](docs/protocols.md) · [Pipelines](docs/pipelines.md) · [Lifecycle](docs/lifecycle.md) · [Cascades and learning](docs/cascades-and-learning.md) · [Acceptance and roadmap matrix](docs/roadmap-matrix.md)
 * [Evaluation](docs/evaluation.md) · [Verification report](docs/verification-report.md) · [Release process](docs/release.md) · [Roadmap](docs/roadmap.md)
 * [Progress & decision log](docs/progress.md)
 
