@@ -91,6 +91,7 @@ class Router:
                 self._apply_overrides(d)
                 apply_catalogue(d, self.catalogue)
                 d.compute_fingerprint()
+                self._served_context_memory(d)
                 self._apply_stored_evidence(d)
                 # A failed residency query must not turn a known-loaded model into "unloaded":
                 # carry the previous observation forward until the runtime answers again.
@@ -164,6 +165,38 @@ class Router:
         for m in self.store.load_measurements(d.id, d.fingerprint):
             d.measurements[m["task"]] = Measurement(**m)
 
+    _PS_SOURCE = "ollama /api/ps (currently loaded)"
+
+    def _served_context_memory(self, d: Deployment) -> None:
+        """Ollama reports the served context only while a model is loaded. Every observation is recorded
+        per deployment fingerprint; a backend that opted in (``remember_served_context``) keeps using the
+        last observation after the model unloads instead of the assumed default. A Modelfile ``num_ctx``,
+        an operator override or a declared backend default always win."""
+        if d.backend_type != "ollama" or not self.store:
+            return
+        key = f"served_ctx:{d.id}:{d.fingerprint}"
+        src = str(d.raw_metadata.get("num_ctx_source") or "")
+        if src == self._PS_SOURCE and d.context_length:
+            self.store.set_meta(key, f"{d.context_length}|{time.time():.0f}")
+            return
+        a = self.adapters.get(d.backend_id)
+        if not src.startswith("assumed") or a is None or not getattr(a.cfg, "remember_served_context", False):
+            return
+        raw = self.store.get_meta(key)
+        if not raw:
+            return
+        try:
+            ctx_s, at_s = raw.split("|", 1)
+            ctx, at = int(ctx_s), float(at_s)
+        except ValueError:
+            return
+        if ctx > 0:
+            d.context_length = ctx
+            d.raw_metadata["num_ctx_source"] = (
+                f"remembered: last observed via ollama /api/ps at {time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(at))} "
+                "for this fingerprint (opt-in backends[].remember_served_context; not re-verified while unloaded)"
+            )
+
     async def refresh_residency(self) -> None:
         """Cheap update of loaded/healthy flags without full discovery."""
         for bid, a in self.adapters.items():
@@ -178,6 +211,16 @@ class Router:
                 d.loaded = d.model in loaded
                 if d.loaded:
                     d.loaded_observed_at = time.time()
+                    # The served context is observable only now: pick it up on the cheap residency refresh
+                    # too (not only on full discovery), unless a Modelfile or the operator fixed it.
+                    lc = (loaded.get(d.model) or {}).get("context_length")
+                    src = str(d.raw_metadata.get("num_ctx_source") or "")
+                    if d.backend_type == "ollama" and isinstance(lc, int) and lc > 0:
+                        d.raw_metadata["observed_served_context"] = lc
+                        if src != "modelfile" and not src.startswith("operator"):
+                            d.context_length = lc
+                            d.raw_metadata["num_ctx_source"] = self._PS_SOURCE
+                            self._served_context_memory(d)
         self._reconcile_residency()
 
     # ------------------------------------------------------------------ #
@@ -298,6 +341,8 @@ class Router:
         # --- hard filters, pass 1: estimates only. No request content leaves the gateway here. ---
         deps = self.registry.all()
 
+        labels: dict[str, str] = {}
+
         def _filter(exact: dict[str, int] | None):
             return filter_deployments(
                 deps,
@@ -309,6 +354,7 @@ class Router:
                 backend_unsupported_fields=lambda d: self.adapters[d.backend_id].unsupported_fields(),
                 request_fields=request_fields,
                 exact_input_tokens=exact,
+                exact_labels=labels,
             )
 
         res = _filter(None)
@@ -322,10 +368,10 @@ class Router:
             for e in res.exclusions
             if e.deployment_id == d.id and e.reasons and all(r.startswith("effective context ") and "<" in r for r in e.reasons)
         ]
-        exact = await self._exact_counts(body, req, allowed)
+        exact = await self._exact_counts(body, req, allowed, labels)
         if exact:
             dec.requirements_note = "tokenizer counts used: " + ", ".join(
-                f"{did}={exact[did]} (tokenize:{did.split('/', 1)[0]}+template-estimate)" for did in sorted(exact)
+                f"{did}={exact[did]} ({labels.get(did) or 'tokenize:' + did.split('/', 1)[0] + '+template-estimate'})" for did in sorted(exact)
             )
             res = _filter(exact)
         dec.exclusions = res.blockers_summary()
@@ -556,13 +602,19 @@ class Router:
         if sess:
             self.affinity.set(caller_id, sess[0], dep_id, sess[1])
 
-    async def _exact_counts(self, body: dict[str, Any], req: Requirements, candidates: list[Deployment]) -> dict[str, int]:
+    async def _exact_counts(
+        self, body: dict[str, Any], req: Requirements, candidates: list[Deployment], labels: dict[str, str] | None = None
+    ) -> dict[str, int]:
         """Ask runtimes with a tokenizer endpoint (vLLM /tokenize) for text token counts, only for
         ``candidates`` (already policy-filtered by the caller) whose estimate is within +-50% of the
         context limit. All calls share one wall-clock deadline (routing.token_estimate.exact_count_deadline_s);
         a deployment that is not counted in time keeps its estimate. The result is the tokenizer count
         of the text plus the gateway's template/message/image overhead estimate, so it is labelled
-        ``tokenize:<backend>+template-estimate`` rather than exact."""
+        ``tokenize:<backend>+template-estimate`` rather than exact. Runtimes that can count the whole
+        request with their own chat template (vLLM ``/tokenize`` with messages, llama.cpp
+        ``/apply-template`` + ``/tokenize``) are asked for that first; their count replaces the text and
+        template estimate entirely (only the per-image allowance is added) and is labelled as exact in
+        ``labels``."""
         if not req.tokens or not candidates:
             return {}
 
@@ -578,13 +630,28 @@ class Router:
             if not (0.5 * d.context_length <= est_total <= 1.5 * d.context_length):
                 continue
             adapter = self.adapters.get(d.backend_id)
-            if adapter is None or adapter.tokenize.__func__ is BaseAdapter.tokenize:  # type: ignore[attr-defined]
+            if adapter is None:
                 continue
-            if text is None:
-                text = self._countable_text(body)
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 break
+            if adapter.tokenize_chat.__func__ is not BaseAdapter.tokenize_chat:  # type: ignore[attr-defined]
+                try:
+                    got = await asyncio.wait_for(adapter.tokenize_chat(d, body), timeout=remaining)
+                except Exception:  # noqa: BLE001 - counting is best effort; the estimate stands
+                    got = None
+                if got and got[0] > 0:
+                    out[d.id] = got[0] + req.tokens.images * self.cfg.routing.token_estimate.image_tokens
+                    if labels is not None:
+                        labels[d.id] = got[1] + (" + image allowance" if req.tokens.images else "")
+                    continue
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+            if adapter.tokenize.__func__ is BaseAdapter.tokenize:  # type: ignore[attr-defined]
+                continue
+            if text is None:
+                text = self._countable_text(body)
             try:
                 n = await asyncio.wait_for(adapter.tokenize(d, text), timeout=remaining)
             except Exception:  # noqa: BLE001 - counting is best effort; the estimate stands

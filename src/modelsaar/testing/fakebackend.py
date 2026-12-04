@@ -60,6 +60,9 @@ class FakeModel:
     # Simulated backend that refuses ``reasoning_content`` on assistant messages in the history (HTTP 400),
     # the way a strict OpenAI-compatible layer would; used by the continuation-probe tests.
     reject_reasoning_history: bool = False
+    # Whether the Modelfile sets num_ctx (reported by /api/show). False = the runtime's server default
+    # applies, which Ollama does not expose for an unloaded model.
+    modelfile_num_ctx: bool = True
 
 
 def _expected_json(text: str) -> dict[str, Any]:
@@ -119,9 +122,14 @@ def _expected_text(task: str, text: str, ok: bool, name: str) -> str:
 
 
 class FakeBackend:
-    def __init__(self, models: list[FakeModel], version: str = "0.0.0-fake") -> None:
+    def __init__(self, models: list[FakeModel], version: str = "0.0.0-fake", flavor: str = "ollama") -> None:
         self.models: dict[str, FakeModel] = {m.name: m for m in models}
         self.version = version
+        # "ollama" (default; also answers the generic OpenAI-compatible paths), "vllm" (/v1/models carries
+        # max_model_len, /tokenize accepts messages) or "llamacpp" (/props, /apply-template, /tokenize {content}).
+        self.flavor = flavor
+        # Served context reported by /api/ps for loaded models (None = the model's context_length).
+        self.ps_context: dict[str, int] = {}
         self.active = 0
         self.max_active = 0
         self.requests: list[dict[str, Any]] = []  # metadata only (model, stream, has_tools)
@@ -147,6 +155,8 @@ class FakeBackend:
                 Route("/v1/embeddings", self.v1_embeddings, methods=["POST"]),
                 Route("/embeddings", self.v1_embeddings, methods=["POST"]),
                 Route("/tokenize", self.tokenize, methods=["POST"]),
+                Route("/props", self.props, methods=["GET"]),
+                Route("/apply-template", self.apply_template, methods=["POST"]),
                 Route("/v1/systemone", self.v1_systemone, methods=["POST"]),
             ]
         )
@@ -189,7 +199,7 @@ class FakeBackend:
                     f"{m.family}.embedding_length": m.embedding_dimensions,
                 },
                 "template": m.template,
-                "parameters": f"num_ctx {m.context_length}",
+                "parameters": f"num_ctx {m.context_length}" if m.modelfile_num_ctx else "temperature 0.7",
                 "license": "fake-licence",
             }
         )
@@ -198,7 +208,7 @@ class FakeBackend:
         return JSONResponse(
             {
                 "models": [
-                    {"name": m.name, "model": m.name, "size": m.size_bytes, "size_vram": m.size_bytes, "context_length": m.context_length}
+                    {"name": m.name, "model": m.name, "size": m.size_bytes, "size_vram": m.size_bytes, "context_length": self.ps_context.get(m.name, m.context_length)}
                     for m in self.models.values()
                     if m.loaded
                 ]
@@ -206,7 +216,23 @@ class FakeBackend:
         )
 
     async def v1_models(self, request: Request) -> Response:
-        return JSONResponse({"object": "list", "data": [{"id": m.name, "object": "model"} for m in self.models.values()]})
+        extra = (lambda m: {"max_model_len": m.context_length}) if self.flavor == "vllm" else (lambda m: {})
+        return JSONResponse({"object": "list", "data": [{"id": m.name, "object": "model", **extra(m)} for m in self.models.values()]})
+
+    async def props(self, request: Request) -> Response:
+        if self.flavor != "llamacpp":
+            return JSONResponse({"error": "not found"}, status_code=404)
+        first = next(iter(self.models.values()))
+        return JSONResponse({"default_generation_settings": {"n_ctx": first.context_length}, "total_slots": 1, "model_alias": first.name})
+
+    async def apply_template(self, request: Request) -> Response:
+        if self.flavor != "llamacpp":
+            return JSONResponse({"error": "not found"}, status_code=404)
+        body = await request.json()
+        prompt = "".join(f"<|im_start|>{m.get('role')}\n{m.get('content') if isinstance(m.get('content'), str) else json.dumps(m.get('content'))}<|im_end|>\n" for m in body.get("messages") or [])
+        if body.get("tools"):
+            prompt = json.dumps(body["tools"]) + prompt
+        return JSONResponse({"prompt": prompt + "<|im_start|>assistant\n"})
 
     # ---------------------------------------------------------------- #
     def _answer(self, m: FakeModel, body: dict[str, Any]) -> dict[str, Any]:
@@ -409,6 +435,15 @@ class FakeBackend:
     async def tokenize(self, request: Request) -> Response:
         """vLLM-style /tokenize: here 1 token per 4 characters (deterministic fake tokenizer)."""
         body = await request.json()
+        if self.flavor == "llamacpp":
+            text = str(body.get("content", ""))
+            self.tokenize_requests.append({"model": None, "chars": len(text), "mode": "content"})
+            return JSONResponse({"tokens": list(range(len(text) // 4))})
+        if self.flavor == "vllm" and isinstance(body.get("messages"), list):
+            text = json.dumps(body["messages"]) + json.dumps(body.get("tools") or "")
+            n = len(text) // 4 + 4 * len(body["messages"])
+            self.tokenize_requests.append({"model": body.get("model"), "chars": len(text), "mode": "chat"})
+            return JSONResponse({"count": n, "max_model_len": 32768, "tokens": list(range(n))})
         n = len(str(body.get("prompt", ""))) // 4
         # Metadata only: which model and how much text reached this backend's tokenizer.
         self.tokenize_requests.append({"model": body.get("model"), "chars": len(str(body.get("prompt", "")))})

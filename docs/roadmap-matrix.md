@@ -46,7 +46,7 @@ falls back to a cloud service.
 | R3 | Measured Routing Quality | done (Stage A–C, 2026-10-14 … 10-24) | L: `docs/live-runs/2026-10-1{4,5,6}-*`, `2026-10-24-gx10-stage-c/` | reasoning-budget sensitivity run: NOT RUN |
 | R4 ◆ | Responses API (stateless subset, fail-closed) | **implemented** | F: `tests/test_protocol_translations.py`; S: official `openai` SDK via `scripts/protocol_sdk_check.py` | real model; Codex-style agent client: NOT RUN |
 | R5 ◆ | Anthropic Messages (fail-closed translation) | **implemented** | F; S: official `anthropic` SDK (same script) | real model; Claude-Code-style client: NOT RUN |
-| R6 | Exact tokenization for more runtimes; served-context detection | pending on this branch | — | — |
+| R6 ◆ | Exact tokenization for more runtimes; served-context detection | **implemented**: vLLM and llama.cpp chat-template-exact counts at the server root; served context from vLLM `max_model_len`, llama.cpp `/props`, Ollama `/api/ps` on the residency refresh, `default_context_length`, opt-in `remember_served_context`; `doctor` fails on a served-context shortfall | F: `tests/test_tokenization_context.py` (fixture servers emulating the documented endpoints) | real vLLM / llama.cpp server: NOT RUN; Ollama has no tokenizer endpoint (estimate stays) |
 | R7 | Managed model lifecycle under leases and locks; llama-swap composition | pending on this branch | — | — |
 | R8 | Guardrail and OCR pipelines as separate results | pending on this branch | — | — |
 | R9 | Audio/video inputs; multimodal embeddings | pending on this branch | — | — |

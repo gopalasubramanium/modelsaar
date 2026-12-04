@@ -181,7 +181,24 @@ async def run_doctor(cfg: Config | None, cfg_error: str | None, path: Path) -> D
                     "warn",
                     f"deployment:{d.id}",
                     f"served context length is assumed ({d.context_length}); trained max is {d.raw_metadata.get('trained_context_length')}",
-                    "set num_ctx in the Modelfile or OLLAMA_CONTEXT_LENGTH, or add a deployments[] override with context_length",
+                    "set num_ctx in the Modelfile; or declare the runtime's server default once with backends[].default_context_length "
+                    "(mirrors OLLAMA_CONTEXT_LENGTH); or add a deployments[] override with context_length",
+                )
+            elif src.startswith("remembered"):
+                rep.add(
+                    "warn",
+                    f"deployment:{d.id}",
+                    f"served context length {d.context_length} is {src}",
+                    "it is re-verified the next time the model is observed loaded; disable backends[].remember_served_context if the runtime's context settings change",
+                )
+            obs = d.raw_metadata.get("observed_served_context")
+            if isinstance(obs, int) and d.context_length and obs < d.context_length:
+                rep.add(
+                    "fail",
+                    f"deployment:{d.id}",
+                    f"the runtime serves context {obs} (ollama /api/ps) but the gateway is configured to assume {d.context_length} ({src}): "
+                    "requests between the two sizes would be truncated by the runtime",
+                    "lower the declared/override context_length to the served value, or raise num_ctx on the runtime",
                 )
     cl = cfg.routing.classifier
     if cl.enabled:

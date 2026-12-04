@@ -114,6 +114,17 @@ class BackendConfig(StrictModel):
     max_concurrent: int = 4
     circuit_failure_threshold: int = 3
     circuit_cooldown_s: float = 30.0
+    # Ollama only. The server-wide default context the operator configured on the runtime
+    # (OLLAMA_CONTEXT_LENGTH / the app's context slider). Ollama does not expose that default for a
+    # model that is not loaded, so without this the gateway assumes 4096 for every model whose
+    # Modelfile sets no num_ctx. A declaration, with visible provenance; capped at the trained context.
+    default_context_length: int | None = Field(default=None, ge=256, le=10_000_000)
+    # Ollama only, opt-in. Remember the served context observed through /api/ps while a model was
+    # loaded (per deployment fingerprint) and keep using it after the model unloads, instead of
+    # falling back to the assumed default. Trade-off: if the runtime's context configuration is
+    # lowered afterwards, the remembered value overstates the served context until the model is next
+    # observed loaded - leave this off when the runtime's settings change often.
+    remember_served_context: bool = False
 
     @field_validator("base_url")
     @classmethod

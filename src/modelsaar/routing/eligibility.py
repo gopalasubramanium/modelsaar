@@ -61,6 +61,7 @@ def filter_deployments(
     backend_unsupported_fields: Callable[[Deployment], frozenset[str]] | None = None,
     request_fields: set[str] | None = None,
     exact_input_tokens: dict[str, int] | None = None,
+    exact_labels: dict[str, str] | None = None,
 ) -> EligibilityResult:
     eligible: list[Deployment] = []
     exclusions: list[Exclusion] = []
@@ -71,7 +72,7 @@ def filter_deployments(
         method = req.tokens.method if req.tokens else ""
         if exact_input_tokens and dep.id in exact_input_tokens:
             input_tokens = exact_input_tokens[dep.id]
-            method = f"tokenize:{dep.backend_id}+template-estimate"
+            method = (exact_labels or {}).get(dep.id) or f"tokenize:{dep.backend_id}+template-estimate"
         if req.tokens:
             total_tokens = input_tokens + req.tokens.output_allowance
             if dep.cap("thinking") == "supported":

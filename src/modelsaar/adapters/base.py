@@ -95,6 +95,19 @@ class BaseAdapter:
         self.runtime_version: str = ""
         # Execution endpoint identity used in deployment fingerprints (no credentials).
         self.endpoint = f"{parts.scheme}://{parts.netloc}{parts.path.rstrip('/')}"
+        # Server root on the SAME host (base_url without a trailing /v1): some runtimes serve native
+        # operations (vLLM /tokenize, llama.cpp /props, /tokenize, /apply-template) outside /v1.
+        root_path = parts.path.rstrip("/")
+        if root_path.endswith("/v1"):
+            root_path = root_path[: -len("/v1")]
+        self._root = f"{parts.scheme}://{parts.netloc}{root_path}"
+
+    def _root_url(self, path: str) -> str:
+        """Absolute URL of a native (non-/v1) path on this backend's own host. The path must be relative;
+        the host is fixed at construction and cannot be influenced by a request."""
+        if "://" in path or path.startswith("//") or not path.startswith("/"):
+            raise AdapterError("adapter paths must be relative", status=500, kind="internal")
+        return self._root + path
 
     async def aclose(self) -> None:
         await self._client.aclose()
@@ -207,6 +220,13 @@ class BaseAdapter:
 
     async def tokenize(self, dep: Deployment, text: str) -> int | None:
         """Exact token count if the runtime supports it; None otherwise."""
+        return None
+
+    async def tokenize_chat(self, dep: Deployment, body: dict[str, Any]) -> tuple[int, str] | None:
+        """Exact input-token count of the whole chat request as the runtime itself would render it (chat
+        template applied, tool definitions included), with a label naming how it was obtained; None when
+        the runtime offers no such operation. Media tokens are not included (the caller keeps its
+        per-image allowance)."""
         return None
 
     def forwardable_fields(self) -> frozenset[str]:

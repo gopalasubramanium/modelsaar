@@ -164,6 +164,7 @@ class Deployment:
             "endpoint": self.endpoint,
             "fingerprint_inputs": {k: (v if v not in ("", None) else "unknown") for k, v in self.fingerprint_inputs().items()},
             "context_length": self.context_length,
+            "context_source": self.raw_metadata.get("num_ctx_source") or self.raw_metadata.get("context_source") or "",
             "max_output_tokens": self.max_output_tokens,
             "locality": self.locality,
             "locality_evidence": self.locality_evidence,

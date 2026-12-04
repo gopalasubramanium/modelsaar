@@ -119,6 +119,8 @@ class OllamaAdapter(BaseAdapter):
                 dep.loaded = True
                 dep.loaded_observed_at = time.time()
                 lc = loaded[name].get("context_length")
+                if isinstance(lc, int) and lc > 0:
+                    dep.raw_metadata["observed_served_context"] = lc
                 if isinstance(lc, int) and lc > 0 and dep.raw_metadata.get("num_ctx_source") != "modelfile":
                     dep.context_length = lc
                     dep.raw_metadata["num_ctx_source"] = "ollama /api/ps (currently loaded)"
@@ -153,6 +155,13 @@ class OllamaAdapter(BaseAdapter):
         if m:
             dep.context_length = int(m.group(1))
             dep.raw_metadata["num_ctx_source"] = "modelfile"
+        elif self.cfg.default_context_length:
+            declared = self.cfg.default_context_length
+            dep.context_length = min(trained_ctx, declared) if trained_ctx else declared
+            dep.raw_metadata["num_ctx_source"] = (
+                f"operator declaration backends[].default_context_length={declared} (the runtime's server-wide default, "
+                "e.g. OLLAMA_CONTEXT_LENGTH; capped at the trained context)"
+            )
         else:
             dep.context_length = min(trained_ctx, OLLAMA_ASSUMED_DEFAULT_NUM_CTX) if trained_ctx else OLLAMA_ASSUMED_DEFAULT_NUM_CTX
             dep.raw_metadata["num_ctx_source"] = (
