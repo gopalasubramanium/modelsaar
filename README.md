@@ -41,28 +41,32 @@ tested against controlled backends, and exercised live against a real Ollama ser
 * **Small.** Five runtime dependencies (Starlette, uvicorn, httpx, pydantic, PyYAML). No Docker,
   Envoy, Redis, Postgres, GPU toolkit or mandatory classifier model.
 
-## Release candidate 0.2.0 (branch `roadmap/v0.2`; staged — not tagged, not published)
+## Release 0.2.0
 
-The roadmap items after the alpha are implemented on the branch `roadmap/v0.2` as **opt-in or additive**
-features; defaults and the one-line installer's pin are unchanged. One table reconciles the original
-first-release acceptance with every roadmap item and its evidence level:
-[docs/roadmap-matrix.md](docs/roadmap-matrix.md). To try the candidate next to a stable installation:
+`v0.2.0` is the first stable version tag (the package remains alpha-classified; see the support matrix for
+what is fixture-tested and what has run on real hardware). Ways to install it:
 
 ```bash
-git clone https://github.com/gopalasubramanium/modelsaar.git modelsaar-0.2 && cd modelsaar-0.2
-git checkout roadmap/v0.2            # after tagging: git checkout v0.2.0-rc.1
-python3 -m venv .venv && . .venv/bin/activate && pip install -e .
-export MODELSAAR_HOME=~/.modelsaar-0.2   # its own config, keys and state; your stable install is untouched
-modelsaar init --endpoint http://127.0.0.1:11434 --type ollama --port 8487 && modelsaar serve
+# 1. From the tag (always available)
+git clone https://github.com/gopalasubramanium/modelsaar.git && cd modelsaar && git checkout v0.2.0
+python3 -m venv .venv && . .venv/bin/activate && pip install .
+
+# 2. From PyPI / as a container image — published by the release workflow for the tag; check that the
+#    version exists before relying on it (https://pypi.org/project/modelsaar/, ghcr.io/gopalasubramanium/modelsaar)
+pip install modelsaar==0.2.0
+docker run -v modelsaar-data:/data -v ./config.yaml:/data/config.yaml:ro -p 127.0.0.1:8484:8484 ghcr.io/gopalasubramanium/modelsaar:v0.2.0
 ```
 
-New surfaces: `POST /v1/responses`, `POST /v1/messages` ([protocols](docs/protocols.md)); `POST /v1/guardrails`,
-`POST /v1/ocr`, audio input, multimodal embedding items ([pipelines](docs/pipelines.md)); exact token counts
-and served-context detection per runtime ([routing](docs/routing.md)); `modelsaar lifecycle`
-([lifecycle](docs/lifecycle.md)); cascades and `modelsaar learn` ([cascades and learning](docs/cascades-and-learning.md));
-`modelsaar judge` ([evaluation](docs/evaluation.md)). Evidence is fixture-level plus official-SDK wire
-checks; nothing new has been run on real models yet, and tagging/publishing are separate owner decisions
-([docs/release.md](docs/release.md), "Staged: v0.2.0-rc.1").
+The one-line installer on modelsaar.com installs the commit it pins (shown on the site), in its own
+environment, and upgrades or rolls back an existing installation ([installation](docs/installation.md)).
+
+New in 0.2: `POST /v1/responses`, `POST /v1/messages` and the opt-in response store
+([protocols](docs/protocols.md)); `POST /v1/guardrails`, `POST /v1/ocr`, `POST /v1/vote`, audio/video input,
+multimodal embedding items ([pipelines](docs/pipelines.md)); exact token counts and served-context detection
+per runtime ([routing](docs/routing.md)); `modelsaar lifecycle` ([lifecycle](docs/lifecycle.md)); cascades,
+replica scheduling and `modelsaar learn` ([cascades and learning](docs/cascades-and-learning.md));
+`modelsaar judge` ([evaluation](docs/evaluation.md)). All of it is additive or opt-in: a 0.1 configuration
+runs unchanged. One table gives the evidence level of every item: [docs/roadmap-matrix.md](docs/roadmap-matrix.md).
 
 ## Release candidate: decision models (`v0.1.0-rc.2`; opt-in, experimental — not a stable release)
 

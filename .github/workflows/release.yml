@@ -3,7 +3,8 @@ name: release
 # Runs only when a STABLE version tag is pushed (exactly vX.Y.Z, e.g. v0.1.0). Publishes:
 #   * sdist + wheel to PyPI through Trusted Publishing (configure the publisher on pypi.org first:
 #     owner gopalasubramanium, repository modelsaar, workflow release.yml, environment pypi);
-#   * a container image to GitHub Container Registry (ghcr.io/<owner>/modelsaar:<tag> and :latest).
+#   * a multi-architecture container image (linux/amd64 + linux/arm64, each built and smoke-tested on a
+#     native runner) to GitHub Container Registry (ghcr.io/<owner>/modelsaar:<tag> and :latest).
 # Nothing here runs on ordinary pushes; CI (ci.yml) must be green on the tagged commit.
 # Pre-release tags (vX.Y.Z-rc.N and any other tag with a "-" suffix) are GitHub-only release candidates
 # (docs/release.md, "GitHub-only pre-releases"): they never publish to PyPI or GHCR. They are excluded twice —
@@ -27,18 +28,22 @@ jobs:
           python-version: "3.12"
       - name: Verify tag matches package version
         run: |
-          pip install -e .
+          pip install -e .[dev]
           PKG=$(python -c "import modelsaar; print(modelsaar.__version__)")
           test "v$PKG" = "${GITHUB_REF_NAME}" || { echo "tag ${GITHUB_REF_NAME} != package version $PKG"; exit 1; }
-      - name: Test
+      - name: Test (same isolation backend and selection as ci.yml)
         run: |
-          pip install -e .[dev]
-          pytest -q -m "not live"
+          sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap
+          ruff check src tests
+          pytest -q -rs -m "not live"
       - name: Build sdist and wheel
         run: |
           pip install build twine
           python -m build
           twine check dist/*
+          sha256sum dist/*
+      - name: Fresh install of each artifact and the shipped entry points (scripts/artifact-check.sh)
+        run: scripts/artifact-check.sh dist
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: dist
@@ -60,10 +65,18 @@ jobs:
         with:
           print-hash: true
 
+  # One image per architecture, built and smoke-tested natively (no emulation), pushed under an
+  # architecture-suffixed tag; `image-manifest` then publishes <tag> and latest as a multi-arch manifest.
   image:
     needs: build
     if: ${{ !contains(github.ref_name, '-') }}
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { os: ubuntu-24.04, arch: amd64 }
+          - { os: ubuntu-24.04-arm, arch: arm64 }
+    runs-on: ${{ matrix.os }}
     permissions:
       contents: read
       packages: write
@@ -74,10 +87,30 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build and push
+      - name: Build, smoke-test (CLI + fresh-volume start, non-root, keys bootstrapped once) and push
         run: |
           IMAGE=ghcr.io/${{ github.repository_owner }}/modelsaar
-          docker build -t "$IMAGE:${GITHUB_REF_NAME}" -t "$IMAGE:latest" .
-          docker run --rm "$IMAGE:${GITHUB_REF_NAME}" modelsaar --version
-          docker push "$IMAGE:${GITHUB_REF_NAME}"
-          docker push "$IMAGE:latest"
+          docker build -t "$IMAGE:${GITHUB_REF_NAME}-${{ matrix.arch }}" .
+          test "$(docker image inspect -f '{{.Architecture}}' "$IMAGE:${GITHUB_REF_NAME}-${{ matrix.arch }}")" = "${{ matrix.arch }}"
+          test "$(docker run --rm "$IMAGE:${GITHUB_REF_NAME}-${{ matrix.arch }}" modelsaar --version)" = "modelsaar ${GITHUB_REF_NAME#v}"
+          scripts/compose-smoke.sh "$IMAGE:${GITHUB_REF_NAME}-${{ matrix.arch }}"
+          docker push "$IMAGE:${GITHUB_REF_NAME}-${{ matrix.arch }}"
+
+  image-manifest:
+    needs: image
+    if: ${{ !contains(github.ref_name, '-') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: docker/login-action@74a5d142397b4f367a81961eba4e8cd7edddf772 # v3.4.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish the multi-architecture manifest (<tag> and latest)
+        run: |
+          IMAGE=ghcr.io/${{ github.repository_owner }}/modelsaar
+          docker buildx imagetools create -t "$IMAGE:${GITHUB_REF_NAME}" -t "$IMAGE:latest" "$IMAGE:${GITHUB_REF_NAME}-amd64" "$IMAGE:${GITHUB_REF_NAME}-arm64"
+          docker buildx imagetools inspect "$IMAGE:${GITHUB_REF_NAME}"
