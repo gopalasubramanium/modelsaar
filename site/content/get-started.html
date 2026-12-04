@@ -9,7 +9,7 @@
   <ul>
     <li><strong>An inference backend with at least one model.</strong> Ollama is the first-class path: <code>ollama serve</code> running and a model pulled (for example <code>ollama pull gemma4:e4b</code>). Any OpenAI-compatible server (vLLM, llama.cpp server, LM Studio) also works; you will declare its models in the config. ModelSaar never downloads models and never accepts a model's licence for you.</li>
     <li><strong>Python 3.10 or newer is helpful but not required.</strong> The one-line installer uses your <code>uv</code> or <code>pipx</code> if you have one; otherwise it creates its own virtual environment with your Python 3.10+, and if your Python cannot do that (no <code>python3-venv</code> on Debian/Ubuntu, or an older Python) it downloads one pinned, checksum-verified <code>uv</code> binary into <code>~/.local/share/modelsaar</code> and lets it create the environment. Nothing is installed into the operating system's Python and <code>sudo</code> is never used.</li>
-    <li><strong>macOS (Apple silicon or Intel), Linux, or Windows through WSL2.</strong> macOS arm64 and Linux x86_64 are the platforms the project has actually run on; native Windows is untested.</li>
+    <li><strong>macOS (Apple silicon or Intel), Linux, or Windows through WSL2.</strong> macOS arm64, Linux x86_64 and Linux arm64 are the platforms the project has actually run on; native Windows is untested.</li>
     <li><strong>Hardware:</strong> whatever your backend needs for the models you chose. ModelSaar itself is a small Python process.</li>
   </ul>
 </section>

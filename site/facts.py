@@ -21,6 +21,11 @@ VERSION_STRING = "0.2.0 (public alpha; version tag v0.2.0)"
 STABLE_TAG = "v0.2.0"  # tag on STABLE_COMMIT; release.yml publishes PyPI + GHCR for it (their state is on the release page, not asserted here)
 STABLE_COMMIT = "31b8dc68de6a5a14b93a959391702920ac423f5d"  # main: merge of PR #26; all checks green; isolated install/upgrade/rollback + live protocol checks on the GX10 ran on this commit (2026-12-05)
 STABLE_RELEASE_URL = "https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0"
+# PyPI distribution of STABLE_TAG. Checked on 2026-12-05 against pypi.org's JSON API: wheel sha256 11da689e…4e541c53 and
+# sdist sha256 49c462cc…aabb1944 equal the digests printed by the build job of release run 47398483224; a fresh
+# `pip install modelsaar==0.2.0` reports `modelsaar 0.2.0`. check_site.py uses PYPI_VERSION for its release-state checks.
+PYPI_VERSION = "0.2.0"
+PYPI_URL = "https://pypi.org/project/modelsaar/0.2.0/"
 
 # The revision the public installer pins. Must be a commit that is PUBLIC on GitHub and whose CI checks
 # passed. Update this together with install.sh after each verified hardening-branch update.
@@ -89,16 +94,20 @@ TEST_COUNTS = _Counts(total=405, reviewer=29, sandbox=6)  # pytest --collect-onl
 
 # ---- support matrix: one row per claim, with the kind of evidence behind it ------------------------
 # evidence: "fixture" = automated tests against the controlled fake backend (the repository's test suite,
-#                       run locally by the author; CI runs the same suite on push once the branch is public —
+#                       run locally by the author and by CI on every push —
 #                       a CI *definition* is not a CI *run*);
 #           "live"    = exercised against a real backend (see docs/verification-report.md);
 #           "docs"    = configuration documented from the client's primary documentation, not run;
 #           "not-run" = nothing executed.
 SUPPORT = [
-    {"kind": "Interface", "item": "OpenAI-compatible Chat Completions (`/v1/chat/completions`, streaming SSE), `/v1/models`, `/healthz`, `/readyz`", "evidence": "fixture, live", "note": "Responses API and Anthropic Messages return an explicit 501."},
+    {"kind": "Interface", "item": "OpenAI-compatible Chat Completions (`/v1/chat/completions`, streaming SSE), `/v1/models`, `/healthz`, `/readyz`", "evidence": "fixture, live", "note": "Legacy `/v1/completions` returns an explicit 501."},
+    {"kind": "Interface", "item": "OpenAI Responses (`/v1/responses`, stateless subset) and Anthropic Messages (`/v1/messages`) as fail-closed translations (0.2)", "evidence": "fixture, live", "note": "Live: 2026-12-05 on the GX10 at the commit tagged v0.2.0 — plain requests by direct HTTP and through the official OpenAI and Anthropic Python SDKs (operator-reported; `docs/live-runs/2026-12-05-gx10-0.2.0-canary/`); protocol behaviour only. Streaming, tools and images over these two protocols are fixture-tested only."},
+    {"kind": "Interface", "item": "Stored Responses (`store`, `previous_response_id`, retrieval, deletion) through the opt-in local response store (0.2)", "evidence": "fixture", "note": "Off by default; live, only the default refusal (HTTP 400) was observed. Not run with a client that relies on stored state."},
+    {"kind": "Interface", "item": "`/v1/guardrails`, `/v1/ocr` (optional layout stage), `/v1/vote`, `/v1/feedback`; audio and inline video input; image/audio/video embedding items (0.2)", "evidence": "fixture", "note": "No real guardrail, OCR, layout, audio or video model has been run through them. Multimodal embeddings and video are not available through Ollama."},
+    {"kind": "Interface", "item": "`/v1/decisions` and the decision-model classifier (opt-in)", "evidence": "fixture, live", "note": "Live: one three-request smoke test on 2026-10-28; nothing about answer quality or routing benefit."},
     {"kind": "Interface", "item": "`/v1/embeddings` with identity-anchored alias contracts", "evidence": "fixture", "note": "Real-model embeddings NOT RUN; contract, identity anchoring, deadlines and output validation are fixture-tested only."},
-    {"kind": "Backend", "item": "Ollama (discovery via `/api/tags`, `/api/show`, `/api/ps`; inference via its OpenAI-compatible layer)", "evidence": "fixture, live", "note": "Ollama 0.40.3 and 0.40.5 with 8–11 models on an ASUS GX10, 2026-10-14 to 2026-10-24 (earlier: 0.32.13, 2026-10-11)."},
-    {"kind": "Backend", "item": "Generic OpenAI-compatible server (vLLM, llama.cpp server, LM Studio, …) with declared models; vLLM `/tokenize` used for token counts", "evidence": "fixture", "note": "Not run against a real vLLM/llama.cpp server yet."},
+    {"kind": "Backend", "item": "Ollama (discovery via `/api/tags`, `/api/show`, `/api/ps`; inference via its OpenAI-compatible layer)", "evidence": "fixture, live", "note": "Ollama 0.40.3 and 0.40.5 with 8–11 models on an ASUS GX10, 2026-10-14 to 2026-10-24 (earlier: 0.32.13, 2026-10-11); 0.40.16 for the v0.2.0 checks on 2026-12-05. Managed load/unload and served-context detection (0.2, opt-in) are fixture-tested only."},
+    {"kind": "Backend", "item": "Generic OpenAI-compatible server (vLLM, llama.cpp server, LM Studio, …) with declared models; runtime tokenizers and served-context detection for vLLM and llama.cpp, llama-swap composition (0.2)", "evidence": "fixture", "note": "Not run against a real vLLM, llama.cpp or llama-swap server yet."},
     {"kind": "Client", "item": "Open WebUI", "evidence": "docs", "note": "Configuration generated by `modelsaar client-config open-webui`; real client workflow not run."},
     {"kind": "Client", "item": "OpenClaw", "evidence": "docs", "note": "`modelsaar client-config openclaw`; real client workflow not run."},
     {"kind": "Client", "item": "OpenCode (V1 and V2 config schemas)", "evidence": "docs", "note": "`modelsaar client-config opencode` (V1) or `modelsaar client-config opencode-v2` (V2); real client workflow not run."},
@@ -107,8 +116,9 @@ SUPPORT = [
     {"kind": "Behaviour", "item": "Tool calls and tool-result continuation on the same deployment; session pinning via `X-ModelSaar-Session` / `X-OpenWebUI-Chat-Id`", "evidence": "fixture, live", "note": "Live: direct HTTP checks (`scripts/live_client_checks.py`), not a client's own workflow."},
     {"kind": "Behaviour", "item": "Strict JSON schema, image input and context-size routing; unsupported media rejected before dispatch", "evidence": "fixture, live", "note": ""},
     {"kind": "Behaviour", "item": "Pool memory budgets (incl. assumed residency between polls), uncertain-occupancy holds on stream/probe/embedding timeouts, probes under gateway admission", "evidence": "fixture", "note": "Not exercised on real hardware; the live run predates the 2026-10-12 corrections."},
-    {"kind": "Platform", "item": "macOS (arm64) and Linux (x86_64): source install, gateway, probes, evaluation", "evidence": "live", "note": "Windows: use WSL2; native Windows is untested."},
-    {"kind": "Platform", "item": "Docker Compose (gateway only; models stay with your runtime)", "evidence": "fixture", "note": "Fresh-volume start is checked by `scripts/compose-smoke.sh` (defined in CI; no CI run exists yet for the current revision)."},
+    {"kind": "Behaviour", "item": "Opt-in in 0.2: cascades, bounded voting over closed choices, replica scheduling across backends, learning from feedback with a holdout gate, the LLM-judge pass", "evidence": "fixture", "note": "No benefit has been measured on real traffic, and nothing here has run across two real hosts."},
+    {"kind": "Platform", "item": "macOS (arm64) and Linux (x86_64): source install, gateway, probes, evaluation; Linux (arm64): installer install, upgrade and rollback, gateway", "evidence": "live", "note": "Windows: use WSL2; native Windows is untested."},
+    {"kind": "Platform", "item": "Docker Compose (gateway only; models stay with your runtime)", "evidence": "fixture", "note": "Fresh-volume start is checked by `scripts/compose-smoke.sh`, which CI runs on x86_64 and arm64 for every commit against the controlled fake backend."},
 ]
 
 
@@ -371,8 +381,10 @@ def llms_txt(site_url: str, pages: list[tuple[str, str, str]]) -> str:
         "",
         f"> {TAGLINE_LONG}",
         "",
-        f"ModelSaar is {LICENSE}-licensed open source ({REPO_URL}). Status: {STATUS}; current release {STABLE_TAG} ({STABLE_RELEASE_URL}), available through the pinned installer, PyPI and the public container registry. "
-        "It is an OpenAI-compatible HTTP gateway (Chat Completions incl. streaming, /v1/models, /v1/embeddings) that routes each request to one of the "
+        f"ModelSaar is {LICENSE}-licensed open source ({REPO_URL}). Status: {STATUS}; current release {STABLE_TAG} ({STABLE_RELEASE_URL}), available through the pinned installer, PyPI and the public container registry "
+        f"(`pip install modelsaar=={PYPI_VERSION}` in a virtual environment; tagged commit {STABLE_COMMIT}). "
+        "It is an OpenAI-compatible HTTP gateway (Chat Completions incl. streaming, /v1/models, /v1/embeddings; from 0.2 also a stateless "
+        "/v1/responses subset and Anthropic-style /v1/messages) that routes each request to one of the "
         "model deployments you run (Ollama first; any OpenAI-compatible server with declared models) using the request's requirements, verified "
         "capability evidence, locality/privacy policy, health and capacity, and records a decision you can inspect. It never downloads models and "
         "never executes a client's tools.",

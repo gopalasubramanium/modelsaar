@@ -14,8 +14,10 @@ with a backup, preserving unrelated keys).
   generic `HERMES_*` variable for custom endpoints; `OPENAI_BASE_URL` applies to the built-in
   `openai-api` provider only (the docs are inconsistent on this point — the `providers:` block
   avoids the ambiguity).
-* `transport: chat_completions` (default) is what ModelSaar implements; do not use
-  `codex_responses` or `anthropic_messages`.
+* `transport: chat_completions` (default) is the transport this guide configures. From 0.2 the gateway also
+  answers a stateless `/v1/responses` subset and `/v1/messages` (`docs/protocols.md`), but neither has been
+  run with Hermes and both refuse what they cannot represent — keep `chat_completions` unless you have
+  checked `codex_responses` / `anthropic_messages` against your own workflow.
 * `session_affinity_header: <Header-Name>` makes Hermes send its conversation id in that header on
   every request ("off unless set"). ModelSaar reads `X-ModelSaar-Session` by default.
 * Hermes passes `reasoning_effort` through; if a backend rejects it you get the HTTP 400 unchanged.
