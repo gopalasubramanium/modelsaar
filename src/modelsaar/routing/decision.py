@@ -41,6 +41,9 @@ class Decision:
     compat: dict[str, str] = field(default_factory=dict)
     stream: bool = False
     endpoint: str = "chat"
+    # Cascade plan and trace (aliases.<name>.cascade): {"stages": [...], "trace": [{deployment, accepted, reason}]}
+    # or {"not_applied": reason}. Empty when the alias has no cascade.
+    cascade: dict[str, Any] = field(default_factory=dict)
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -72,6 +75,7 @@ class Decision:
             "translation_notes": self.translation_notes,
             "requirements_note": self.requirements_note,
             "compat": self.compat,
+            "cascade": self.cascade,
         }
 
     def summary_line(self) -> str:

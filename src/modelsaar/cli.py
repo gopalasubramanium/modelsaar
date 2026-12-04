@@ -356,6 +356,23 @@ def cmd_lifecycle(args: argparse.Namespace) -> None:
         print(f"  {time.strftime('%H:%M:%S', time.localtime(h['at']))} {h['operation']:6s} {h['deployment']} -> {h['outcome']} {h['detail']}")
 
 
+def cmd_learn(args: argparse.Namespace) -> None:
+    """Opt-in adaptive learning through the running gateway (admin): status, build, activate, rollback, purge."""
+    cfg = _load(args)
+    try:
+        with _admin_client(cfg) as c:
+            if args.action == "status":
+                r = c.get("/admin/learning")
+            else:
+                r = c.post(f"/admin/learning/{args.action}", json={"version": args.version} if args.action == "activate" else {})
+    except httpx.HTTPError as e:
+        sys.exit(f"gateway not reachable at {cfg.server.host}:{cfg.server.port}: {e}")
+    data = r.json()
+    if r.status_code != 200:
+        sys.exit(f"refused ({r.status_code} {data.get('error', {}).get('code')}): {data.get('error', {}).get('message')}")
+    _out(data, True)
+
+
 def cmd_doctor(args: argparse.Namespace) -> None:
     path = Path(args.config) if args.config else default_config_path()
     cfg: Config | None = None
@@ -761,6 +778,11 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--hold", type=float, default=None, help="with load: keep a lease for this many seconds (blocks unload through the gateway)")
     s.add_argument("--json", action="store_true")
     s.set_defaults(fn=cmd_lifecycle)
+
+    s = sub.add_parser("learn", help="opt-in adaptive learning: status, build a policy version, activate, rollback, purge")
+    s.add_argument("action", choices=["status", "build", "activate", "rollback", "purge"])
+    s.add_argument("version", nargs="?", type=int, help="policy version (activate)")
+    s.set_defaults(fn=cmd_learn)
 
     s = sub.add_parser("doctor", help="diagnose configuration, backends, context and capability issues")
     s.add_argument("--json", action="store_true")

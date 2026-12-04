@@ -263,8 +263,20 @@ class RoutingConfig(StrictModel):
     uncalibrated_prior: float = 0.5
 
 
+class CascadeConfig(StrictModel):
+    """Opt-in cascade for one alias (routing/cascade.py): the best deployment under ``first_profile`` answers
+    first; on a structural trigger the request is re-run on the next stage (the alias's own ranking).
+    Non-streaming requests only; never inside a tool round trip, continuation or pinned session."""
+
+    enabled: bool = False
+    first_profile: Literal["fast", "balanced"] = "fast"
+    escalate_on: tuple[Literal["length", "empty", "invalid_json", "missing_tool_call"], ...] = ("length", "empty", "invalid_json", "missing_tool_call")
+    max_stages: int = Field(default=2, ge=2, le=3)
+
+
 class AliasConfig(StrictModel):
     profile: Literal["quality", "balanced", "fast"] = "quality"
+    cascade: CascadeConfig = CascadeConfig()
     require_tags: tuple[str, ...] = ()
     require_vision: bool = False
     # Restrict to these deployment ids (optional).
@@ -362,6 +374,20 @@ class OcrPipelineConfig(StrictModel):
     max_image_bytes: int = Field(default=8_000_000, ge=1024, le=64_000_000)
 
 
+class LearningConfig(StrictModel):
+    """Opt-in adaptive learning from outcomes (learning.py, docs/learning.md). Disabled = nothing recorded."""
+
+    enabled: bool = False
+    holdout_fraction: float = Field(default=0.2, gt=0.0, lt=0.9)
+    # A (deployment, task) cell enters a policy only with at least this many training outcomes.
+    min_samples: int = Field(default=20, ge=1)
+    # A policy can be activated only when at least this many holdout outcomes were scored ...
+    min_holdout: int = Field(default=10, ge=1)
+    # ... and its Brier score beats the current estimates by at least this margin.
+    min_improvement: float = Field(default=0.0, ge=0.0, le=1.0)
+    retention_days: int = Field(default=30, ge=1, le=3650)
+
+
 class PipelinesConfig(StrictModel):
     guardrail: GuardrailPipelineConfig = GuardrailPipelineConfig()
     ocr: OcrPipelineConfig = OcrPipelineConfig()
@@ -390,6 +416,7 @@ class Config(StrictModel):
     admission: AdmissionConfig = AdmissionConfig()
     observability: ObservabilityConfig = ObservabilityConfig()
     pipelines: PipelinesConfig = PipelinesConfig()
+    learning: LearningConfig = LearningConfig()
 
     # Set by the loader; not part of the file.
     config_path: str | None = Field(default=None, exclude=True)

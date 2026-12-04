@@ -27,6 +27,7 @@ from starlette.routing import Route
 from . import __version__
 from .adapters.base import AdapterError, UpstreamResponse, UpstreamStream
 from .config import Config
+from .learning import LearningError
 from .lifecycle import LifecycleError
 from .pipelines import (
     guardrail_chat_body,
@@ -59,6 +60,7 @@ from .protocol.responses import (
 )
 from .protocol.sse import SSEParser, StreamObserver, rewrite_model_field
 from .routing.admission import AdmissionRejected
+from .routing.cascade import acceptance_problem
 from .routing.decision import Decision
 from .routing.router import NoEligibleDeployment, Router
 from .security import Auth, redact
@@ -297,6 +299,19 @@ async def _chat_core(
                     raise AdapterError(f"upstream returned 200 but {why}", status=502, retryable=False, kind="bad_envelope")
                 if circuit:
                     circuit.record_success()
+                stages = dec.cascade.get("stages")
+                if stages and dep_id in stages:
+                    # Cascade: a structurally unusable answer from an earlier stage is discarded (nothing was
+                    # sent to the client yet) and the next stage answers. The last stage's answer is returned
+                    # as it is, with the trace saying whether it passed.
+                    why = acceptance_problem(body, resp.body, tuple(dec.cascade.get("escalate_on") or ()))
+                    nxt = next((s_ for s_ in stages[stages.index(dep_id) + 1 :] if s_ not in tried), None)
+                    dec.cascade["trace"].append({"deployment": dep_id, "accepted": why is None, "reason": why or "", "ms": round(resp.elapsed_ms)})
+                    if why and nxt:
+                        dec.reasons.append(f"cascade: {dep_id} answered but {why}; escalating to {nxt}")
+                        dec.chosen = nxt
+                        continue
+                    headers["X-ModelSaar-Cascade"] = f"stages={len(dec.cascade['trace'])}; accepted={'true' if why is None else 'false'}"
                 out = dict(resp.body)
                 out["model"] = response_model
                 router.pin_session(dec, caller, dep_id)
@@ -1214,6 +1229,48 @@ async def admin_lifecycle(request: Request) -> Response:
     return _json(404, error_body(f"unknown lifecycle operation {op!r}", code="not_found"))
 
 
+async def feedback_endpoint(request: Request) -> Response:
+    """``POST /v1/feedback``: a client's explicit verdict for a request it made (opt-in learning only).
+    Stores one boolean against the request id; never any content."""
+    state: GatewayState = request.app.state.gw
+    try:
+        _require_caller(state, request)
+        body = await _read_json(request, 4096)
+        if set(body) - {"request_id", "success"} or not isinstance(body.get("request_id"), str) or not isinstance(body.get("success"), bool):
+            raise ProtocolError("feedback takes exactly {request_id: string, success: boolean}; free text is not accepted or stored")
+        return _json(200, state.router.learning.feedback(state.router, body["request_id"], body["success"]))
+    except ProtocolError as e:
+        return _json(e.status, e.body())
+    except LearningError as e:
+        return _json(e.status, error_body(e.message, code=e.code))
+
+
+async def admin_learning(request: Request) -> Response:
+    """Adaptive learning administration: status, build a policy version, activate, rollback, purge."""
+    state: GatewayState = request.app.state.gw
+    ln = state.router.learning
+    try:
+        _require_admin(state, request)
+        if request.method == "GET":
+            return _json(200, ln.status())
+        body = await _read_json(request, 4096)
+    except ProtocolError as e:
+        return _json(e.status, e.body())
+    op = request.path_params.get("op")
+    try:
+        if op == "build":
+            return _json(200, ln.build(state.router))
+        if op in ("activate", "rollback", "purge"):
+            if op == "activate" and (isinstance(body.get("version"), bool) or not isinstance(body.get("version"), int)):
+                return _json(400, error_body("activate needs {version: integer}", code="invalid_request_error"))
+            out = ln.activate(body["version"]) if op == "activate" else ln.rollback() if op == "rollback" else ln.purge()
+            await state.router.refresh()  # estimates are (de)attached on the registry at once
+            return _json(200, out)
+    except LearningError as e:
+        return _json(e.status, error_body(e.message, code=e.code))
+    return _json(404, error_body(f"unknown learning operation {op!r}", code="not_found"))
+
+
 async def admin_ui(request: Request) -> Response:
     page = Path(__file__).parent / "static" / "status.html"
     return HTMLResponse(page.read_text(encoding="utf-8"))
@@ -1257,6 +1314,9 @@ def build_app(cfg: Config, router: Router, auth: Auth, store: Store | None) -> S
             Route("/admin/explain", admin_explain, methods=["POST"]),
             Route("/admin/refresh", admin_refresh, methods=["POST"]),
             Route("/admin/probe", admin_probe, methods=["POST"]),
+            Route("/v1/feedback", feedback_endpoint, methods=["POST"]),
+            Route("/admin/learning", admin_learning, methods=["GET"]),
+            Route("/admin/learning/{op}", admin_learning, methods=["POST"]),
             Route("/admin/lifecycle", admin_lifecycle, methods=["GET"]),
             Route("/admin/lifecycle/{op}", admin_lifecycle, methods=["POST"]),
             Route("/admin/ui", admin_ui, methods=["GET"]),

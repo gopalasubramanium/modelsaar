@@ -64,9 +64,12 @@ class Router:
         # Alias -> established embedding identity (process memory; mirrored in the state DB).
         self._alias_identity_memory: dict[str, str] = {}
         # Managed lifecycle (opt-in per backend; inert unless a backend sets lifecycle.managed).
+        from ..learning import Learning
         from ..lifecycle import LifecycleManager
 
         self.lifecycle = LifecycleManager(self)
+        # Opt-in adaptive learning (inert unless learning.enabled).
+        self.learning = Learning(store, cfg.learning)
 
     async def aclose(self) -> None:
         for a in self.adapters.values():
@@ -169,6 +172,7 @@ class Router:
             d.raw_metadata["invalidated_probe_fingerprints"] = stale
         for m in self.store.load_measurements(d.id, d.fingerprint):
             d.measurements[m["task"]] = Measurement(**m)
+        self.learning.apply(d)
 
     _PS_SOURCE = "ollama /api/ps (currently loaded)"
 
@@ -501,6 +505,27 @@ class Router:
         dec.chosen = chosen.deployment.id
         dec.evidence = chosen.evidence.split(' (blend')[0]
         dec.reasons.extend(self._reasons(dec, chosen, len(res.eligible), len(res.exclusions)))
+        cas = alias.cascade if alias else None
+        if cas and cas.enabled:
+            if body.get("stream"):
+                dec.cascade = {"not_applied": "streaming request: the first byte commits the response, so no second stage is possible"}
+            elif not dec.failover_allowed:
+                dec.cascade = {"not_applied": dec.failover_note}
+            else:
+                first = rank(res.eligible, req.primary_task, getattr(self.cfg.routing.profiles, cas.first_profile), self.cfg.routing, None, tasks=req.tasks)
+                stages = [first[0].deployment.id]
+                for c in cands:  # later stages follow the alias's own ranking
+                    if c.deployment.id not in stages and len(stages) < cas.max_stages:
+                        stages.append(c.deployment.id)
+                if len(stages) < 2:
+                    dec.cascade = {"not_applied": "only one eligible deployment"}
+                else:
+                    dec.cascade = {"stages": stages, "escalate_on": list(cas.escalate_on), "trace": []}
+                    dec.chosen = stages[0]
+                    dec.reasons.append(
+                        f"cascade: {stages[0]} answers first (best under the {cas.first_profile} profile); escalation to "
+                        f"{' then '.join(stages[1:])} only on a structural trigger ({', '.join(cas.escalate_on)})"
+                    )
         dec.overhead_ms = (time.monotonic() - t0) * 1000
         dec.outcome = "routed"
         # Session pinning happens after a successful dispatch (server calls pin_session), so a
@@ -754,6 +779,13 @@ class Router:
 
     def record(self, dec: Decision) -> None:
         self._record(dec)
+        if self.cfg.learning.enabled and dec.chosen and dec.endpoint in ("chat", "responses", "messages"):
+            from ..learning import STRUCTURAL_FAILURES
+
+            if dec.outcome in STRUCTURAL_FAILURES:
+                dep = self.registry.get(dec.chosen)
+                if dep is not None:
+                    self.learning.record(dec.request_id, dep, str(dec.requirements.get("primary_task") or "conversation"), False, "structural_failure")
 
     # ------------------------------------------------------------------ #
     async def route_embeddings(self, body: dict[str, Any], caller_id: str) -> Decision:
