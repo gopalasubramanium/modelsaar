@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<link rel="icon" href="data:,">
+<title>ModelSaar admin console</title>
+<link rel="stylesheet" href="/admin/ui/console.css">
+<script src="/admin/ui/console.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <div class="brand"><span class="mark" aria-hidden="true"></span>ModelSaar <span class="sub">admin console</span> <span id="version" class="muted"></span></div>
+  <nav id="nav" aria-label="Views" hidden>
+    <a href="#/dashboard" data-view="dashboard">Dashboard</a>
+    <a href="#/requests" data-view="requests">Requests &amp; Logs</a>
+    <a href="#/settings" data-view="settings">Settings</a>
+  </nav>
+  <button id="signout" type="button" class="quiet" hidden>Forget key</button>
+</header>
+
+<main id="main" tabindex="-1">
+  <noscript><p class="notice bad">This console needs JavaScript. The command line shows the same information: <code>modelsaar status</code>, <code>modelsaar decisions</code>.</p></noscript>
+
+  <section id="signin" aria-labelledby="signin-h" hidden>
+    <h1 id="signin-h">Sign in</h1>
+    <form id="signin-form" class="card narrow" autocomplete="off">
+      <label for="key">Admin key</label>
+      <input id="key" name="key" type="password" autocomplete="off" spellcheck="false" required aria-describedby="key-help key-error">
+      <p id="key-help" class="help">The first line of <code>keys/admin_key</code> in the ModelSaar home. It is kept in this browser tab only and is forgotten when the tab closes. It is sent to this gateway in a request header, never in a cookie or a URL.</p>
+      <p id="key-error" class="error" role="alert"></p>
+      <button type="submit" class="primary">Open console</button>
+    </form>
+  </section>
+
+  <section id="view-dashboard" aria-labelledby="dash-h" hidden>
+    <div class="view-head">
+      <h1 id="dash-h" tabindex="-1">Dashboard</h1>
+      <div class="controls">
+        <fieldset class="seg" id="dash-window">
+          <legend class="sr-only">Summary window</legend>
+          <label><input type="radio" name="window" value="1h"><span>1 hour</span></label>
+          <label><input type="radio" name="window" value="24h" checked><span>24 hours</span></label>
+          <label><input type="radio" name="window" value="7d"><span>7 days</span></label>
+        </fieldset>
+        <button type="button" id="dash-refresh">Refresh</button>
+      </div>
+    </div>
+    <p id="dash-updated" class="muted small"></p>
+    <div id="dash-body"></div>
+  </section>
+
+  <section id="view-requests" aria-labelledby="req-h" hidden>
+    <div class="view-head">
+      <h1 id="req-h" tabindex="-1">Requests &amp; Logs</h1>
+    </div>
+    <div id="req-list">
+      <form id="lookup" class="card inline-form" autocomplete="off">
+        <label for="lookup-id">Look up a request</label>
+        <input id="lookup-id" type="text" spellcheck="false" placeholder="req_…" aria-describedby="lookup-help">
+        <button type="submit" class="primary">Explain this request</button>
+        <p id="lookup-help" class="help">The id is in the <code>X-ModelSaar-Request-Id</code> response header of every routed request.</p>
+      </form>
+      <form id="filters" class="card filter-grid" autocomplete="off">
+        <div><label for="f-window">Period</label>
+          <select id="f-window"><option value="all">All kept records</option><option value="1h">Last hour</option><option value="24h">Last 24 hours</option><option value="7d">Last 7 days</option></select></div>
+        <div><label for="f-class">Outcome</label><select id="f-class"><option value="">Any outcome</option></select></div>
+        <div><label for="f-task">Task</label><input id="f-task" type="text" list="f-task-list" spellcheck="false" placeholder="any"><datalist id="f-task-list"></datalist></div>
+        <div><label for="f-deployment">Answered by</label><input id="f-deployment" type="text" list="f-deployment-list" spellcheck="false" placeholder="any deployment"><datalist id="f-deployment-list"></datalist></div>
+        <div><label for="f-q">Id contains</label><input id="f-q" type="text" spellcheck="false" placeholder="part of a request id"></div>
+        <div class="actions"><button type="submit" class="primary">Apply filters</button><button type="button" id="f-clear">Clear</button></div>
+      </form>
+      <p id="req-coverage" class="muted small" role="status"></p>
+      <div class="table-wrap" tabindex="0" role="region" aria-labelledby="req-caption">
+        <table id="req-table" class="stack">
+          <caption id="req-caption" class="sr-only">Recent requests, newest first</caption>
+          <thead><tr><th scope="col">Time</th><th scope="col">Request</th><th scope="col">Asked for → answered by</th><th scope="col">Task</th><th scope="col">Outcome</th><th scope="col">Time taken</th><th scope="col">Notes</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p><button type="button" id="req-more" hidden>Load older requests</button></p>
+      <details class="card" id="dry">
+        <summary>Explain a request without sending it (dry run)</summary>
+        <form id="dry-form" autocomplete="off">
+          <label for="dry-body">Chat completions request body (JSON)</label>
+          <textarea id="dry-body" rows="5" spellcheck="false" aria-describedby="dry-help">{"model":"auto","messages":[{"role":"user","content":"Write a Python function that parses ISO dates"}]}</textarea>
+          <p id="dry-help" class="help">Routing is computed for this body and explained. Nothing is sent to a model and the body is not stored.</p>
+          <p id="dry-error" class="error" role="alert"></p>
+          <button type="submit">Explain (dry run)</button>
+        </form>
+      </details>
+    </div>
+    <article id="req-detail" hidden aria-live="polite"></article>
+  </section>
+
+  <section id="view-settings" aria-labelledby="set-h" hidden>
+    <div class="view-head"><h1 id="set-h" tabindex="-1">Settings</h1></div>
+    <div id="set-body"></div>
+  </section>
+
+  <p id="fatal" class="notice bad" role="alert" hidden></p>
+</main>
+
+<div id="live" class="sr-only" role="status" aria-live="polite"></div>
+<footer class="foot muted small">
+  Routing metadata only: prompts and answers are never shown here because they are not stored.
+  <a href="/admin/ui/classic">Classic status page</a>
+</footer>
+</body>
+</html>

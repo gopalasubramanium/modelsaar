@@ -60,6 +60,10 @@ class Decision:
     # For a request with the research label: the intent found in the current user message, the policy in
     # force, and what the ranking rested on (each candidate's own evidence is in candidates[].research).
     research: dict[str, Any] = field(default_factory=dict)
+    # Structural facts about the answer that was returned (server._response_meta): how it ended and how
+    # many structured tool calls it contains. Metadata only. Empty when nothing was answered, and for
+    # records written before this field existed.
+    response: dict[str, Any] = field(default_factory=dict)
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -99,6 +103,7 @@ class Decision:
             "budget": self.budget,
             "timing": self.timing,
             **({"research": self.research} if self.research else {}),
+            **({"response": self.response} if self.response else {}),
         }
 
     def summary_line(self) -> str:

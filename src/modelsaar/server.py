@@ -19,16 +19,15 @@ import math
 import time
 import uuid
 from collections.abc import AsyncIterator
-from pathlib import Path
 from typing import Any
 
 import httpx
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
+from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-from . import __version__, ensemble_text
+from . import __version__, admin_console, ensemble_text
 from .adapters.base import AdapterError, UpstreamResponse, UpstreamStream
 from .clock import expired, time_left
 from .cluster_jobs import ClusterJobs, Job
@@ -609,6 +608,7 @@ async def _chat_core(
                 out["model"] = response_model
                 router.pin_session(dec, caller, dep_id)
                 _remember_tool_calls(router, caller, dep_id, out)
+                dec.response = _response_meta(out)
                 dec.outcome = "ok"
                 dec.outcome_detail = f"{resp.elapsed_ms:.0f}ms"
                 router.record(dec)
@@ -720,6 +720,23 @@ def _remember_tool_calls(router: Router, caller: str, dep_id: str, resp: dict[st
         _pin_tool_ids(router, caller, dep_id, ids)
 
 
+def _response_meta(resp: dict[str, Any]) -> dict[str, Any]:
+    """Structural facts about a complete answer, for the decision record: how it ended and whether it
+    contains structured tool calls (how many, and the names of the functions called — names come from the
+    client's tool definitions). Never any content: no text, no arguments."""
+    calls: list[str] = []
+    finish = None
+    for choice in resp.get("choices") or []:
+        if not isinstance(choice, dict):
+            continue
+        finish = finish or choice.get("finish_reason")
+        for call in (choice.get("message") or {}).get("tool_calls") or []:
+            if isinstance(call, dict):
+                calls.append(str((call.get("function") or {}).get("name") or "")[:64])
+    names = sorted({n for n in calls if n})[:16]
+    return {"form": "complete", "finish_reason": finish if isinstance(finish, str) else None, "tool_calls": len(calls), "tool_names": names}
+
+
 def _pin_tool_ids(router: Router, caller: str, dep_id: str, ids: list[str]) -> None:
     if ids:
         router.affinity.remember_tool_calls(caller, ids, dep_id)
@@ -827,6 +844,8 @@ async def _relay(
             router.pin_session(dec, caller, dep_id)
             for ids in obs.tool_ids_by_choice.values():
                 _pin_tool_ids(router, caller, dep_id, ids)
+            # Streams: the ids the gateway saw are counted; names are not parsed out of the event stream.
+            dec.response = {"form": "stream", "tool_calls": sum(len(ids) for ids in obs.tool_ids_by_choice.values())}
             router.record(dec)
         elif uncertain:
             await reservation.mark_uncertain()
@@ -2551,11 +2570,6 @@ async def admin_learning(request: Request) -> Response:
     return _json(404, error_body(f"unknown learning operation {op!r}", code="not_found"))
 
 
-async def admin_ui(request: Request) -> Response:
-    page = Path(__file__).parent / "static" / "status.html"
-    return HTMLResponse(page.read_text(encoding="utf-8"))
-
-
 # --------------------------------------------------------------------------- #
 def build_app(cfg: Config, router: Router, auth: Auth, store: Store | None) -> Starlette:
     state = GatewayState(cfg, router, auth, store)
@@ -2611,7 +2625,14 @@ def build_app(cfg: Config, router: Router, auth: Auth, store: Store | None) -> S
             Route("/admin/lifecycle/{op}", admin_lifecycle, methods=["POST"]),
             Route("/admin/hosted-tools", admin_hosted_tools, methods=["GET"]),
             Route("/admin/hosted-tools/documents", admin_hosted_tools, methods=["GET", "POST", "DELETE"]),
-            Route("/admin/ui", admin_ui, methods=["GET"]),
+            Route("/admin/ui", admin_console.ui, methods=["GET"]),
+            Route("/admin/ui/{asset}", admin_console.ui, methods=["GET"]),
+            Route("/admin/console/dashboard", admin_console.dashboard, methods=["GET"]),
+            Route("/admin/console/requests", admin_console.requests_endpoint, methods=["GET"]),
+            Route("/admin/console/requests/{request_id}", admin_console.requests_endpoint, methods=["GET"]),
+            Route("/admin/console/explain", admin_console.explain_endpoint, methods=["POST"]),
+            Route("/admin/console/settings", admin_console.settings, methods=["GET"]),
+            Route("/admin/console/settings/{op}", admin_console.settings, methods=["POST"]),
         ],
         lifespan=lifespan,
     )
