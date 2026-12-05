@@ -331,11 +331,11 @@ def cmd_lifecycle(args: argparse.Namespace) -> None:
             c.timeout = httpx.Timeout(600.0)
             if args.action == "status":
                 r = c.get("/admin/lifecycle")
-            elif args.action == "load":
+            elif args.action in ("load", "place"):
                 body: dict[str, Any] = {"deployment": args.target}
                 if args.hold is not None:
                     body["hold_s"] = args.hold
-                r = c.post("/admin/lifecycle/load", json=body)
+                r = c.post(f"/admin/lifecycle/{args.action}", json=body)
             elif args.action == "unload":
                 r = c.post("/admin/lifecycle/unload", json={"deployment": args.target})
             elif args.action == "pull":
@@ -830,8 +830,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(fn=cmd_status)
 
     s = sub.add_parser("lifecycle", help="managed model lifecycle on opt-in backends: status, load, unload, release a lease; pull an allow-listed model")
-    s.add_argument("action", choices=["status", "load", "unload", "release", "pull", "pull-cancel"])
-    s.add_argument("target", nargs="?", help="deployment id (load/unload), lease id (release) or backend id (pull, pull-cancel)")
+    s.add_argument("action", choices=["status", "load", "place", "unload", "release", "pull", "pull-cancel"])
+    s.add_argument("target", nargs="?", help="deployment id (load/place/unload), lease id (release) or backend id (pull, pull-cancel)")
     s.add_argument("model", nargs="?", help="with pull: the exact model name with its tag, from that backend's pull_allowlist")
     s.add_argument("--wait", action="store_true", help="with pull: wait for the download to end and exit non-zero unless it ended ok")
     s.add_argument("--hold", type=float, default=None, help="with load: keep a lease for this many seconds (blocks unload through the gateway)")

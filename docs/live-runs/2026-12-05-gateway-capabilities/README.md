@@ -206,3 +206,11 @@ The page also contained GREEN 3852. The detector missed that line at this thresh
 establishes interoperability and coordinate mapping. A separate request using the same ONNX file with
 an intentionally incorrect SHA-256 returned HTTP 503 `layout_unavailable`. The fixture suite also
 checks that the OCR backend receives zero recognition calls on this refusal.
+
+## Capacity-based placement on two physical workers
+
+A temporary Mac gateway managed private Ollama 0.40.21 workers on the Mac and GX10. Each worker served the same manifest `4ded6633eecf4fe740b0a91ac8bf01cc647b24ee685a7da74832dcb6ddbe37fd`, and neither initially had any resident model. The Mac's configured memory budget was 0.10 GB, the GX10's 3.00 GB, and each had a 0.05 GB margin. The gateway projected 0.57 GB for the model. These deliberately configured limits exercise capacity selection; they are not measurements of total machine RAM.
+
+A placement naming the Mac deployment returned HTTP 200 and selected the GX10. Independent reads of both runtimes confirmed that only the GX10 had loaded the model. The requested 30-second lease prevented an explicit unload (409). After lease release the unload succeeded and the model was absent. Both private workers and their stores were removed. Production remained separate.
+
+A second, independent trial tested the existing least-loaded replica policy. Both workers generated eight tokens for the same gateway request when a test relay replaced the first worker's successful reply with a 503. The eventual client status was 200. This documents the distinction between failover before client acknowledgement and proof that a job never started. Placement alone does not give job execution that guarantee.

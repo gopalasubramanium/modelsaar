@@ -87,6 +87,7 @@ class LifecycleManager:
         self._leases: dict[str, Lease] = {}
         self.history: deque[dict[str, Any]] = deque(maxlen=50)
         self._evict_lock = asyncio.Lock()
+        self._place_lock = asyncio.Lock()
         # Opt-in model downloads (lifecycle.allow_pull): their own module, the same history.
         self.pulls = PullManager(router, self._record)
         if any(a.cfg.lifecycle.auto_evict for a in router.adapters.values()):
@@ -177,7 +178,65 @@ class LifecycleManager:
         return rec
 
     # ------------------------------------------------------------------ #
-    async def load(self, dep_id: str, hold_s: float | None = None, holder: str = "admin") -> dict[str, Any]:
+    async def place(self, dep_id: str, hold_s: float | None = None) -> dict[str, Any]:
+        """Load a verified replica that fits a configured worker's current memory budget."""
+        workers = self.router.cfg.routing.cluster_workers
+        if not workers:
+            raise LifecycleError("configure routing.cluster_workers for placement", 403, "cluster_disabled")
+        source = self.router.registry.get(dep_id)
+        if source is None or source.backend_id not in workers or not source.enabled or not source.identity:
+            raise LifecycleError("choose an enabled deployment with a verified identity on a cluster worker", 422, "placement_source")
+        if self._place_lock.locked():
+            raise LifecycleError("another placement request is in progress", 503, "placement_busy")
+        async with self._place_lock:
+            await self.router.refresh_residency()
+            adm = self.router.admission
+            choices = []
+            blocked = {}
+            for dep in self.router.registry.all():
+                if dep.backend_id not in workers or dep.identity != source.identity or dep.role != source.role:
+                    continue
+                adapter = self.router.adapters[dep.backend_id]
+                memory = adm.memory_view(dep)
+                if not dep.enabled or not dep.healthy:
+                    why = "unhealthy or disabled"
+                elif self.router.cfg.security.locality_mode == "local_only" and dep.locality != "local":
+                    why = "outside the local-only policy"
+                elif not adapter.cfg.lifecycle.managed or "load" not in adapter.lifecycle_operations():
+                    why = "managed loading is unavailable"
+                elif hold_s is not None and hold_s > adapter.cfg.lifecycle.max_lease_s:
+                    why = "requested hold exceeds this backend's lease limit"
+                elif getattr(adapter, "reports_residency", False) and adapter.last_residency_observation_ok is not True:
+                    why = "current residency could not be read"
+                elif not memory or memory["unknown"] or not memory["fits"]:
+                    why = "insufficient or unknown pool memory"
+                else:
+                    why = adm.feasibility(dep)
+                if why:
+                    blocked[dep.id] = why
+                    continue
+                spare = memory["memory_gb"] - memory["estimated_gb"] - memory["margin_gb"]
+                rank = (not dep.loaded, adm.occupancy(dep), -spare, dep.id)
+                choices.append((rank, dep, memory))
+            if not choices:
+                detail = "; ".join(f"{key}: {value}" for key, value in sorted(blocked.items()))
+                raise LifecycleError(f"no worker can accept this placement: {detail}", 422, "no_eligible_worker")
+            _, chosen, memory = min(choices, key=lambda x: x[0])
+            # Admission rechecks pool capacity under its locks. Once load is submitted, its loss
+            # or timeout can mean that the runtime loaded it; do not send a second load elsewhere.
+            fingerprint = chosen.fingerprint
+            started = time.monotonic()
+            result = await self.load(chosen.id, hold_s, "cluster placement", expected_fingerprint=fingerprint)
+            current = self.router.registry.get(chosen.id)
+            runtime = self.router.adapters[chosen.backend_id]
+            confirmed = bool(current and current.fingerprint == fingerprint and current.healthy and current.loaded
+                             and runtime.last_residency_observation_ok and (runtime.last_residency_observed_at or 0) >= started)
+            return {**result, "loaded_observed": confirmed, "placement_state": "resident" if confirmed else "unconfirmed",
+                    "requested_deployment": dep_id, "identity": source.identity, "worker": chosen.backend_id,
+                    "pool": memory["pool"], "projected_gb": memory["estimated_gb"], "budget_gb": memory["memory_gb"],
+                    "margin_gb": memory["margin_gb"], "excluded": blocked}
+
+    async def load(self, dep_id: str, hold_s: float | None = None, holder: str = "admin", *, expected_fingerprint: str | None = None) -> dict[str, Any]:
         dep = self._dep(dep_id, "load")
         lc = self._cfg(dep)
         if not dep.healthy or not dep.enabled:
@@ -192,6 +251,12 @@ class LifecycleManager:
             except AdmissionRejected as e:
                 self._record("load", dep_id, "refused", e.message)
                 raise LifecycleError(f"load refused by admission: {e.message}", e.status, "admission_rejected") from e
+            if expected_fingerprint is not None:
+                current = self.router.registry.get(dep_id)
+                if (current is None or current.fingerprint != expected_fingerprint or not current.healthy or not current.enabled
+                        or (self.router.cfg.security.locality_mode == "local_only" and current.locality != "local")):
+                    await reservation.release(submitted=False)
+                    raise LifecycleError("worker identity, policy or availability changed before loading", 409, "placement_changed")
             keep_alive = lc.keep_alive_s
             if hold_s is not None:
                 keep_alive = max(int(hold_s), keep_alive or 0)
@@ -199,6 +264,9 @@ class LifecycleManager:
             t0 = time.monotonic()
             try:
                 await adapter.load_model(dep, keep_alive, lc.load_timeout_s)
+            except asyncio.CancelledError:
+                await reservation.mark_uncertain()
+                raise
             except AdapterError as e:
                 if e.kind == "timeout":
                     await reservation.mark_uncertain()  # the runtime may still be loading

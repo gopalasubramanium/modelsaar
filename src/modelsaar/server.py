@@ -1829,6 +1829,14 @@ async def admin_lifecycle(request: Request) -> Response:
         return _json(e.status, e.body())
     op = request.path_params.get("op")
     try:
+        if op == "place":
+            hold = body.get("hold_s")
+            if set(body) - {"deployment", "hold_s"} or not isinstance(body.get("deployment"), str):
+                return _json(400, error_body("place takes a deployment id and optional hold_s", code="invalid_request_error"))
+            if hold is not None and (isinstance(hold, bool) or not isinstance(hold, (int, float)) or not 0 < hold < float("inf")):
+                return _json(400, error_body("hold_s must be a finite positive duration", code="invalid_request_error"))
+            result = await lm.place(body["deployment"], hold)
+            return _json(200 if result["loaded_observed"] else 202, result)
         if op == "load":
             hold = body.get("hold_s")
             if hold is not None and (isinstance(hold, bool) or not isinstance(hold, (int, float))):
