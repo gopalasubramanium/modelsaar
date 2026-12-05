@@ -25,7 +25,7 @@ main:focus, h1:focus { outline: none; }
 .skip:focus { top: 8px; }
 .muted { color: var(--muted); } .small { font-size: .875rem; }
 code, pre, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .875em; }
-code { overflow-wrap: anywhere; }
+code { overflow-wrap: anywhere; word-break: break-word; }
 [hidden] { display: none !important; }
 
 .top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; padding: 10px 20px; background: var(--card); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
@@ -47,8 +47,10 @@ p { margin: 8px 0; }
 
 .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
 .card.narrow { max-width: 520px; }
-.grid { display: grid; gap: var(--gap); grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); }
-.grid.two { grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); }
+.grid { display: grid; gap: var(--gap); grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr)); }
+/* A grid or flex item is by default as wide as its longest unbreakable content (a commit, a path). */
+.grid > *, .card, dl.kv > *, .field > *, .bars li > *, .filter-grid > *, .inline-form > *, .compare > * { min-width: 0; }
+.grid.two { grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); }
 .stat .label { color: var(--muted); font-size: .875rem; }
 .stat .value { font-size: 1.75rem; font-weight: 650; line-height: 1.2; overflow-wrap: anywhere; }
 .stat .value.text { font-size: 1.125rem; }
@@ -69,9 +71,9 @@ textarea { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace
 .help { color: var(--muted); font-size: .875rem; margin: 4px 0 10px; }
 .error { color: var(--bad); font-weight: 600; margin: 4px 0; min-height: 0; }
 .error:empty { display: none; }
-.inline-form { display: grid; gap: 6px 12px; grid-template-columns: 1fr auto; align-items: end; margin-bottom: var(--gap); }
+.inline-form { display: grid; gap: 6px 12px; grid-template-columns: minmax(0, 1fr) auto; align-items: end; margin-bottom: var(--gap); }
 .inline-form label, .inline-form .help { grid-column: 1 / -1; margin: 0; }
-.filter-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); align-items: end; margin-bottom: 8px; }
+.filter-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); align-items: end; margin-bottom: 8px; }
 .filter-grid .actions { display: flex; gap: 8px; flex-wrap: wrap; }
 
 .seg { border: 1px solid var(--line-strong); border-radius: 8px; padding: 2px; margin: 0; display: inline-flex; background: var(--card); }
@@ -109,13 +111,13 @@ tr.clickable:hover { background: var(--neutral-bg); }
 .sub-line { display: block; color: var(--muted); font-size: .8125rem; }
 
 .bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.bars li { display: grid; grid-template-columns: minmax(120px, 34%) 1fr auto; gap: 10px; align-items: center; font-size: .9375rem; }
+.bars li { display: grid; grid-template-columns: minmax(0, 34%) minmax(0, 1fr) auto; gap: 10px; align-items: center; font-size: .9375rem; }
 .bars .track { display: block; height: 10px; background: var(--neutral-bg); border-radius: 999px; overflow: hidden; }
 .bars .fill { display: block; width: 0; height: 100%; background: var(--bar); border-radius: 999px; min-width: 2px; }
 .bars .fill.bad { background: var(--bad); } .bars .fill.ok { background: var(--ok); } .bars .fill.warn { background: var(--warn); }
 
-dl.kv { display: grid; grid-template-columns: minmax(130px, max-content) 1fr; gap: 6px 16px; margin: 0; }
-dl.kv dt { color: var(--muted); } dl.kv dd { margin: 0; overflow-wrap: anywhere; }
+dl.kv { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: 6px 16px; margin: 0; }
+dl.kv dt { color: var(--muted); overflow-wrap: anywhere; } dl.kv dd { margin: 0; overflow-wrap: anywhere; }
 details { margin: 10px 0; }
 details > summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
 details.card > summary { padding: 0; }
@@ -125,7 +127,11 @@ pre { background: var(--neutral-bg); border-radius: 8px; padding: 12px; overflow
 .cand.chosen { border-color: var(--accent); border-width: 2px; }
 .cand h3 { margin: 0 0 4px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; overflow-wrap: anywhere; }
 .back { display: inline-flex; align-items: center; min-height: 40px; margin-bottom: 6px; }
-.field { padding: 12px 0; border-top: 1px solid var(--line); display: grid; gap: 4px 16px; grid-template-columns: minmax(220px, 1fr) minmax(200px, 320px); align-items: start; }
+.field { padding: 12px 0; border-top: 1px solid var(--line); display: grid; gap: 4px 16px; grid-template-columns: minmax(0, 1fr) minmax(0, 320px); align-items: start; }
+.compare { display: grid; gap: var(--gap); grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); margin: 8px 0; }
+.compare > div { border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+.compare h4 { margin: 0 0 6px; font-size: 1rem; }
+textarea { overflow-wrap: anywhere; }
 .field:first-of-type { border-top: 0; }
 .field .help { margin: 2px 0 0; }
 .field.changed { background: var(--info-bg); margin: 0 -10px; padding-left: 10px; padding-right: 10px; border-radius: 8px; }
@@ -141,10 +147,10 @@ fieldset.group > legend { font-weight: 650; padding: 0 6px; font-size: 1.0625rem
 @media (max-width: 760px) {
   .top { padding: 8px 12px; position: static; } main { padding: 14px 12px 40px; } nav { margin-left: 0; width: 100%; }
   nav a { flex: 1 1 auto; justify-content: center; }
-  .inline-form { grid-template-columns: 1fr; }
-  .field { grid-template-columns: 1fr; } .field .was { grid-column: 1; }
-  .bars li { grid-template-columns: 1fr auto; } .bars .track { grid-column: 1 / -1; order: 3; }
-  dl.kv { grid-template-columns: 1fr; gap: 0 0; } dl.kv dd { margin-bottom: 8px; }
+  .inline-form { grid-template-columns: minmax(0, 1fr); }
+  .field { grid-template-columns: minmax(0, 1fr); } .field .was { grid-column: 1; }
+  .bars li { grid-template-columns: minmax(0, 1fr) auto; } .bars .track { grid-column: 1 / -1; order: 3; }
+  dl.kv { grid-template-columns: minmax(0, 1fr); gap: 0 0; } dl.kv dd { margin-bottom: 8px; }
   /* Wide tables become one card per row; each cell names its column. */
   table.stack thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   table.stack, table.stack tbody, table.stack tr, table.stack td, table.stack th { display: block; width: 100%; }

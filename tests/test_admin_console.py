@@ -59,16 +59,17 @@ def start(backend, **extra) -> Gateway:
     write_key_file(tmp / "keys/api_keys", [api_key])
     write_key_file(tmp / "keys/admin_key", [admin_key])
     url = f"http://127.0.0.1:{backend.port}"
-    cfg = Config(
-        resource_pools=(ResourcePool(id="pool", max_concurrent=2, max_queue=4, queue_timeout_s=5.0),),
-        backends=(BackendConfig(id="ollama", type="ollama", base_url=url, resource_pool="pool", api_key=SECRET),),
-        deployments=(
+    server = extra.pop("server", {})
+    cfg = Config(**{
+        "resource_pools": (ResourcePool(id="pool", max_concurrent=2, max_queue=4, queue_timeout_s=5.0),),
+        "backends": (BackendConfig(id="ollama", type="ollama", base_url=url, resource_pool="pool", api_key=SECRET),),
+        "deployments": (
             DeploymentOverride(backend="ollama", model="coder:32b", quality_prior={"general": 0.90}),
             DeploymentOverride(backend="ollama", model="scout:14b", quality_prior={"general": 0.60}),
         ),
         **extra,
-    )
-    cfg = cfg.model_copy(update={"server": cfg.server.model_copy(update={"port": free_port(), "residency_refresh_s": 0.5, "discovery_refresh_s": 3600})})
+    })  # fmt: skip
+    cfg = cfg.model_copy(update={"server": cfg.server.model_copy(update={"port": free_port(), "residency_refresh_s": 0.5, "discovery_refresh_s": 3600, **server})})
     write_config_atomic(cfg, tmp / "config.yaml")
     gw = GatewayThread(load_config(tmp / "config.yaml"))
     gw.start()
@@ -323,6 +324,143 @@ def test_the_dry_run_explains_without_dispatching_or_storing(g, backend):
     assert httpx.post(g.url + "/admin/console/explain", json={"model": "auto", "messages": []}).status_code == 403
 
 
+def test_a_dry_run_asks_no_tokenizer_and_no_classifier_and_leaves_no_record():
+    """A live request near a context limit asks the runtime's tokenizer, and an ambiguous one asks the
+    classifier: both receive request text. A dry run does neither, says so, and stores nothing — also when
+    the request would be refused, which a live request records."""
+    from modelsaar.config import Capabilities, ClassifierConfig, DeclaredModel, RoutingConfig
+
+    fake = FakeBackend([FakeModel("small:1b", ["completion", "tools"], 8192, parameter_size="1B", loaded=True)])
+    fake.start()
+    g = start(
+        fake,
+        backends=(BackendConfig(id="oai", type="openai_compatible", base_url=f"http://127.0.0.1:{fake.port}", resource_pool="pool",
+                                models=(DeclaredModel(name="small:1b", context_length=8192, capabilities=Capabilities(tools="supported")),)),),
+        deployments=(), routing=RoutingConfig(classifier=ClassifierConfig(enabled=True, backend="oai", model="small:1b", only_when_ambiguous=False)),
+    )  # fmt: skip
+    try:
+        body = {"model": "auto", "messages": [{"role": "user", "content": "word " * 700 + PRIVATE}], "max_tokens": 3000}
+        # The control: the same body as a live request does reach both.
+        assert g.client.post("/v1/chat/completions", json=body).status_code == 200
+        assert len(fake.tokenize_requests) == 1 and len(fake.requests) == 2, "tokenizer asked, classifier asked, then the answer"
+        fake.tokenize_requests.clear()
+        fake.requests.clear()
+        stored = g.router.store.count_decisions(0)
+        r = g.admin.post("/admin/console/explain", json=body)
+        x = r.json()
+        assert r.status_code == 200 and x["happened"]["class"] == "dry_run" and x["chosen"]["deployment"] == "oai/small:1b"
+        assert fake.tokenize_requests == [] and fake.requests == [], "nothing left the gateway"
+        assert g.router.store.count_decisions(0) == stored and PRIVATE not in r.text
+        assert "no tokenizer endpoint and no classifier was asked" in x["dry_run"]["note"]
+        d = x["dry_run"]["differences"]
+        assert len(d) == 2 and "tokenizer endpoint for oai/small:1b" in d[0] and "close to a context limit" in d[0] and "classifier" in d[1]
+        assert x["record"]["classifier"] == {"used": False, "status": "skipped", "note": "dry run: the classifier receives an excerpt of the message, so it was not asked"}
+        assert "requirements_note" not in x["record"] or "tokenizer counts used" not in x["record"]["requirements_note"]
+        # Closer to the limit the gateway's estimate alone says "too long" where the tokenizer says it fits:
+        # the dry run reports its own verdict and names the step that could change it.
+        tight = {**body, "messages": [{"role": "user", "content": "word " * 1400}], "max_tokens": 6000}
+        assert g.client.post("/v1/chat/completions", json=tight).status_code == 200
+        fake.tokenize_requests.clear()
+        fake.requests.clear()
+        stored = g.router.store.count_decisions(0)
+        x = g.admin.post("/admin/console/explain", json=tight).json()
+        assert x["happened"]["class"] == "refused" and "may be judged differently" in x["dry_run"]["differences"][0] and fake.tokenize_requests == []
+        # A dry run that would be refused: explained, not recorded.
+        r = g.admin.post("/admin/console/explain", json={"model": "auto", "messages": [{"role": "user", "content": [{"type": "image_url", "image_url": {"url": "data:image/png;base64,AAAA"}}]}]})
+        assert r.json()["happened"]["class"] == "refused" and r.json()["dry_run"]["note"] and g.router.store.count_decisions(0) == stored
+        r = g.admin.post("/admin/console/explain", json={"model": "no-such-model", "messages": [{"role": "user", "content": "hi"}]})
+        assert r.json()["happened"]["outcome"] == "unknown_model" and g.router.store.count_decisions(0) == stored
+        assert fake.tokenize_requests == [] and fake.requests == []
+        # A dry run with nothing to skip lists no difference.
+        x = g.admin.post("/admin/console/explain", json={"model": "oai/small:1b", "messages": [{"role": "user", "content": "hi"}]}).json()
+        assert x["dry_run"]["differences"] == [d[1]] or x["dry_run"]["differences"] == []
+    finally:
+        g.gw.stop()
+        fake.stop()
+
+
+def test_console_bodies_are_read_incrementally_and_bounded(g, backend):
+    """Both POST endpoints stop reading at their limit: a declared length is refused unread, and a chunked
+    upload (no length) is cut off as soon as it passes the limit."""
+
+    def chunks(total, piece=1024):
+        sent = 0
+        yield b'{"changes": {"x": "'
+        while sent < total:
+            yield b"a" * piece
+            sent += piece
+        yield b'"}}'
+
+    h = {"content-type": "application/json"}
+    small = ac.SETTINGS_BODY_MAX
+    for op in ("apply", "undo"):
+        r = g.admin.post(f"/admin/console/settings/{op}", content=chunks(small + 1), headers=h)
+        assert r.status_code == 413 and r.json()["error"]["code"] == "request_too_large", (op, r.text)
+        assert g.admin.post(f"/admin/console/settings/{op}", content=b"x" * (small + 1), headers=h).status_code == 413
+    assert g.admin.post("/admin/console/settings/apply", content=chunks(small - 4096), headers=h).status_code == 400, "under the limit it is read and then judged"
+    # The explain endpoint and a preview (which may carry a sample request) are bounded by the server's request limit.
+    gw = start(backend, server={"max_request_bytes": 100_000})
+    try:
+        assert gw.admin.post("/admin/console/explain", content=chunks(120_000), headers=h).status_code == 413
+        assert gw.admin.post("/admin/console/explain", content=chunks(60_000), headers=h).status_code == 400
+        assert gw.admin.post("/admin/console/settings/preview", content=chunks(100_000 + small + 1), headers=h).status_code == 413
+        assert gw.admin.post("/admin/console/settings/preview", content=chunks(120_000), headers=h).status_code == 400
+        assert gw.admin.post("/admin/console/explain", content=b"[1, 2]", headers=h).status_code == 400
+        assert gw.admin.post("/admin/console/explain", content=b"{nope", headers=h).status_code == 400
+    finally:
+        gw.gw.stop()
+
+
+def measure(g, dep_id, searched, supported, trials=20):
+    dep = g.router.registry.get(dep_id)
+    doc = {"research_measurement": 1, "deployment": dep_id, "fingerprint": dep.fingerprint, "measured_at": time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(time.time() - 86400)),
+           "counts": {"trials": trials, "search_executed": searched, "claims_checked": 100, "claims_supported": supported}}  # fmt: skip
+    g.router.store.save_measurement(dep_id, dep.fingerprint, rs.parse_file(doc).measurement())
+
+
+def test_equal_measured_quality_says_which_estimates_decided(g):
+    """Two deployments with the same imported research counts have the same quality. The explanation says
+    in one sentence that quality did not decide and which operational estimates did."""
+    measure(g, CODER, 19, 92)
+    measure(g, SCOUT, 19, 92)
+    g.refresh()
+    x = g.admin.post("/admin/console/explain", json={"model": "auto", "messages": [{"role": "user", "content": "do deep web research on Bitcoin"}]}).json()
+    chosen, other = x["chosen"], x["alternatives"][0]
+    assert chosen["quality"]["value"] == other["quality"]["value"] == 0.874 and chosen["quality"]["kind"] == other["quality"]["kind"] == "measured"
+    assert chosen["deployment"] == SCOUT, "the smaller model: lower estimated latency and memory footprint"
+    tie = [w for w in x["why"] if "same quality figure" in w]
+    assert len(tie) == 1 and other["tie"] == tie[0]
+    t = tie[0]
+    assert t.startswith(f"{CODER} has the same quality figure (0.874), so quality did not decide between them: {SCOUT} came first on operational estimates made before dispatch")
+    lat = (chosen["estimates"]["latency_cost"]["value"], other["estimates"]["latency_cost"]["value"])
+    assert lat[0] < lat[1] and f"a lower latency cost ({lat[0]:g} against {lat[1]:g}; a parameter-count heuristic)" in t
+    assert "loading cost" not in t and t.endswith("heuristic)."), "both are loaded: an equal estimate is not named; one sentence"
+    # Different quality: no such sentence; quality is the explanation.
+    measure(g, CODER, 4, 85)
+    g.refresh()
+    x = g.admin.post("/admin/console/explain", json={"model": "auto", "messages": [{"role": "user", "content": "do deep web research on Bitcoin"}]}).json()
+    assert not any("same quality figure" in w for w in x["why"]) and "tie" not in x["alternatives"][0]
+
+
+def test_the_tie_sentence_covers_every_shape():
+    def cand(name, q, lat, res, over, aff=0.0):
+        return ac._cand_view({"deployment": name, "quality": q, "evidence": "measured", "latency_cost": lat, "residency_cost": res, "overhead_cost": over, "affinity_adjust": aff, "score": 0, "notes": ["latency:measured", "load:measured"]}, 1)
+
+    a = cand("x/a", 0.8, 0.2, 0.0, 0.5)
+    assert ac._tie_sentence(a, cand("x/b", 0.7, 0.9, 0.9, 0.9)) is None, "quality differs"
+    t = ac._tie_sentence(a, cand("x/b", 0.8, 0.2, 0.0, 0.5))
+    assert "every recorded operational estimate is equal as well" in t and "order of the registry" in t
+    t = ac._tie_sentence(a, cand("x/b", 0.8, 0.6, 0.4, 0.1))
+    assert "x/a came first" in t and "a lower latency cost (0.2 against 0.6; measured by a probe)" in t and "a lower loading cost (0 against 0.4; whether the model is already loaded)" in t
+    assert "x/b has a lower memory-footprint cost (0.1 against 0.5" in t and "weighed less under this profile" in t
+    t = ac._tie_sentence(cand("x/a", 0.8, 0.2, 0.0, 0.5, aff=0.05), cand("x/b", 0.8, 0.2, 0.0, 0.5, aff=-0.05))
+    assert "the session's affinity (+0.05 against -0.05)" in t
+    t = ac._tie_sentence(a, cand("x/b", 0.8, 0.1, 0.0, 0.5))
+    assert "x/b has a lower latency cost (0.1 against 0.2" in t and "yet x/a is first" in t
+    legacy = ac._cand_view({"deployment": "x/old"}, 2)
+    assert ac._tie_sentence(a, legacy) is None, "a record without figures claims nothing"
+
+
 # --------------------------------------------------------------------------- #
 # Dashboard
 # --------------------------------------------------------------------------- #
@@ -382,34 +520,106 @@ def test_health_degrades_and_says_why(g, backend):
     assert h["status"] == "down" and any("no generative deployment is healthy" in r for r in h["reasons"]) and any("last discovery refresh reported" in r for r in h["reasons"])
 
 
-def test_the_running_revision_is_only_claimed_when_it_can_be_proven(monkeypatch, tmp_path):
-    from importlib import metadata
+class Dist:
+    """Installation metadata as importlib.metadata presents it: ``direct_url.json`` and where files live."""
 
-    class Dist:
-        def __init__(self, direct):
-            self.direct = direct
+    def __init__(self, direct, site):
+        self.direct, self.site = direct, site
 
-        def read_text(self, name):
-            return json.dumps(self.direct) if self.direct is not None and name == "direct_url.json" else None
+    def read_text(self, name):
+        return json.dumps(self.direct) if self.direct is not None and name == "direct_url.json" else None
 
-    sha = "a" * 40
-    monkeypatch.setattr(metadata, "distribution", lambda name: Dist({"url": "https://github.com/x/y", "vcs_info": {"vcs": "git", "commit_id": sha}}))
-    info = ac.revision_info()
-    assert info["commit"] == sha and "recorded by pip" in info["basis"]
-    # An editable install of a git checkout: HEAD is read from the files, through a ref and through packed-refs.
+    def locate_file(self, path):
+        return self.site / path
+
+
+GX10_URL = "https://github.com/gopalasubramanium/modelsaar/archive/1b28303fd58c20e1f325e647679624aebb50943f.tar.gz"
+
+
+def test_the_running_revision_is_only_claimed_when_it_can_be_proven(tmp_path):
+    site = tmp_path / "site-packages"
+    pkg = site / "modelsaar"
+    pkg.mkdir(parents=True)
+    rev = lambda direct, where=site, loaded=pkg: ac.revision_info(loaded, Dist(direct, where))  # noqa: E731
+    # A wheel or an sdist: no commit anywhere. The console says so instead of guessing.
+    info = rev(None)
+    assert info["commit"] is None and "no commit is recorded" in info["basis"] and info["version"]
+    # pip recorded a VCS commit.
+    info = rev({"url": "https://github.com/x/y", "vcs_info": {"vcs": "git", "commit_id": "a" * 40}})
+    assert info["commit"] == "a" * 40 and "recorded by pip" in info["basis"]
+    assert rev({"url": "https://github.com/x/y", "vcs_info": {"vcs": "git", "commit_id": "main"}})["commit"] is None, "a branch name is not a commit"
+    # The installer's path, exactly as pip records it on the GX10: an archive of the canonical repository at
+    # one full SHA, and no vcs_info.
+    info = rev({"url": GX10_URL, "archive_info": {}})
+    assert info["commit"] == "1b28303fd58c20e1f325e647679624aebb50943f" and "canonical repository's archive" in info["basis"]
+    # Metadata of another installation proves nothing about the code that is loaded (two installations on the path).
+    elsewhere = tmp_path / "other" / "site-packages"
+    for direct in ({"url": GX10_URL, "archive_info": {}}, {"url": "https://github.com/x/y", "vcs_info": {"vcs": "git", "commit_id": "a" * 40}}):
+        info = rev(direct, where=elsewhere)
+        assert info["commit"] is None and "different installation" in info["basis"]
+
+
+@pytest.mark.parametrize("url", [
+    GX10_URL.replace("gopalasubramanium/modelsaar", "someone-else/modelsaar"),                # another repository
+    GX10_URL.replace("gopalasubramanium/modelsaar", "gopalasubramanium/modelsaar-fork"),
+    GX10_URL.replace("1b28303fd58c20e1f325e647679624aebb50943f", "main"),                       # a branch moves
+    GX10_URL.replace("1b28303fd58c20e1f325e647679624aebb50943f", "refs/tags/v1.0.0"),           # a tag can be moved
+    GX10_URL.replace("1b28303fd58c20e1f325e647679624aebb50943f", "1b28303"),                    # not a full SHA
+    GX10_URL.replace("1b28303fd58c20e1f325e647679624aebb50943f", "1B28303FD58C20E1F325E647679624AEBB50943F"),
+    GX10_URL.replace(".tar.gz", ".zip"), GX10_URL + "?x=1", GX10_URL + "#frag", GX10_URL.replace("https://", "http://"),
+    GX10_URL.replace("github.com", "github.com.example.org"), GX10_URL.replace("https://github.com", "https://user@github.com"),
+    "https://example.org/mirror/" + GX10_URL, GX10_URL + "\n", "",
+])  # fmt: skip
+def test_only_the_canonical_archive_of_a_full_sha_names_a_commit(tmp_path, url):
+    pkg = tmp_path / "site-packages" / "modelsaar"
+    pkg.mkdir(parents=True)
+    info = ac.revision_info(pkg, Dist({"url": url, "archive_info": {}}, pkg.parent))
+    assert info["commit"] is None and "does not name an immutable commit" in info["basis"]
+
+
+def test_a_checkout_shows_its_own_head_whatever_other_metadata_says(tmp_path):
     repo = tmp_path / "repo"
+    pkg = repo / "src" / "modelsaar"
+    pkg.mkdir(parents=True)
     (repo / ".git" / "refs" / "heads").mkdir(parents=True)
     (repo / ".git" / "HEAD").write_text("ref: refs/heads/main\n")
     (repo / ".git" / "refs" / "heads" / "main").write_text("b" * 40 + "\n")
-    monkeypatch.setattr(metadata, "distribution", lambda name: Dist({"url": repo.as_uri(), "dir_info": {"editable": True}}))
-    assert ac.revision_info()["commit"] == "b" * 40 and "uncommitted changes" in ac.revision_info()["basis"]
+    # Editable metadata from a second installation that points at an unrelated checkout: not trusted. The
+    # loaded code's own checkout is what is read.
+    unrelated = tmp_path / "unrelated"
+    (unrelated / ".git").mkdir(parents=True)
+    (unrelated / ".git" / "HEAD").write_text("d" * 40 + "\n")
+    stray = Dist({"url": unrelated.as_uri(), "dir_info": {"editable": True}}, tmp_path / "venv" / "site-packages")
+    info = ac.revision_info(pkg, stray)
+    assert info["commit"] == "b" * 40 and "loaded code runs from" in info["basis"] and "uncommitted changes" in info["basis"]
+    assert ac.revision_info(pkg, Dist({"url": GX10_URL, "archive_info": {}}, tmp_path / "venv" / "site-packages"))["commit"] == "b" * 40
+    # Through packed-refs, and a detached HEAD.
     (repo / ".git" / "refs" / "heads" / "main").unlink()
     (repo / ".git" / "packed-refs").write_text("# pack-refs\n" + "c" * 40 + " refs/heads/main\n")
-    assert ac.revision_info()["commit"] == "c" * 40
-    # A wheel: no commit anywhere. The console says so instead of guessing.
-    monkeypatch.setattr(metadata, "distribution", lambda name: Dist({"url": (tmp_path / "nowhere").as_uri(), "dir_info": {"editable": True}}))
+    assert ac.revision_info(pkg, stray)["commit"] == "c" * 40
+    (repo / ".git" / "HEAD").write_text("e" * 40 + "\n")
+    assert ac.revision_info(pkg, stray)["commit"] == "e" * 40
+    (repo / ".git" / "HEAD").write_text("ref: refs/heads/gone\n")
+    info = ac.revision_info(pkg, stray)
+    assert info["commit"] is None and "could not be read" in info["basis"]
+    # Loaded code that is no checkout, with that same stray editable metadata on the path: nothing is claimed.
+    plain = tmp_path / "copy" / "modelsaar"
+    plain.mkdir(parents=True)
+    info = ac.revision_info(plain, stray)
+    assert info["commit"] is None and "different installation" in info["basis"]
+    # An editable install of a plain directory (no git): said as it is.
+    info = ac.revision_info(plain, Dist({"url": (tmp_path / "copy").as_uri(), "dir_info": {"editable": True}}, tmp_path / "venv" / "site-packages"))
+    assert info["commit"] is None and "not a git checkout" in info["basis"]
+
+
+def test_this_process_reports_its_own_checkout():
+    """Run from the repository (as CI does), the console shows the commit that is checked out."""
     info = ac.revision_info()
-    assert info["commit"] is None and "no commit is recorded" in info["basis"] and info["version"]
+    root = Path(ac.__file__).resolve().parents[2]
+    if (root / ".git").exists():
+        assert info["commit"] and len(info["commit"]) == 40 and "checkout" in info["basis"]
+    else:
+        assert info["version"]
 
 
 # --------------------------------------------------------------------------- #
@@ -582,3 +792,175 @@ def test_undo_refuses_to_overwrite_a_later_change(g):
     hist = get(g, "/admin/console/settings")["history"]
     assert post(g, "undo", base_hash=d["config_hash"], history_id=hist[1]["id"], confirm=True).status_code == 409, "only the most recent change can be undone"
     assert g.router.cfg.routing.load.min_gain_ms == 100.0
+
+
+def test_a_preview_can_route_a_sample_under_both_configurations_without_touching_the_running_one(g, backend):
+    """The research pair: with imported counts the research request goes to the deployment that searches;
+    with recognition switched off it would go by prior. The preview shows both, sends nothing, stores
+    nothing and leaves the running configuration exactly as it was."""
+    measure(g, CODER, 4, 85)
+    measure(g, SCOUT, 19, 92)
+    g.refresh()
+    cfg_before, latency_cfg, sent, stored, disk = g.router.cfg, g.router.latency.cfg, len(backend.requests), g.router.store.count_decisions(0), (g.tmp / "config.yaml").read_text()
+    sample = {"model": "auto", "messages": [{"role": "user", "content": f"do deep web research on {PRIVATE}"}]}
+    r = post(g, "preview", changes={"routing.research.detect": False}, sample=sample)
+    p = r.json()
+    assert r.status_code == 200 and p["can_apply"] is True and PRIVATE not in r.text
+    sm = p["sample"]
+    assert sm["available"] is True and sm["changed"] is True and sm["summary"] == f"This sample would go to {SCOUT} now and to {CODER} with the change."
+    now, after = sm["current"], sm["proposed"]
+    assert now["chosen"] == SCOUT and now["task"] == "research" and now["class"] == "dry_run" and any("a fresh web search was executed in 19 of 20" in w for w in now["why"])
+    assert after["chosen"] == CODER and after["task"] != "research" and not any("web search" in w for w in after["why"])
+    assert any("research request" in x for x in now["reasons"]) and after["reasons"] and not any("research request" in x for x in after["reasons"])
+    assert [c["deployment"] for c in now["candidates"]] == [SCOUT, CODER] and now["candidates"][0]["kind"] == "measured" and after["candidates"][0]["kind"] == "prior"
+    assert "nothing was written to the decision log" in sm["note"] and "of this instant" in sm["note"]
+    # Isolation: the very same configuration objects are still in place, nothing was sent, stored or written.
+    assert g.router.cfg is cfg_before and g.router.latency.cfg is latency_cfg and g.gw.app.state.gw.cfg is cfg_before and cfg_before.routing.research.detect is True
+    assert len(backend.requests) == sent and g.router.store.count_decisions(0) == stored and (g.tmp / "config.yaml").read_text() == disk
+    assert not any(PRIVATE in json.dumps(h) for h in get(g, "/admin/console/settings")["history"])
+    # A live request still routes under the running configuration.
+    rid = ask(g, "do deep web research on Bitcoin")
+    assert get(g, f"/admin/console/requests/{rid}")["chosen"]["deployment"] == SCOUT
+    # A change that does not affect the sample says so; so does one that only moves the estimates.
+    sm = post(g, "preview", changes={"routing.research.min_trials": 6}, sample=sample).json()["sample"]
+    assert sm["changed"] is False and sm["summary"].startswith(f"This sample would go to {SCOUT} either way, for the same reasons")
+    sm = post(g, "preview", changes={"routing.default_profile": "fast", "aliases.auto.profile": "fast"}, sample={"model": "auto", "messages": [{"role": "user", "content": "hello"}]}).json()["sample"]
+    assert sm["current"]["profile"] == "quality" and sm["proposed"]["profile"] == "fast" and "either way" in sm["summary"] or sm["changed"]
+    # A sample that would be refused is shown as refused on both sides.
+    sm = post(g, "preview", changes={"routing.load.mode": "prefer"}, sample={"model": "nope", "messages": [{"role": "user", "content": "x"}]}).json()["sample"]
+    assert sm["current"]["chosen"] is None and sm["current"]["class"] == "refused" and sm["summary"].startswith("This sample would be refused either way")
+    # Not a chat request: refused as such. A sample is a preview matter only.
+    assert post(g, "preview", changes={"routing.load.mode": "prefer"}, sample={"model": "auto"}).status_code == 400
+    assert post(g, "preview", changes={"routing.load.mode": "prefer"}, sample="hello").status_code == 400
+    assert post(g, "apply", changes={"routing.load.mode": "prefer"}, base_hash=g.router.cfg.config_hash, confirm=True, sample=sample).status_code == 400
+    assert g.router.cfg.routing.load.mode == "observe"
+
+
+def test_an_alias_whose_name_contains_dots_is_edited_as_that_alias(backend):
+    from modelsaar.config import AliasConfig
+
+    g = start(backend, aliases={"auto": AliasConfig(profile="quality"), "auto.team.fast": AliasConfig(profile="balanced"), "auto.team": AliasConfig(profile="quality")})
+    try:
+        s = get(g, "/admin/console/settings")
+        items = {e["key"]: e for e in s["editable"]}
+        assert items["aliases.auto.team.fast.profile"]["value"] == "balanced" and items["aliases.auto.team.fast.profile"]["path"] == ["aliases", "auto.team.fast", "profile"]
+        assert items["aliases.auto.team.profile"]["value"] == "quality" and items["aliases.auto.team.fast.profile"]["label"] == "Profile of alias auto.team.fast"
+        p = post(g, "preview", changes={"aliases.auto.team.fast.profile": "fast"}).json()
+        assert p["can_apply"] is True and p["changes"] == [{"key": "aliases.auto.team.fast.profile", "label": "Profile of alias auto.team.fast", "from": "balanced", "to": "fast", "unit": None}]
+        a = post(g, "apply", changes={"aliases.auto.team.fast.profile": "fast"}, base_hash=p["base_hash"], confirm=True)
+        assert a.status_code == 200, a.text
+        raw = yaml.safe_load((g.tmp / "config.yaml").read_text())
+        assert raw["aliases"]["auto.team.fast"]["profile"] == "fast" and set(raw["aliases"]) == {"auto", "auto.team.fast", "auto.team"}, "no nested alias was invented"
+        assert raw["aliases"]["auto.team"] == yaml.safe_load((g.tmp / a.json()["backup"]).read_text())["aliases"]["auto.team"]
+        live = g.router.cfg.aliases
+        assert live["auto.team.fast"].profile == "fast" and live["auto.team"].profile == "quality" and live["auto"].profile == "quality"
+        s = get(g, "/admin/console/settings")
+        assert s["can_undo"] is True and s["history"][0]["changes"][0]["key"] == "aliases.auto.team.fast.profile"
+        assert post(g, "undo", base_hash=s["config_hash"], confirm=True).status_code == 200 and g.router.cfg.aliases["auto.team.fast"].profile == "balanced"
+        # A key is looked up, never split: nothing that merely looks like a path is accepted.
+        for bogus in ("aliases.auto.team.fast", "aliases.auto.team.fast.description", "aliases.nope.profile", "aliases.auto.profile.profile", "aliases..profile"):
+            r = post(g, "preview", changes={bogus: "fast"})
+            assert r.status_code == 400 and r.json()["fields"] == {bogus: "is not an editable setting"}
+    finally:
+        g.gw.stop()
+
+
+def test_a_change_the_file_cannot_express_without_side_effects_is_refused(backend):
+    """A config.yaml that leaves ``aliases`` unstated runs on six default aliases. Setting one alias's
+    profile in the file would state ``aliases`` and thereby drop the other five: refused, nothing written."""
+    g = start(backend)
+    try:
+        g.gw.stop()
+        path = g.tmp / "config.yaml"
+        raw = yaml.safe_load(path.read_text())
+        del raw["aliases"]
+        path.write_text("# hand-written\n" + yaml.safe_dump(raw, sort_keys=False))
+        gw = GatewayThread(load_config(path))
+        gw.start()
+        try:
+            admin = httpx.Client(base_url=f"http://127.0.0.1:{gw.cfg.server.port}", headers={"Authorization": f"Bearer {g.admin_key}"}, timeout=10)
+            h = admin.get("/admin/console/settings").json()["config_hash"]
+            before = path.read_text()
+            p = admin.post("/admin/console/settings/preview", json={"changes": {"aliases.auto-fast.profile": "balanced"}}).json()
+            assert p["valid"] is False and p["can_apply"] is False and "would alter other settings as well" in p["problem"]
+            r = admin.post("/admin/console/settings/apply", json={"changes": {"aliases.auto-fast.profile": "balanced"}, "base_hash": h, "confirm": True})
+            assert r.status_code == 400 and r.json()["error"]["code"] == "settings_invalid" and "nothing was changed" in r.json()["error"]["message"]
+            assert path.read_text() == before and not list(g.tmp.glob("config.yaml.bak-*")) and len(gw.app.state.gw.cfg.aliases) == 6
+            # A routing key the file leaves unstated is no such problem: only that key is added.
+            r = admin.post("/admin/console/settings/apply", json={"changes": {"routing.load.mode": "prefer"}, "base_hash": h, "confirm": True})
+            assert r.status_code == 200 and len(load_config(path).aliases) == 6 and load_config(path).routing.load.mode == "prefer"
+        finally:
+            gw.stop()
+    finally:
+        pass
+
+
+def test_applying_keeps_the_files_permissions_and_leaves_its_folder_alone(g):
+    import os
+    import stat
+
+    if os.name != "posix":
+        pytest.skip("POSIX permission bits")
+    path = g.tmp / "config.yaml"
+    os.chmod(path, 0o640)
+    os.chmod(g.tmp, 0o750)
+    a = post(g, "apply", changes={"routing.load.mode": "prefer"}, base_hash=g.router.cfg.config_hash, confirm=True)
+    assert a.status_code == 200, a.text
+    assert stat.S_IMODE(path.stat().st_mode) == 0o640, "as readable as before, not more and not less"
+    assert stat.S_IMODE((g.tmp / a.json()["backup"]).stat().st_mode) == 0o600, "the backup is for the owner"
+    assert stat.S_IMODE(g.tmp.stat().st_mode) == 0o750, "the folder is the operator's"
+    assert not [p.name for p in g.tmp.iterdir() if p.name.endswith(".tmp")]
+
+
+@pytest.mark.parametrize("url, shown", [
+    ("http://127.0.0.1:11434", "http://127.0.0.1:11434"),
+    ("https://svc:hunter2@api.example.org/v1", "https://[credentials not shown]@api.example.org/v1"),
+    ("https://token-only@api.example.org:8443/v1", "https://[credentials not shown]@api.example.org:8443/v1"),
+    ("https://api.example.org/v1?api-key=QUERYSECRET&region=eu", "https://api.example.org/v1?api-key=[not shown]&region=[not shown]"),
+    ("https://api.example.org/search?q={query}&key=QUERYSECRET&n={count}", "https://api.example.org/search?q={query}&key=[not shown]&n={count}"),
+    ("https://api.example.org/s?QUERYSECRET", "https://api.example.org/s?[not shown]"),
+    ("https://u:p@[::1]:8080/x?k=v#frag", "https://[credentials not shown]@[::1]:8080/x?k=[not shown]"),
+    ("https://api.example.org/{id}/items", "https://api.example.org/{id}/items"),
+    ("http://host:notaport/x?k=QUERYSECRET", "[a URL that could not be parsed — not shown]"),
+])  # fmt: skip
+def test_urls_are_shown_without_credentials_or_query_values(url, shown):
+    assert ac.safe_url(url) == shown
+    assert ac.scrub_text(f"connect to {url} failed") == f"connect to {shown} failed"
+    assert ac.redacted({"backends": [{"base_url": url, "api_key_env": "MY_KEY"}], "tools": ({"url": url},)}) == {"backends": [{"base_url": shown, "api_key_env": "MY_KEY"}], "tools": [{"url": shown}]}
+
+
+def test_secret_bearing_urls_never_reach_the_browser(backend):
+    """A backend URL with credentials in its authority and a key in its query: the effective configuration,
+    the dashboard (which quotes the last discovery error) and validation messages show neither."""
+    leaky = BackendConfig(id="leaky", type="openai_compatible", base_url="http://svc-user:hunter2-pass@127.0.0.1:9/v1?api-key=QUERYSECRET", resource_pool="pool")
+    g = start(backend, backends=(BackendConfig(id="ollama", type="ollama", base_url=f"http://127.0.0.1:{backend.port}", resource_pool="pool", api_key=SECRET), leaky))
+    try:
+        s = g.admin.get("/admin/console/settings")
+        assert s.json()["effective"]["backends"][1]["base_url"] == "http://[credentials not shown]@127.0.0.1:9/v1?api-key=[not shown]"
+        d = g.admin.get("/admin/console/dashboard")
+        pages = s.text + d.text + g.admin.get("/admin/console/requests").text + post(g, "preview", changes={"routing.load.mode": "prefer"}).text
+        for secret in ("hunter2-pass", "QUERYSECRET", "svc-user", SECRET):
+            assert secret not in pages, secret
+        # An error that quotes the URL (as HTTP client errors do) is scrubbed where it is shown.
+        g.router.last_refresh_error = "leaky: ConnectError for url 'http://svc-user:hunter2-pass@127.0.0.1:9/v1/models?api-key=QUERYSECRET'"
+        for dep in g.router.registry.all():
+            dep.last_error = "GET http://svc-user:hunter2-pass@127.0.0.1:9/v1/models?api-key=QUERYSECRET refused"
+        d = g.admin.get("/admin/console/dashboard")
+        assert "hunter2-pass" not in d.text and "QUERYSECRET" not in d.text and "[credentials not shown]@127.0.0.1:9/v1/models?api-key=[not shown]" in d.text
+    finally:
+        g.gw.stop()
+
+
+def test_validation_messages_do_not_echo_configuration_values():
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError) as e:
+        Config.model_validate({"backends": [{"id": "x", "type": "ollama", "base_url": "ftp://u:SECRETPW@h/?k=SECRETQ", "api_key": "sk-SECRETKEY", "nope": "SECRETEXTRA"}]})
+    assert "SECRET" in str(e.value), "pydantic's own text quotes the input, which is why it is not used"
+    text = ac._validation_text(e.value)
+    assert "SECRET" not in text and "backends.0.base_url" in text and "backends.0.nope" in text
+    with pytest.raises(yaml.YAMLError) as y:
+        yaml.safe_load("a: [1, 2\nkey: sk-SECRETKEY: x")
+    assert ac._validation_text(y.value).startswith("the configuration could not be processed (") and "SECRET" not in ac._validation_text(y.value)
+    assert ac._validation_text(ac._SettingsProblem("would alter other settings")) == "would alter other settings"
+    assert "SECRET" not in ac._validation_text(ValueError("url http://u:SECRETPW@h/ is bad"))

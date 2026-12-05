@@ -84,9 +84,9 @@
       <details class="card" id="dry">
         <summary>Explain a request without sending it (dry run)</summary>
         <form id="dry-form" autocomplete="off">
-          <label for="dry-body">Chat completions request body (JSON)</label>
+          <label for="dry-body">A message, or a chat completions request body (JSON)</label>
           <textarea id="dry-body" rows="5" spellcheck="false" aria-describedby="dry-help">{"model":"auto","messages":[{"role":"user","content":"Write a Python function that parses ISO dates"}]}</textarea>
-          <p id="dry-help" class="help">Routing is computed for this body and explained. Nothing is sent to a model and the body is not stored.</p>
+          <p id="dry-help" class="help">Routing is computed for this body and explained. Nothing is sent anywhere — no model, no tokenizer endpoint, no classifier — and nothing is stored. A plain message is sent as a user message to the alias “auto”.</p>
           <p id="dry-error" class="error" role="alert"></p>
           <button type="submit">Explain (dry run)</button>
         </form>

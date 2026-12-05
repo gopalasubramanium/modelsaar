@@ -23,20 +23,24 @@ What this module is careful about:
 from __future__ import annotations
 
 import asyncio
+import copy
 import hashlib
 import json
 import logging
 import os
+import re
 import time
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
+from urllib.request import url2pathname
 
 import yaml
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
 from . import __version__
-from .config import Config, RoutingConfig, _write_private_atomic
+from .config import Config, RoutingConfig
 from .protocol.openai import ProtocolError, error_body
 from .routing.scoring import research_evidence
 
@@ -84,6 +88,82 @@ def _guard_mutation(request: Request) -> None:
     origin = request.headers.get("origin")
     if origin and origin.rstrip("/").lower() != f"{request.url.scheme}://{request.headers.get('host', '')}".lower():
         raise ProtocolError("cross-origin request refused", status=403, code="cross_site_request")
+
+
+async def _read_body(request: Request, limit: int) -> dict[str, Any]:
+    """A JSON object body of at most ``limit`` bytes. A declared length above the limit is refused before a
+    byte is read; the body is then read chunk by chunk and refused the moment it passes the limit, so the
+    gateway never holds more than ``limit`` bytes of one console call (chunked uploads included)."""
+    declared = request.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > limit:
+        raise ProtocolError("request too large", status=413, code="request_too_large")
+    chunks: list[bytes] = []
+    size = 0
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > limit:
+            raise ProtocolError("request too large", status=413, code="request_too_large")
+        chunks.append(chunk)
+    try:
+        body = json.loads(b"".join(chunks) or b"{}")
+    except ValueError:
+        raise ProtocolError("body must be JSON", status=400, code="invalid_request_error") from None
+    if not isinstance(body, dict):
+        raise ProtocolError("body must be a JSON object", status=400, code="invalid_request_error")
+    return body
+
+
+_URL_RX = re.compile(r"[A-Za-z][A-Za-z0-9+.\-]*://[^\s'\"<>\\]+")
+_PLACEHOLDER_RX = re.compile(r"\{[A-Za-z_][A-Za-z0-9_]*\}")
+HIDDEN = "[not shown]"
+
+
+def safe_url(url: str) -> str:
+    """A URL as it may be shown: without credentials in the authority and without the values of its query
+    (a key in a query string is as secret as one in a header). Parameter names stay, and so does a value
+    that is only a ``{placeholder}`` of a tool template, which is a reference and not a secret. A fragment
+    is dropped. A URL that cannot be parsed is not shown at all."""
+    try:
+        parts = urlsplit(url)
+        host = parts.hostname or ""
+        port = parts.port
+    except ValueError:
+        return "[a URL that could not be parsed — not shown]"
+    if "@" not in parts.netloc and not parts.query and not parts.fragment:
+        return url
+    netloc = (f"[{host}]" if ":" in host else host) + (f":{port}" if port else "")
+    if "@" in parts.netloc:
+        netloc = "[credentials not shown]@" + netloc
+    pairs = []
+    for pair in parts.query.split("&") if parts.query else []:
+        name, eq, value = pair.partition("=")
+        pairs.append(name + eq + (value if not value or _PLACEHOLDER_RX.fullmatch(value) else HIDDEN) if eq else HIDDEN)
+    return urlunsplit((parts.scheme, netloc, parts.path, "", "")) + ("?" + "&".join(pairs) if pairs else "")
+
+
+def scrub_text(text: Any, limit: int = 500) -> str:
+    """Free text that may quote a URL (an error from a backend call, a validation message): every URL in
+    it is passed through ``safe_url``."""
+    return _URL_RX.sub(lambda m: safe_url(m.group(0)), str(text))[:limit]
+
+
+def _validation_text(e: Exception) -> str:
+    """Why a configuration was not valid, without echoing configuration values: pydantic's own text
+    quotes the offending input (which may be any part of the file), so only locations and messages are
+    used, and URLs in them are scrubbed. Anything else is reported by its kind alone."""
+    errors = getattr(e, "errors", None)
+    if callable(errors):
+        try:
+            return scrub_text("; ".join(".".join(str(x) for x in err.get("loc", ())) + ": " + str(err.get("msg", "")) for err in errors(include_input=False, include_url=False)[:8]))
+        except Exception:  # noqa: BLE001
+            pass
+    if isinstance(e, _SettingsProblem):
+        return str(e)
+    return f"the configuration could not be processed ({type(e).__name__})"
+
+
+class _SettingsProblem(ValueError):
+    """A refusal written by this module (safe to show as it is)."""
 
 
 # --------------------------------------------------------------------------- #
@@ -356,6 +436,38 @@ def _response_sentences(rec: dict[str, Any]) -> list[str]:
     ]
 
 
+_COSTS = (
+    ("latency_cost", "latency cost"), ("residency_cost", "loading cost"), ("overhead_cost", "memory-footprint cost"),
+)  # fmt: skip
+
+
+def _tie_sentence(chosen: dict[str, Any], other: dict[str, Any]) -> str | None:
+    """One sentence for two candidates with the same quality figure: which operational estimates put the
+    chosen one first. ``None`` when their quality differs (then quality is part of the answer already)."""
+    qa, qb = chosen["quality"]["value"], other["quality"]["value"]
+    if qa is None or qb is None or abs(qa - qb) > 0.0005:
+        return None
+    a, b = chosen["deployment"], other["deployment"]
+    favour, against = [], []
+    for key, label in _COSTS:
+        x, y = chosen["estimates"][key]["value"], other["estimates"][key]["value"]
+        if x is None or y is None or x == y:
+            continue
+        (favour if x < y else against).append(f"a lower {label} ({min(x, y):g} against {max(x, y):g}; {chosen['estimates'][key]['basis'] if key != 'residency_cost' else 'whether the model is already loaded'})")
+    x, y = chosen["estimates"]["affinity_adjust"]["value"], other["estimates"]["affinity_adjust"]["value"]
+    if x is not None and y is not None and x != y:
+        (favour if x > y else against).append(f"the session's affinity ({max(x, y):+g} against {min(x, y):+g})")
+    head = f"{b} has the same quality figure ({qb:g}), so quality did not decide between them"
+    if not favour and not against:
+        return head + ": every recorded operational estimate is equal as well, and equal scores keep the order of the registry, which is not a judgement of either."
+    if not favour:
+        return head + f"; on operational estimates {b} has " + " and ".join(against) + f", yet {a} is first (see the recorded reasons)."
+    return (
+        head + f": {a} came first on operational estimates made before dispatch — it has " + " and ".join(favour)
+        + (f"; {b} has " + " and ".join(against) + ", which weighed less under this profile" if against else "") + "."
+    )
+
+
 def explain(rec: dict[str, Any]) -> dict[str, Any]:
     """A structured, plain-language account of one decision record: what was asked (structurally), what
     was allowed to answer, why the chosen deployment came first and what each number rests on, what tied
@@ -412,6 +524,9 @@ def explain(rec: dict[str, Any]) -> dict[str, Any]:
         q = chosen["quality"]
         why.append(f"Its quality figure, {q['value']}, is {q['basis']}.")
     why += _research_sentences(rec, chosen)
+    decided_by_rank = chosen is not None and chosen["rank"] == 1 and not (rec.get("explicit") or aff.get("tool_round_trip") or load.get("moved") or load.get("spilled") or (aff.get("status") == "found" and aff.get("pinned") == chosen_id))
+    ties = {v["deployment"]: _tie_sentence(chosen, v) for v in views if decided_by_rank and v is not chosen} if chosen is not None else {}
+    why += [t for t in ties.values() if t][:3]
 
     # --- alternatives ---
     alternatives = []
@@ -422,7 +537,7 @@ def explain(rec: dict[str, Any]) -> dict[str, Any]:
         if chosen is not None and v["score"] is not None and chosen["score"] is not None:
             line += f", score {v['score']:+.3f} against {chosen['score']:+.3f}"
         line += f". Quality {v['quality']['value']}: {v['quality']['basis']}."
-        alternatives.append({**v, "summary": line})
+        alternatives.append({**v, "summary": line, **({"tie": ties[v["deployment"]]} if ties.get(v["deployment"]) else {})})
 
     # --- continuity, failures ---
     continuity: list[str] = []
@@ -469,6 +584,7 @@ def explain(rec: dict[str, Any]) -> dict[str, Any]:
             "estimate": "an operational estimate (latency, load, memory) made before dispatch",
         },
         "privacy": "Routing metadata only. Prompts, answers, tool arguments and tool results are not in this record.",
+        **({"dry_run": {"note": DRY_RUN_NOTE, "differences": [str(x) for x in (rec["dry_run"].get("skipped") or [])]}} if isinstance(rec.get("dry_run"), dict) and rec.get("dry_run") else {}),
         "record": rec,
     }  # fmt: skip
 
@@ -488,33 +604,39 @@ async def requests_endpoint(request: Request) -> Response:
         return _json(e.status, e.body())
 
 
-async def explain_endpoint(request: Request) -> Response:
-    """Dry run: route a request body and explain the decision. Nothing is dispatched to a model; the body
-    is used for this call only. No session header is read, so no pin is consulted or created."""
-    from .protocol.openai import parse_chat_request
+DRY_RUN_NOTE = (
+    "Nothing was sent anywhere: no model, no tokenizer endpoint and no classifier was asked, no session pin was read or created, "
+    "and nothing was written to the decision log. The body was used for this call only."
+)
+
+
+async def _dry_route(router, body: dict[str, Any]):  # type: ignore[no-untyped-def]
+    """Route ``body`` without dispatching or recording anything (``Router.route_chat(dry=True)``). No
+    header is passed, so no session is identified; the caller id is one no real caller has."""
     from .routing.router import NoEligibleDeployment
+
+    try:
+        dec = await router.route_chat(copy.deepcopy(body), {}, "console-dry-run", dry=True)
+        dec.outcome = "explain_only"
+    except NoEligibleDeployment as e:
+        dec = e.decision
+    return dec
+
+
+async def explain_endpoint(request: Request) -> Response:
+    """Dry run: route a request body and explain the decision. Nothing leaves the gateway and nothing is
+    kept — see ``Router.route_chat(dry=True)``; the explanation lists what a live request would also do."""
+    from .protocol.openai import parse_chat_request
 
     try:
         state = _admin(request)
         _guard_mutation(request)
-        raw = await request.body()
-        if len(raw) > state.cfg.server.max_request_bytes:
-            raise ProtocolError("request too large", status=413, code="request_too_large")
-        try:
-            body = json.loads(raw)
-        except ValueError:
-            raise ProtocolError("body must be JSON", status=400, code="invalid_request_error") from None
-        if not isinstance(body, dict):
-            raise ProtocolError("body must be a JSON object", status=400, code="invalid_request_error")
+        body = await _read_body(request, state.cfg.server.max_request_bytes)
         parse_chat_request(body)
     except ProtocolError as e:
         return _json(e.status, e.body())
-    try:
-        dec = await state.router.route_chat(body, {}, "explain")
-        dec.outcome = "explain_only"
-        return _json(200, explain(dec.as_dict()))
-    except NoEligibleDeployment as e:
-        return _json(200, explain(e.decision.as_dict()))
+    dec = await _dry_route(state.router, body)
+    return _json(200, explain(dec.as_dict()))
 
 
 # --------------------------------------------------------------------------- #
@@ -594,24 +716,13 @@ def traffic_summary(store, cfg: Config, window: str) -> dict[str, Any]:  # type:
     return out
 
 
-def revision_info() -> dict[str, Any]:
-    """The running build, as far as it can be proven from the installation itself: the package version
-    always; a commit only when pip recorded one (installed from a VCS URL) or the package runs from a git
-    checkout whose HEAD can be read. Nothing is guessed, and no command is run."""
-    info: dict[str, Any] = {"version": __version__, "commit": None, "basis": "the version is the installed package's; no commit is recorded in this installation (installed from a wheel or an sdist)"}
-    try:
-        from importlib import metadata
+CANONICAL_ARCHIVE = re.compile(r"https://github\.com/gopalasubramanium/modelsaar/archive/([0-9a-f]{40})\.tar\.gz")
+_NO_COMMIT = "the version is the installed package's; no commit is recorded in this installation (installed from a wheel or an sdist)"
 
-        raw = metadata.distribution("modelsaar").read_text("direct_url.json")
-        direct = json.loads(raw) if raw else {}
-    except Exception:  # noqa: BLE001
-        direct = {}
-    vcs = direct.get("vcs_info") if isinstance(direct, dict) else None
-    if isinstance(vcs, dict) and vcs.get("commit_id"):
-        info.update({"commit": str(vcs["commit_id"]), "basis": "commit recorded by pip at install time (installed from a VCS URL)"})
-        return info
-    url = str(direct.get("url") or "") if isinstance(direct, dict) else ""
-    root = Path(url[7:]) if url.startswith("file://") and (direct.get("dir_info") or {}).get("editable") else Path(__file__).resolve().parents[2]
+
+def _git_head(root: Path) -> str | None:
+    """The commit ``root/.git`` points at, read from the files (no command is run); None unless it is a
+    full SHA."""
     try:
         head = (root / ".git" / "HEAD").read_text(encoding="utf-8").strip()
         sha = head
@@ -623,10 +734,63 @@ def revision_info() -> dict[str, Any]:
             else:
                 packed = (root / ".git" / "packed-refs").read_text(encoding="utf-8").splitlines()
                 sha = next((ln.split()[0] for ln in packed if ln.endswith(" " + ref)), "")
-        if len(sha) == 40 and all(ch in "0123456789abcdef" for ch in sha):
-            info.update({"commit": sha, "basis": "HEAD of the git checkout this package runs from; uncommitted changes, if any, are not visible here"})
-    except OSError:
-        pass
+    except (OSError, IndexError):
+        return None
+    return sha if len(sha) == 40 and all(ch in "0123456789abcdef" for ch in sha) else None
+
+
+def revision_info(package_dir: Path | None = None, dist: Any = None) -> dict[str, Any]:
+    """The running build, as far as the installation itself proves it. The version is the loaded
+    package's, always. A commit is shown only when one of these holds, and nothing is guessed:
+
+    * the code that is loaded runs from a git checkout: that checkout's HEAD (read from files);
+    * pip recorded where the loaded installation came from (``direct_url.json``) and that is either a VCS
+      commit, or the canonical repository's archive of one immutable full SHA —
+      ``https://github.com/gopalasubramanium/modelsaar/archive/<40 hex>.tar.gz`` exactly, which is how the
+      installer pins a release. Any other URL (a branch or tag archive, another repository, a mirror) names
+      no provable commit.
+
+    Installation metadata is trusted only if it belongs to the code that is loaded: with two installations
+    on the path, the metadata Python finds first may describe the other one."""
+    loaded = (package_dir or Path(__file__).parent).resolve()
+    info: dict[str, Any] = {"version": __version__, "commit": None, "basis": _NO_COMMIT}
+    checkout = next((r for r in (loaded.parent, loaded.parent.parent) if (r / ".git").exists()), None)
+    if checkout is not None:
+        sha = _git_head(checkout)
+        if sha:
+            info.update({"commit": sha, "basis": "HEAD of the git checkout the loaded code runs from; uncommitted changes, if any, are not visible here"})
+        else:
+            info["basis"] = "the loaded code runs from a git checkout whose HEAD could not be read as a commit"
+        return info
+    try:
+        if dist is None:
+            from importlib import metadata
+
+            dist = metadata.distribution("modelsaar")
+        direct = json.loads(dist.read_text("direct_url.json") or "{}")
+        owns = Path(str(dist.locate_file("modelsaar"))).resolve() == loaded
+    except Exception:  # noqa: BLE001 - no metadata, or unreadable: nothing is proven
+        return info
+    if not isinstance(direct, dict) or not direct:
+        return info
+    url = str(direct.get("url") or "")
+    if isinstance(direct.get("dir_info"), dict) and url.startswith("file://"):
+        root = Path(url2pathname(urlsplit(url).path)).resolve()
+        if root == loaded.parent or root in loaded.parents:
+            info["basis"] = "installed from a local directory that is not a git checkout, so no commit is recorded"
+            return info
+    if not owns:
+        info["basis"] = "the installation metadata found on the path describes a different installation than the code that is loaded, so it proves nothing about this process"
+        return info
+    vcs = direct.get("vcs_info")
+    if isinstance(vcs, dict) and re.fullmatch(r"[0-9a-f]{40}", str(vcs.get("commit_id") or "")):
+        info.update({"commit": str(vcs["commit_id"]), "basis": "commit recorded by pip at install time (installed from a VCS URL)"})
+    elif isinstance(direct.get("archive_info"), dict):
+        m = CANONICAL_ARCHIVE.fullmatch(url)
+        if m:
+            info.update({"commit": m.group(1), "basis": "installed by pip from the canonical repository's archive of this commit (the URL pip recorded names the full SHA)"})
+        else:
+            info["basis"] = "installed from an archive that does not name an immutable commit of the canonical repository, so no commit is shown"
     return info
 
 
@@ -639,7 +803,7 @@ def health(state) -> dict[str, Any]:  # type: ignore[no-untyped-def]
     if not state.ready:
         reasons.append("the gateway has not finished its first discovery")
     if r.last_refresh_error:
-        reasons.append(f"last discovery refresh reported: {r.last_refresh_error}")
+        reasons.append(f"last discovery refresh reported: {scrub_text(r.last_refresh_error)}")
     if gen and not healthy:
         reasons.append("no generative deployment is healthy")
     elif len(healthy) < len(gen):
@@ -653,7 +817,7 @@ def health(state) -> dict[str, Any]:  # type: ignore[no-untyped-def]
         circuit = r.admission.circuit(bid)
         backends.append({
             "id": bid, "type": r.adapters[bid].cfg.type, "deployments": len(mine), "healthy": sum(d.healthy for d in mine),
-            "last_error": next((d.last_error for d in mine if d.last_error), ""),
+            "last_error": scrub_text(next((d.last_error for d in mine if d.last_error), "")),
             "circuit": None if circuit is None else ("open: requests to this backend are refused until the cool-down ends" if circuit.is_open() else "closed"),
         })  # fmt: skip
     return {
@@ -673,7 +837,7 @@ def deployments_view(state) -> list[dict[str, Any]]:  # type: ignore[no-untyped-
         b, p = stats.get(f"backend:{d.backend_id}") or {}, stats.get(f"pool:{d.resource_pool}") or {}
         measured = sorted(k for k, m in d.measurements.items() if m.quality is not None and m.samples > 0)
         row: dict[str, Any] = {
-            "id": d.id, "role": d.role, "backend": d.backend_id, "pool": d.resource_pool, "enabled": d.enabled, "healthy": d.healthy, "last_error": d.last_error or "",
+            "id": d.id, "role": d.role, "backend": d.backend_id, "pool": d.resource_pool, "enabled": d.enabled, "healthy": d.healthy, "last_error": scrub_text(d.last_error or ""),
             "locality": d.locality, "parameter_size": d.parameter_size, "quantization": d.quantization, "fingerprint": d.fingerprint,
             "context": {"tokens": d.context_length, "source": d.raw_metadata.get("num_ctx_source") or d.raw_metadata.get("context_source") or "reported by the runtime"},
             "residency": {
@@ -753,39 +917,46 @@ _ALIAS_PROFILE = {"group": "Aliases", "type": "enum", "choices": _PROFILES, "hel
 
 def editable_settings(cfg: Config) -> list[dict[str, Any]]:
     """The allowlist for this configuration, with current and default values. Alias profiles exist for
-    the aliases the configuration already defines; an alias cannot be created or removed here."""
+    the aliases the configuration already defines; an alias cannot be created or removed here.
+
+    ``key`` identifies a setting to the browser and in the history; ``path`` is where it lives in the
+    configuration. They are kept apart because an alias name may itself contain dots: the key
+    ``aliases.team.fast.profile`` is the profile of the alias ``team.fast``, never a nested ``team`` →
+    ``fast``. A key is only ever looked up in this list, never split."""
     defaults = {"routing": RoutingConfig().model_dump(mode="json")}
-    items = [dict(e) for e in EDITABLE]
+    items = [{**e, "path": e["key"].split(".")} for e in EDITABLE]
     for name in cfg.aliases:
-        if all(ch.isalnum() or ch in "-_." for ch in name):
-            items.append({"key": f"aliases.{name}.profile", "label": f"Profile of alias {name}", **_ALIAS_PROFILE})
+        items.append({"key": f"aliases.{name}.profile", "path": ["aliases", name, "profile"], "label": f"Profile of alias {name}", **_ALIAS_PROFILE})
     data = cfg.model_dump(mode="json")
     for it in items:
-        it["value"] = _get(data, it["key"])
-        if not it["key"].startswith("aliases."):
-            it["default"] = _get(defaults, it["key"])
+        it["value"] = _get(data, it["path"])
+        if it["path"][0] != "aliases":
+            it["default"] = _get(defaults, it["path"])
         it["applies"] = "to new requests, immediately; no restart"
     return items
 
 
-def _get(data: dict[str, Any], key: str) -> Any:
+def current_values(cfg: Config) -> dict[str, Any]:
+    return {it["key"]: it["value"] for it in editable_settings(cfg)}
+
+
+def _get(data: dict[str, Any], path: list[str]) -> Any:
     cur: Any = data
-    for part in key.split("."):
+    for part in path:
         if not isinstance(cur, dict) or part not in cur:
             return None
         cur = cur[part]
     return cur
 
 
-def _set(data: dict[str, Any], key: str, value: Any) -> None:
-    parts = key.split(".")
+def _set(data: dict[str, Any], path: list[str], value: Any) -> None:
     cur = data
-    for part in parts[:-1]:
+    for part in path[:-1]:
         nxt = cur.get(part)
         if not isinstance(nxt, dict):
             nxt = cur[part] = {}
         cur = nxt
-    cur[parts[-1]] = value
+    cur[path[-1]] = value
 
 
 def _coerce(item: dict[str, Any], value: Any) -> Any:
@@ -817,12 +988,16 @@ _SECRET_KEYS = {"api_key", "password", "secret", "token", "authorization"}
 
 
 def redacted(obj: Any) -> Any:
-    """The configuration without inline secrets. Names of environment variables and paths of key files are
-    not secrets and stay; a value under a secret-bearing key is replaced whatever it is."""
+    """The configuration as it may be shown. A value under a secret-bearing key is replaced whatever it
+    is; names of environment variables and paths of key files are not secrets and stay. Every URL — a
+    backend's ``base_url``, a tool's ``url``, a pipeline endpoint — is shown without credentials and
+    without query values (``safe_url``)."""
     if isinstance(obj, dict):
-        return {k: ("[set — not shown]" if (k.lower() in _SECRET_KEYS and v not in (None, "")) else redacted(v)) for k, v in obj.items()}
+        return {k: ("[set — not shown]" if (str(k).lower() in _SECRET_KEYS and v not in (None, "")) else redacted(v)) for k, v in obj.items()}
     if isinstance(obj, (list, tuple)):
         return [redacted(v) for v in obj]
+    if isinstance(obj, str) and "://" in obj:
+        return scrub_text(obj, limit=4096)
     return obj
 
 
@@ -864,6 +1039,7 @@ def settings_view(state) -> dict[str, Any]:  # type: ignore[no-untyped-def]
     if path is not None and text is not None and not writable:
         blockers.append("the configuration file or its folder is not writable by the gateway (a read-only mount, for instance)")
     history = _history(state.store)
+    now = current_values(cfg)
     return {
         "config_path": cfg.config_path, "config_hash": cfg.config_hash, "in_sync": in_sync, "writable": writable,
         "can_apply": not blockers, "blockers": blockers,
@@ -871,10 +1047,11 @@ def settings_view(state) -> dict[str, Any]:  # type: ignore[no-untyped-def]
         "effective": redacted(cfg.model_dump(mode="json", exclude={"config_path", "config_hash"})),
         "effective_note": "The configuration this process is running, defaults included. Inline secrets are not sent to the browser; key files are shown as paths only.",
         "history": history[-10:][::-1],
-        "can_undo": bool(history) and all(_get(cfg.model_dump(mode="json"), c["key"]) == c["to"] for c in history[-1]["changes"]),
+        "can_undo": bool(history) and all(c["key"] in now and now[c["key"]] == c["to"] for c in history[-1]["changes"]),
         "semantics": [
             "Only the settings listed as editable can be changed here. Each is read by the running gateway on every request, so a change applies to new requests at once and no restart is needed; requests already in flight finish under the old values.",
-            "Applying writes config.yaml (atomically, mode 0600) after saving the previous file as config.yaml.bak-<time>. Comments in config.yaml are not preserved; they remain in the backup.",
+            "Applying writes config.yaml (atomically, with the permissions the file already has) after saving the previous file beside it as config.yaml.bak-<time>. Comments in config.yaml are not preserved; they remain in the backup.",
+            "A preview can route a sample request under the running and under the proposed settings, side by side. That is a dry run on a separate copy of the configuration: nothing is sent to a model, a tokenizer or a classifier, nothing is recorded, and the running configuration is not touched.",
             "Everything else in the configuration is changed by editing config.yaml and restarting the gateway.",
         ],
     }  # fmt: skip
@@ -899,7 +1076,7 @@ def plan_changes(cfg: Config, changes: Any) -> tuple[list[dict[str, Any]], dict[
             errors[key] = str(e)
             continue
         if new != it["value"]:
-            plan.append({"key": key, "label": it["label"], "from": it["value"], "to": new, "unit": it.get("unit")})
+            plan.append({"key": key, "path": it["path"], "label": it["label"], "from": it["value"], "to": new, "unit": it.get("unit")})
     return plan, errors
 
 
@@ -926,15 +1103,51 @@ def _effects(plan: list[dict[str, Any]], cfg: Config) -> list[str]:
     return out
 
 
-def _patched(text: str, plan: list[dict[str, Any]]) -> tuple[str, Config]:
-    """The configuration file with the planned keys set and nothing else touched, validated as a whole."""
+_UNSAVED = {"config_path", "config_hash"}
+
+
+def proposed_config(cfg: Config, plan: list[dict[str, Any]]) -> Config:
+    """The running configuration with the planned values and nothing else changed — a separate object,
+    validated as a whole. Used to preview a change; the running configuration is not touched."""
+    data = cfg.model_dump(mode="json", exclude=_UNSAVED)
+    for c in plan:
+        _set(data, c["path"], c["to"])
+    return Config.model_validate(data).model_copy(update={"config_path": cfg.config_path, "config_hash": cfg.config_hash + "+preview"})
+
+
+def _patched(text: str, plan: list[dict[str, Any]], cfg: Config) -> tuple[str, Config]:
+    """The configuration file with the planned keys set, validated as a whole — and checked to mean
+    exactly the running configuration plus the plan, so writing it can change nothing else (a default
+    that the file left unstated, for instance, is not silently replaced by setting a key beneath it)."""
     data = yaml.safe_load(text) or {}
     if not isinstance(data, dict):
-        raise ValueError("config root must be a mapping")
+        raise _SettingsProblem("the configuration file is not a mapping")
     for c in plan:
-        _set(data, c["key"], c["to"])
+        _set(data, c["path"], c["to"])
     new_cfg = Config.model_validate(data)  # the whole configuration, not just the changed keys
+    if new_cfg.model_dump(mode="json", exclude=_UNSAVED) != proposed_config(cfg, plan).model_dump(mode="json", exclude=_UNSAVED):
+        raise _SettingsProblem("writing this change to config.yaml would alter other settings as well (the file leaves a default unstated above the changed key); make this change in config.yaml by hand")
     return yaml.safe_dump(data, sort_keys=False, allow_unicode=True), new_cfg
+
+
+def _write_atomic(path: Path, text: str, mode: int) -> None:
+    """Write beside ``path`` and rename over it. The temporary file is created exclusively, with ``mode``
+    from its first byte (the mode of the file being replaced, so the file is never more readable than it
+    was). The folder's own permissions are not touched."""
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{time.monotonic_ns():x}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def _apply_live(state, new_cfg: Config) -> None:  # type: ignore[no-untyped-def]
@@ -969,9 +1182,9 @@ def _commit(state, plan: list[dict[str, Any]], base_hash: Any, actor: str, kind:
             status=409, code="settings_out_of_sync",
         )  # fmt: skip
     try:
-        new_text, new_cfg = _patched(text, plan)
-    except Exception as e:  # noqa: BLE001 - pydantic/yaml errors: report, change nothing
-        raise ProtocolError(f"the resulting configuration is not valid: {str(e)[:500]}; nothing was changed", status=400, code="settings_invalid") from None
+        new_text, new_cfg = _patched(text, plan, cfg)
+    except Exception as e:  # noqa: BLE001 - pydantic/yaml errors: report (without values), change nothing
+        raise ProtocolError(f"the resulting configuration is not valid: {_validation_text(e)}; nothing was changed", status=400, code="settings_invalid") from None
     stamp = time.strftime("%Y%m%d-%H%M%S")
     backup = path.with_name(f"{path.name}.bak-{stamp}")
     n = 1
@@ -979,8 +1192,9 @@ def _commit(state, plan: list[dict[str, Any]], base_hash: Any, actor: str, kind:
         n += 1
         backup = path.with_name(f"{path.name}.bak-{stamp}-{n}")
     try:
-        _write_private_atomic(backup, text)
-        _write_private_atomic(path, new_text)
+        mode = (path.stat().st_mode & 0o777) or 0o600
+        _write_atomic(backup, text, mode & 0o600)  # the backup is for the owner alone
+        _write_atomic(path, new_text, mode)
     except OSError as e:
         raise ProtocolError(f"the configuration file could not be written ({type(e).__name__}); nothing was changed", status=409, code="settings_not_persistable") from None
     new_hash = _digest(new_text)
@@ -1002,6 +1216,46 @@ def _commit(state, plan: list[dict[str, Any]], base_hash: Any, actor: str, kind:
     }  # fmt: skip
 
 
+SETTINGS_BODY_MAX = 64 * 1024
+
+
+def _route_brief(dec) -> dict[str, Any]:  # type: ignore[no-untyped-def]
+    ex = explain(dec.as_dict())
+    return {
+        "chosen": dec.chosen, "class": ex["happened"]["class"], "outcome": dec.outcome, "headline": ex["headline"], "task": ex["asked"]["task"], "profile": dec.profile,
+        "why": ex["why"], "reasons": ex["recorded_reasons"],
+        "candidates": [{"deployment": v["deployment"], "rank": v["rank"], "score": v["score"], "quality": v["quality"]["value"], "kind": v["quality"]["kind"]} for v in ([ex["chosen"]] if ex["chosen"] else []) + ex["alternatives"]],
+        "excluded": len(ex["excluded"]), "load": {k: dec.load[k] for k in ("mode", "moved", "would_move", "why") if k in dec.load},
+        "differences": ex.get("dry_run", {}).get("differences", []),
+    }  # fmt: skip
+
+
+async def sample_comparison(state, cfg: Config, proposed: Config | None, sample: Any) -> dict[str, Any]:  # type: ignore[no-untyped-def]
+    """Route one sample request twice — under the running configuration and under the proposed one — and
+    put the two decisions side by side. Both are dry runs (nothing dispatched, counted, classified or
+    recorded) on router views of their own, so the running router and its configuration are not touched;
+    both see the same registry, occupancy and evidence, at this instant."""
+    from .protocol.openai import parse_chat_request
+
+    if not isinstance(sample, dict):
+        raise ProtocolError("sample must be a chat request body (a JSON object)", status=400, code="invalid_request_error")
+    parse_chat_request(sample)
+    if proposed is None:
+        return {"available": False, "why": "the proposed configuration is not valid, so there is nothing to route the sample under"}
+    current = _route_brief(await _dry_route(state.router.with_config(cfg), sample))
+    after = _route_brief(await _dry_route(state.router.with_config(proposed), sample))
+    a, b = current["chosen"] or "no deployment", after["chosen"] or "no deployment"
+    if current["chosen"] is None and after["chosen"] is None:
+        summary = "This sample would be refused either way; the change does not make it routable."
+    elif current["chosen"] != after["chosen"]:
+        summary = f"This sample would go to {a} now and to {b} with the change."
+    elif current["candidates"] != after["candidates"] or current["load"] != after["load"]:
+        summary = f"This sample would go to {a} either way; the scores or load estimates behind that differ."
+    else:
+        summary = f"This sample would go to {a} either way, for the same reasons: the change does not affect this request."
+    return {"available": True, "changed": current["chosen"] != after["chosen"], "summary": summary, "current": current, "proposed": after, "note": DRY_RUN_NOTE + " Occupancy and observed latency are those of this instant, so a later request may differ."}
+
+
 async def settings(request: Request) -> Response:
     op = request.path_params.get("op")
     try:
@@ -1011,33 +1265,35 @@ async def settings(request: Request) -> Response:
                 return _json(404, error_body("not found", code="not_found"))
             return _json(200, settings_view(state))
         _guard_mutation(request)
-        raw = await request.body()
-        if len(raw) > 64 * 1024:
-            raise ProtocolError("request too large", status=413, code="request_too_large")
-        try:
-            body = json.loads(raw or b"{}")
-        except ValueError:
-            raise ProtocolError("body must be JSON", status=400, code="invalid_request_error") from None
-        if not isinstance(body, dict) or set(body) - {"changes", "base_hash", "confirm", "history_id"}:
+        if op not in ("preview", "apply", "undo"):
+            return _json(404, error_body("not found", code="not_found"))
+        # A preview may carry a sample request, which is bounded like any request; the rest is small.
+        body = await _read_body(request, SETTINGS_BODY_MAX + (state.cfg.server.max_request_bytes if op == "preview" else 0))
+        if set(body) - {"changes", "base_hash", "confirm", "history_id", "sample"} or ("sample" in body and op != "preview"):
             raise ProtocolError("unknown field in request", status=400, code="invalid_request_error")
         actor = hashlib.sha256((state.auth._bearer(dict(request.headers)) or "").encode()).hexdigest()[:12]
         if op == "preview":
             plan, errors = plan_changes(state.cfg, body.get("changes"))
             if errors:
                 return _json(400, {**error_body("some values are not valid; nothing was changed", code="settings_invalid"), "fields": errors})
-            valid, problem = True, ""
-            _path, text, disk_problem = _disk(state.cfg)
-            if text is not None and plan:
-                try:
-                    _patched(text, plan)
-                except Exception as e:  # noqa: BLE001
-                    valid, problem = False, str(e)[:500]
+            cfg = state.cfg  # one configuration for the whole preview, whatever is applied meanwhile
+            valid, problem, proposed = True, "", None
+            _path, text, _disk_problem = _disk(cfg)
+            try:
+                proposed = proposed_config(cfg, plan)
+                if text is not None and plan and _digest(text) == cfg.config_hash:
+                    _patched(text, plan, cfg)
+            except Exception as e:  # noqa: BLE001
+                valid, problem = False, _validation_text(e)
             view = settings_view(state)
-            return _json(200, {
-                "valid": valid, "problem": problem, "changes": plan, "nothing_to_change": not plan, "effects": _effects(plan, state.cfg),
-                "base_hash": state.cfg.config_hash, "can_apply": bool(plan) and valid and view["can_apply"], "blockers": view["blockers"],
+            out = {
+                "valid": valid, "problem": problem, "changes": [{k: v for k, v in c.items() if k != "path"} for c in plan], "nothing_to_change": not plan, "effects": _effects(plan, cfg),
+                "base_hash": cfg.config_hash, "can_apply": bool(plan) and valid and view["can_apply"], "blockers": view["blockers"],
                 "applies": "to new requests, immediately; no restart", "writes": "nothing — this is a preview",
-            })  # fmt: skip
+            }  # fmt: skip
+            if body.get("sample") is not None:
+                out["sample"] = await sample_comparison(state, cfg, proposed if valid else None, body["sample"])
+            return _json(200, out)
         if op == "apply":
             if body.get("confirm") is not True:
                 raise ProtocolError("apply needs \"confirm\": true (preview first)", status=400, code="confirmation_required")
@@ -1058,13 +1314,12 @@ async def settings(request: Request) -> Response:
                 last = history[-1]
                 if body.get("history_id") not in (None, last["id"]):
                     raise ProtocolError("only the most recent change can be undone", status=409, code="settings_conflict")
-                current = state.cfg.model_dump(mode="json")
-                if any(_get(current, c["key"]) != c["to"] for c in last["changes"]):
+                current = current_values(state.cfg)
+                if any(c["key"] not in current or current[c["key"]] != c["to"] for c in last["changes"]):
                     raise ProtocolError("these settings were changed again since; undo would overwrite a later change", status=409, code="settings_conflict")
                 plan, errors = plan_changes(state.cfg, {c["key"]: c["from"] for c in last["changes"]})
                 if errors or not plan:
                     raise ProtocolError("the previous values are no longer valid for this configuration; nothing was changed", status=409, code="settings_conflict")
                 return _json(200, _commit(state, plan, body.get("base_hash"), actor, "undo"))
-        return _json(404, error_body("not found", code="not_found"))
     except ProtocolError as e:
         return _json(e.status, e.body())

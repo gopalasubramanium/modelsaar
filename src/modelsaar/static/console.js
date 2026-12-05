@@ -248,7 +248,8 @@
       ]) : el('span', { class: 'muted', text: d.latency_mode === 'off' ? 'not measured (load mode off)' : 'nothing observed yet' });
       const qe = x.quality_evidence;
       const evCell = el('span', {}, [
-        qe.measured_tasks.length ? el('span', {}, [kindBadge('measured'), ' ', qe.measured_tasks.join(', ')]) : (qe.prior ? el('span', {}, [kindBadge('prior'), ' ', qe.prior_source || '']) : kindBadge('heuristic')),
+        qe.measured_tasks.length ? el('span', {}, [kindBadge('measured'), ' ', qe.measured_tasks.join(', ')]) : null,
+        el('span', { class: qe.measured_tasks.length ? 'sub-line' : '' }, [qe.measured_tasks.length ? 'other tasks: ' : '', kindBadge(qe.prior ? 'prior' : 'heuristic'), qe.prior ? ' ' + (qe.prior_source || '') : '']),
         x.research ? el('span', { class: 'sub-line', text: 'research: ' + (x.research.used_for_ranking
           ? 'searched ' + x.research.search_execution.executed + '/' + x.research.search_execution.trials + ', claims ' + x.research.citation_accuracy.supported + '/' + x.research.citation_accuracy.checked + ', joint ' + x.research.joint.score + ' (' + x.research.age_days + ' d old)'
           : x.research.status + (x.research.trials ? ' (' + x.research.trials + ' trials)' : '')) }) : null,
@@ -360,6 +361,7 @@
     const body = [
       head,
       v.summary ? el('p', { text: v.summary }) : null,
+      v.tie ? el('p', { class: 'tie', text: v.tie }) : null,
       el('p', {}, ['Quality ', el('strong', { text: fmtNum(q.value, 3) }), q.uncertainty !== null ? ' ± ' + fmtNum(q.uncertainty, 2) + ' ' : ' ', kindBadge(q.kind), el('span', { class: 'sub-line', text: q.basis })]),
     ];
     const te = v.time_estimate;
@@ -368,17 +370,28 @@
     body.push(det);
     return el('div', { class: 'cand' + (chosen ? ' chosen' : '') }, body);
   }
+  // A dry run is shown without changing the address, so the link back may point at the address the page
+  // already has; no hashchange fires then, and the list is brought back directly.
+  function backLink() {
+    return el('a', { class: 'back', href: '#/requests', text: '← All requests', on: { click: (ev) => { if (location.hash === '#/requests') { ev.preventDefault(); route(); } } } });
+  }
   function renderDetail(x, target, dry) {
     const root = clear(target);
     const a = x.asked, hp = x.happened;
-    root.append(el('a', { class: 'back', href: '#/requests', text: '← All requests' }));
+    root.append(backLink());
     root.append(el('h2', { id: 'detail-h', tabindex: '-1', text: x.headline }));
     root.append(kv([
       ['Request id', x.request_id ? el('code', { text: x.request_id }) : null],
       ['When', x.created_at ? timeEl(x.created_at) : null],
       ['Outcome', el('span', {}, [pill(hp.class_label, CLASS_TONE[hp.class] || ''), ' ', el('code', { text: String(hp.outcome) }), el('span', { class: 'sub-line', text: hp.meaning + (hp.detail ? ' (' + hp.detail + ')' : '') })])],
     ]));
-    if (dry) root.append(el('p', { class: 'notice info', text: 'Dry run: this is what routing would do with that body right now. Nothing was sent to a model.' }));
+    if (dry || x.dry_run) {
+      const d = x.dry_run || {};
+      root.append(el('div', { class: 'notice info' }, [
+        el('p', {}, [el('strong', { text: 'Dry run: this is what routing would do with that body right now. ' }), d.note || 'Nothing was sent to a model.']),
+        (d.differences || []).length ? el('div', {}, [el('p', { text: 'A live request would also do the following, so its decision may differ:' }), list(d.differences)]) : null,
+      ]));
+    }
 
     root.append(el('h3', { text: 'What was asked' }));
     root.append(kv([
@@ -433,14 +446,15 @@
     try { renderDetail(await api('/admin/console/requests/' + encodeURIComponent(id)), target, false); say('Request ' + id + ' explained'); }
     catch (e) {
       if (e.status === 401 || e.status === 403) return;
-      clear(target).append(el('a', { class: 'back', href: '#/requests', text: '← All requests' }), el('p', { class: 'notice bad', role: 'alert', text: e.message }));
+      clear(target).append(backLink(), el('p', { class: 'notice bad', role: 'alert', text: e.message }));
     }
   }
   $('#dry-form').addEventListener('submit', async (ev) => {
     ev.preventDefault();
     $('#dry-error').textContent = '';
     let body;
-    try { body = JSON.parse($('#dry-body').value); } catch (e) { $('#dry-error').textContent = 'That is not valid JSON: ' + e.message; return; }
+    try { body = sampleBody($('#dry-body').value); } catch (e) { $('#dry-error').textContent = 'That is not valid JSON: ' + e.message; return; }
+    if (!body) { $('#dry-error').textContent = 'Enter a request body or a message.'; return; }
     try {
       const x = await api('/admin/console/explain', { method: 'POST', body });
       show($('#req-list'), false); show($('#req-detail'), true);
@@ -448,10 +462,18 @@
     } catch (e) { if (e.status !== 403 && e.status !== 401) $('#dry-error').textContent = e.message; }
   });
 
+  // A sample request: a JSON chat body, or just the words of a user message (sent to the alias "auto").
+  function sampleBody(text) {
+    const t = text.trim();
+    if (!t) return null;
+    if (t[0] !== '{') return { model: 'auto', messages: [{ role: 'user', content: t }] };
+    return JSON.parse(t);
+  }
+
   // ---- Settings -----------------------------------------------------------
   const fmtVal = (v, unit) => (v === true ? 'on' : v === false ? 'off' : v === null || v === undefined ? 'not set' : String(v)) + (unit && typeof v === 'number' ? ' ' + unit : '');
-  function control(it) {
-    const id = 'set-' + it.key.replace(/[^a-z0-9]+/gi, '-');
+  function control(it, n) {
+    const id = 'set-' + n;  // by position: a key may hold any characters an alias name may
     const help = id + '-help';
     let input;
     if (it.type === 'bool') {
@@ -499,14 +521,14 @@
     return out;
   }
   function dropPreview() { state.preview = null; const p = $('#set-preview'); if (p) clear(p); }
-  async function loadSettings(message) {
+  async function loadSettings(message, tone) {
     const root = $('#set-body');
-    try { state.settings = await api('/admin/console/settings'); renderSettings(state.settings, message); }
+    try { state.settings = await api('/admin/console/settings'); renderSettings(state.settings, message, tone); }
     catch (e) { fail(root, e); }
   }
-  function renderSettings(s, message) {
+  function renderSettings(s, message, tone) {
     const root = clear($('#set-body'));
-    if (message) root.append(el('p', { class: 'notice ok', role: 'status', text: message }));
+    if (message) root.append(el('p', { class: 'notice ' + (tone || 'ok'), id: 'set-message', tabindex: '-1', role: tone ? 'alert' : 'status', text: message }));
     root.append(el('div', { class: 'card' }, [kv([
       ['Configuration file', el('code', { text: s.config_path || 'none' })],
       ['Running configuration', el('span', {}, [el('code', { text: s.config_hash || dash }), ' ', s.in_sync ? pill('same as the file on disk', 'ok') : pill('differs from the file on disk', 'warn')])],
@@ -519,7 +541,13 @@
     const form = el('form', { id: 'set-form', autocomplete: 'off', novalidate: true });
     const groups = {};
     for (const it of s.editable) (groups[it.group] = groups[it.group] || []).push(it);
-    for (const [name, items] of Object.entries(groups)) form.append(el('fieldset', { class: 'group' }, [el('legend', { text: name })].concat(items.map(control))));
+    for (const [name, items] of Object.entries(groups)) form.append(el('fieldset', { class: 'group' }, [el('legend', { text: name })].concat(items.map((it) => control(it, s.editable.indexOf(it))))));
+    form.append(el('details', { class: 'group', id: 'sample' }, [
+      el('summary', { text: 'Optional: try a sample request against the change' }),
+      el('label', { for: 'sample-body', text: 'A message, or a chat completions request body (JSON)' }),
+      el('textarea', { id: 'sample-body', rows: '4', spellcheck: 'false', 'aria-describedby': 'sample-help', on: { input: dropPreview } }),
+      el('p', { class: 'help', id: 'sample-help', text: 'The preview routes this request twice, under the running settings and under the proposed ones, and shows both decisions. Dry runs on a separate copy of the configuration: nothing is sent to a model, a tokenizer or a classifier, nothing is stored, and the running configuration is not touched.' }),
+    ]));
     const errors = el('p', { class: 'error', id: 'set-error', role: 'alert' });
     form.append(errors, el('div', { class: 'btn-row' }, [
       el('button', { type: 'submit', class: 'primary', text: 'Preview changes' }),
@@ -557,8 +585,10 @@
     const changes = pendingChanges();
     if (!Object.keys(changes).length) { err.textContent = 'Nothing is changed yet.'; return; }
     if (Object.values(changes).some((v) => v === null || Number.isNaN(v))) { err.textContent = 'A number field is empty or not a number.'; return; }
+    let sample = null;
+    try { sample = sampleBody($('#sample-body').value); } catch (e) { err.textContent = 'The sample request is not valid JSON: ' + e.message; return; }
     try {
-      const p = await api('/admin/console/settings/preview', { method: 'POST', body: { changes } });
+      const p = await api('/admin/console/settings/preview', { method: 'POST', body: sample ? { changes, sample } : { changes } });
       state.preview = { changes, base_hash: p.base_hash };
       const rows = p.changes.map((c) => [c.label, fmtVal(c.from, c.unit), fmtVal(c.to, c.unit), el('code', { text: c.key })]);
       box.append(el('div', { class: 'card', id: 'preview-card' }, [
@@ -566,6 +596,7 @@
         table('Changes that would be applied', [{ label: 'Setting' }, { label: 'Now' }, { label: 'After' }, { label: 'Key in config.yaml' }], rows, { stack: true }),
         p.effects.length ? el('div', {}, [el('h3', { text: 'What will be different' }), list(p.effects)]) : null,
         el('p', {}, [el('strong', { text: 'Takes effect: ' }), p.applies + '. The previous config.yaml is saved as a backup first.']),
+        p.sample ? sampleView(p.sample) : null,
         p.valid ? null : el('p', { class: 'notice bad', role: 'alert', text: 'The resulting configuration would not be valid: ' + p.problem }),
         p.blockers.length ? el('div', { class: 'notice warn' }, list(p.blockers)) : null,
         el('div', { class: 'btn-row' }, [
@@ -580,6 +611,27 @@
       err.textContent = e.message + (fields ? ' ' + Object.entries(fields).map(([k, v]) => k + ' ' + v).join('; ') : '');
     }
   }
+  function sampleSide(title, r) {
+    return el('div', {}, [
+      el('h4', { text: title }),
+      el('p', {}, [r.chosen ? el('code', { text: r.chosen }) : 'No deployment', ' ', pill(r.class === 'dry_run' ? 'would be routed' : 'would be refused', r.class === 'dry_run' ? 'ok' : 'warn')]),
+      el('p', { class: 'muted small', text: 'Task ' + (r.task || 'not determined') + ' · profile ' + (r.profile || dash) + ' · ' + r.candidates.length + ' eligible, ' + r.excluded + ' not eligible' }),
+      list(r.why),
+      r.candidates.length ? el('p', { class: 'small', text: 'Scores: ' + r.candidates.map((c) => c.deployment + ' ' + (c.score === null ? dash : c.score.toFixed(3)) + ' (quality ' + c.quality + ', ' + c.kind + ')').join('; ') }) : null,
+      el('details', {}, [el('summary', { text: 'Recorded reasons' }), list(r.reasons)]),
+    ]);
+  }
+  function sampleView(sm) {
+    if (!sm.available) return el('div', {}, [el('h3', { text: 'Sample request' }), el('p', { class: 'notice warn', text: sm.why })]);
+    const diffs = Array.from(new Set(sm.current.differences.concat(sm.proposed.differences)));
+    return el('div', { id: 'sample-result' }, [
+      el('h3', { text: 'Sample request: now and after' }),
+      el('p', {}, [pill(sm.changed ? 'different deployment' : 'same deployment', sm.changed ? 'warn' : 'ok'), ' ', el('strong', { text: sm.summary })]),
+      el('div', { class: 'compare' }, [sampleSide('Running settings', sm.current), sampleSide('Proposed settings', sm.proposed)]),
+      el('p', { class: 'muted small', text: sm.note }),
+      diffs.length ? el('div', { class: 'muted small' }, [el('p', { text: 'A live request would also do the following, so its decision may differ:' }), list(diffs)]) : null,
+    ]);
+  }
   async function applySettings() {
     if (!state.preview) return;
     $('#apply').disabled = true;
@@ -590,9 +642,9 @@
       say('Settings applied');
     } catch (e) {
       if (e.status === 401 || e.status === 403) return;
-      $('#set-error').textContent = e.message;
       dropPreview();
-      if (e.status === 409) loadSettings();
+      // A conflict means the settings on this page are stale: reload them, and keep the reason in view.
+      if (e.status === 409) { await loadSettings(e.message + ' Nothing was applied; the settings below are the current ones.', 'warn'); const m = $('#set-message'); if (m) m.focus(); } else $('#set-error').textContent = e.message;
     }
   }
   async function undoSettings() {

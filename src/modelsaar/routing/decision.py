@@ -64,6 +64,9 @@ class Decision:
     # many structured tool calls it contains. Metadata only. Empty when nothing was answered, and for
     # records written before this field existed.
     response: dict[str, Any] = field(default_factory=dict)
+    # Set only by a dry run (Router.route_chat(dry=True)): nothing was dispatched or recorded, and which
+    # steps of a live request were skipped because they would send request content somewhere.
+    dry_run: dict[str, Any] = field(default_factory=dict)
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -104,6 +107,7 @@ class Decision:
             "timing": self.timing,
             **({"research": self.research} if self.research else {}),
             **({"response": self.response} if self.response else {}),
+            **({"dry_run": self.dry_run} if self.dry_run else {}),
         }
 
     def summary_line(self) -> str:
