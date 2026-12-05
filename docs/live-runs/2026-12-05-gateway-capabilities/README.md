@@ -58,3 +58,7 @@ After restarting the gateway, `modelsaar measurements`' underlying report classi
 ## Parallel Ollama context
 
 An isolated Ollama 0.40.21 server ran the same small Qwen2.5 CPU model with two parallel slots. With a requested context of 1,024, the runtime logged two slots of 1,024 each and `/api/ps` reported 1,024. A 780-token prompt fit in one slot. A 1,280-token prompt exceeded that context and the native generation API used 514 tokens after context shifting. Thus the observed figure was per slot on this runtime and model, and overlong input could still receive successful HTTP status. The production context settings were outside this test. [Ollama's prompt truncation implementation](https://github.com/ollama/ollama/blob/v0.40.21/llm/llama_server.go#L326-L351).
+
+## Spoken audio input
+
+A private Ollama 0.40.21 instance on the GX10 served `gemma4:e2b` (manifest `b37049369adfe3d2`). The input was a synthetic 1.76-second WAV saying “The secret number is seven.” A gateway chat request sent the inline WAV with a request to return the spoken number. The model returned HTTP 200 and `7` on both the CPU run and the accelerator run. The production inventory changed during the first run; the final comparison for the accelerator run matched and its private service stopped. No production model download or service restart was part of either run. This is one end-to-end audio example.
