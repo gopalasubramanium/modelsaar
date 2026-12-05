@@ -35,6 +35,7 @@ ModelSaar is Apache-2.0-licensed open source (https://github.com/gopalasubramani
 - [Managed model lifecycle](https://modelsaar.com/docs/lifecycle/): Load and unload models under leases and inspect which deployment is resident.
 - [Cascades and adaptive learning](https://modelsaar.com/docs/cascades-and-learning/): Configure optional routing policies and review their activation and rollback rules.
 - [Roadmap acceptance and live coverage](https://modelsaar.com/docs/roadmap-matrix/): Implementation and verification status for the gateway, client protocols, release artifacts and production rollout.
+- [ModelSaar 1.1](https://modelsaar.com/docs/releases/v1.1.0/): The admin console, research routing on imported evidence, what changes on upgrade from 1.0 and how to roll back.
 - [ModelSaar 1.0](https://modelsaar.com/docs/releases/v1.0.0/): Supported platforms, routing changes, compatibility and upgrade instructions.
 - [Release notes: 0.3.0](https://modelsaar.com/docs/releases/v0.3.0/): ModelSaar 0.3.0 features, hardware checks, upgrade behaviour and rollback.
 - [Release notes: 0.2.0](https://modelsaar.com/docs/releases/v0.2.0/): What ModelSaar 0.2.0 adds, how to upgrade and roll back, and what was and was not verified.
