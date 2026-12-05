@@ -36,6 +36,12 @@ Today the gateway filters deployments by capability and policy, measures task pe
 
 **Proposed gate.** Against a uniform sampling baseline with equal evaluation time, reach the same held-out selection quality using at least 25% fewer trials on two independent installations. Test stale, tampered and poorly transferable summaries. Require no raw prompts, answers, private URLs or client identifiers in default exports. If the savings fail to reproduce, keep this an experiment.
 
+## Long-range experiment · Move a workflow between providers
+
+A developer should be able to hand a colleague a small, read-only description of what made a workflow succeed: the task, permitted tools, privacy boundary, time budget and acceptance checks. For a scanned invoice, the checks might require the correct total, currency and an exact page reference. The colleague should be able to run the same checks with different weights and a different engine and see where the result stops matching. The portable part is the expected outcome. Each machine chooses its own deployment.
+
+**Experiment after R1–R3.** Publish synthetic examples for research, code and document extraction. Invite an independent operator to reproduce them on a backend excluded from development. Count completed tasks, silent regressions and failures correctly labelled “cannot verify.” Move this into the delivery queue only if seeded failures are detected, private inputs stay local and a second operator can reproduce the comparison from the public instructions. A signed result identifies its producer and inputs; independent replay is still required to establish accuracy.
+
 ## How priorities will change
 
 Start with researchers and agent users for R1, then operators comparing deployments for R2 and developers onboarding a new runtime for R3. R4 and R5 depend on reproducible measurements from those earlier milestones. After the English research baseline, test intent detection and source support on bilingual prompts and non-Latin sources, with native-speaker adjudication. Coding and document extraction each need a separate outcome test before sharing a policy with research. A new connector moves up when a user can supply a failing workflow and a reproducible acceptance test. Use [GitHub issues](https://github.com/gopalasubramanium/modelsaar/issues) to describe the app, operating system, backend and expected outcome with a synthetic example. At each stable release, update the milestone status and link to its shipped contract, measurements and remaining limits.
