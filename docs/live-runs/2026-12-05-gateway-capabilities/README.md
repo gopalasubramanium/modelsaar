@@ -84,3 +84,15 @@ The published template takes its criterion in the first system message. The old 
 a second judging instruction and missed the positive control in a diagnostic run. The corrected
 gateway preserved the judged turn. These controls verify transport and criterion selection.
 Safety accuracy on real traffic and guardrail ensembles require separate measurements.
+
+## Built-in page layout and live recognition
+
+At development commit `13590b0`, the gateway's built-in X-Y cut produced four text regions
+from a 904 × 260 clean two-column test page. A private GX10 Ollama 0.40.21 worker ran GLM-OCR
+(manifest `89d735dd9c07791953756edd275e5501464df61288b1cd5486c5c50c8c058b32`)
+on each crop. The gateway returned 200, `engine: builtin-xycut`, and the exact lines
+`ORANGE 4271`, `GREEN 3852`, `PURPLE 8194`, `BLUE 5630` in column-first order.
+Rotating the same synthetic page eight degrees produced two column-sized regions;
+recognition still recovered the four lines in order. This one tilted sample does not establish
+accuracy on camera captures or arbitrary scans. No external layout service or hand-provided
+boxes were used by this engine.
