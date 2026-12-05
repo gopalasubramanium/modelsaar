@@ -60,8 +60,12 @@ def _count(v: Any, name: str, hi: int) -> int:
     return v
 
 
-def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float] | None:
-    """95 % Wilson score interval for ``k`` successes in ``n`` independent trials; None when n == 0."""
+def wilson(k: float, n: int, z: float = 1.96) -> tuple[float, float] | None:
+    """95 % Wilson score interval for ``k`` successes in ``n`` independent trials; None when n == 0.
+
+    ``k`` may be fractional: for a mean of per-trial scores that each lie in 0..1 (``k`` = their sum) the
+    interval is conservative, because no such score varies more than a 0/1 outcome with the same mean. It
+    never collapses to a point: five perfect trials give 0.57..1.00, not 1.00..1.00."""
     if n <= 0:
         return None
     p = k / n
@@ -80,7 +84,6 @@ class Counts:
     joint: float
     joint_method: str  # per_trial | pass_count | product_of_rates
     joint_successes: int | None = None
-    joint_sd: float | None = None  # per_trial only: standard deviation of the per-trial scores
 
     @property
     def search_execution(self) -> float:
@@ -99,8 +102,6 @@ class Counts:
         }  # fmt: skip
         if self.joint_successes is not None:
             d["joint_successes"] = self.joint_successes
-        if self.joint_sd is not None:
-            d["joint_sd"] = round(self.joint_sd, 6)
         return d
 
 
@@ -111,12 +112,22 @@ def _from_trials(rows: Any) -> Counts:
         raise InvalidMeasurement(f"trials has {len(rows)} records; at most {MAX_TRIALS}")
     searched = checked = supported = 0
     scores: list[float] = []
+    seen: dict[str, int] = {}
     for i, r in enumerate(rows, 1):
         if not isinstance(r, dict):
             raise InvalidMeasurement(f"trials[{i}] must be an object")
         extra = set(r) - {"id", "searched", "claims_checked", "claims_supported"}
         if extra:
             raise InvalidMeasurement(f"trials[{i}] has unknown key(s) {sorted(extra)}")
+        tid = r.get("id")
+        if tid is not None and tid != "":
+            if isinstance(tid, bool) or not isinstance(tid, (str, int)) or len(str(tid)) > 200:
+                raise InvalidMeasurement(f"trials[{i}].id must be a short text or number label")
+            key = str(tid).strip()
+            if key in seen:
+                raise InvalidMeasurement(f"trials[{i}].id {key!r} repeats trials[{seen[key]}].id: the same trial would be counted twice")
+            if key:
+                seen[key] = i
         if not isinstance(r.get("searched"), bool):
             raise InvalidMeasurement(f"trials[{i}].searched must be true or false")
         c = _count(r.get("claims_checked"), f"trials[{i}].claims_checked", MAX_CLAIMS)
@@ -128,9 +139,7 @@ def _from_trials(rows: Any) -> Counts:
         supported += s
         scores.append(s / c if r["searched"] and c else 0.0)
     n = len(scores)
-    mean = sum(scores) / n
-    sd = math.sqrt(sum((x - mean) ** 2 for x in scores) / (n - 1)) if n > 1 else None
-    return Counts(n, searched, checked, supported, mean, "per_trial", joint_sd=sd)
+    return Counts(n, searched, checked, supported, sum(scores) / n, "per_trial")
 
 
 def _from_totals(c: Any) -> Counts:
@@ -176,9 +185,7 @@ def counts_from_stored(block: Any) -> Counts:
             raise InvalidMeasurement("stored joint score is not a number in 0..1")
         if j > c.search_execution + 1e-9:
             raise InvalidMeasurement("stored per-trial joint score exceeds the search-execution rate")
-        sd = block.get("joint_sd")
-        sd = float(sd) if isinstance(sd, (int, float)) and not isinstance(sd, bool) and math.isfinite(sd) and sd >= 0 else None
-        return Counts(c.trials, c.search_executed, c.claims_checked, c.claims_supported, float(j), "per_trial", joint_sd=sd)
+        return Counts(c.trials, c.search_executed, c.claims_checked, c.claims_supported, float(j), "per_trial")
     if method not in ("pass_count", "product_of_rates"):
         raise InvalidMeasurement(f"unknown joint_method {method!r}")
     return c
@@ -288,11 +295,13 @@ class Evidence:
             "joint": {"score": round(c.joint, 3), "method": c.joint_method},
             "age_days": self.age_days,
         })  # fmt: skip
+        # An interval for the joint score only where one can be stated honestly: a pass count is a
+        # proportion; a mean of per-trial scores in 0..1 is bounded by the proportion interval at that mean.
+        # A product of two pooled rates gets none — read the two component intervals instead.
         if c.joint_method == "pass_count":
             d["joint"].update({"successes": c.joint_successes, "interval95": iv(c.joint_successes or 0, c.trials)})
-        elif c.joint_method == "per_trial" and c.joint_sd is not None:
-            half = 1.96 * c.joint_sd / math.sqrt(c.trials)
-            d["joint"]["interval95"] = [round(max(0.0, c.joint - half), 3), round(min(1.0, c.joint + half), 3)]
+        elif c.joint_method == "per_trial":
+            d["joint"].update({"interval95": iv(c.joint * c.trials, c.trials), "interval_note": "Wilson at the mean; conservative for per-trial scores in 0..1"})
         return d
 
 

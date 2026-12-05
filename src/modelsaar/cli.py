@@ -782,8 +782,9 @@ protocol:                         # labels kept with the numbers; never interpre
 #                     (an answer from memory, or a search that was announced but not executed, is false)
 #   claims_checked:   claims in the answer that you compared with the source it cited
 #   claims_supported: of those, the ones the cited source supports
+#   id:               optional label for the trial; a repeated id is refused (no trial is counted twice)
 trials:
-  - {{searched: true, claims_checked: 0, claims_supported: 0}}
+  - {{id: "", searched: true, claims_checked: 0, claims_supported: 0}}
 # Or, instead of `trials`, totals only:
 # counts:
 #   trials: 0

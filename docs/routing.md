@@ -14,7 +14,9 @@ instructions inside prompts):
 * `reasoning_content` in assistant history → continuation state must be preserved
 * outstanding tool-call ids: assistant `tool_calls` answered by `tool` messages in this turn
 * task labels (multi-label, 0..1): conversation, coding, agent, math, extraction, document_vision,
-  translation, summarization, rag, decision; `ambiguous` when the top label is weak or contested
+  translation, summarization, rag, decision, research; `ambiguous` when the top label is weak or contested.
+  `research` comes only from explicit intent in the current user message and then outranks what the tool
+  list and history suggest ([Research requests](#research-requests-routingresearch))
 * languages (script detection + light lexical hints) and a `multilingual` flag
 * token budget: `input_estimate` (chars/3 for Latin text, 1 token per CJK/other wide character, + per-message, per-tool and per-image overheads, +5 %; refined with the runtime's `/tokenize` for deployments that passed every policy/capability filter and whose estimate lands within ±50 % of their context, under one deadline `token_estimate.exact_count_deadline_s`; the result is labelled `tokenize:<backend>+template-estimate` because template/image overheads stay estimated),
   `output_allowance` (`max_tokens`/`max_completion_tokens` or default 1024), `reasoning_allowance`
@@ -123,6 +125,10 @@ handled by a separate step after ranking: see [Slow and saturated deployments](#
   is no longer eligible, the request fails (`affinity_broken`) rather than handing a tool workflow
   to another model.
 * Pinned requests are still revalidated against health and hard policy every time.
+* One opt-in exception to "a pinned session stays" (`routing.research.override_session_pin`, off by
+  default): a new user turn that is a research request, when another eligible deployment has a usable
+  research measurement ([Research requests](#research-requests-routingresearch)). Tool round trips and
+  continuations are never part of it.
 * Without any identifier, general chat is request-routed (documented stateless policy). For
   clients that cannot send an identifier, request a concrete deployment id instead of `auto`.
 * Affinity does not require residency: a model may unload between turns and remain selected.
@@ -502,6 +508,193 @@ constraints hold, for streams and cancelled streams. Those tests assert the gate
 any model's speed or quality. How much `prefer` helps on a given machine depends on its models and
 traffic; `observe` shows that before anything changes. Hardware runs are listed in the
 [acceptance matrix](roadmap-matrix.md).
+
+## Research requests (`routing.research`)
+
+An agent client sends its whole tool list, a long system prompt and the conversation so far with every
+request. Those describe the client, not what the user is asking for now. Before this section existed, "do
+deep web research on Bitcoin" sent from a coding agent was classified `coding` — from the tool list
+("agent tools imply code work") and code in earlier turns — and went to whichever deployment ranks first
+for code. Two things changed: such a request is recognised from the user's own words, and it is ranked on
+evidence about researching, which only an operator's own trials can supply.
+
+```yaml
+routing:
+  research:
+    detect: true                 # recognise explicit research / sourcing intent in the current user message
+    min_trials: 5                # a measurement is used from this many trials on ...
+    max_age_days: 30             # ... while the trials are younger than this (the file's measured_at)
+    override_session_pin: false  # true: a new research turn may leave a pinned session for measured evidence
+```
+
+### Which requests get the `research` label
+
+Only the **newest user message** is read, and only outside quoted material (fenced and inline code,
+block-quote lines, text in quotation marks). English phrases, a short list of unambiguous ones:
+
+| kind (`requirements.research.phrase`) | examples |
+|---|---|
+| web research phrase | "do deep **web research** on …", "research … online" |
+| web search request | "**search the web** for …", "look this up online", "google it" |
+| sourcing request | "… **with sources**", "cite your sources", "find me papers on …", "fact-check …" |
+| research as the request | "**do some research** on …", "please research …", "deep research on …" |
+
+| the current user message is | classification |
+|---|---|
+| a research request | `research` 0.9 is the task. The tool list, the system prompt and code in earlier turns add **no** label (they are recorded as `agent:not counted`, `coding:not counted`). Quality is judged on research evidence alone: other labels the message itself may pick up (math, extraction, …) are recorded but not blended into it. Hard requirements are untouched — a request with tools still needs verified tool support |
+| a research request **and** a coding request (it contains code, names a source file, or asks to fix / refactor / implement / test something) | unchanged — it stays the coding or agent request it was. `research` 0.4 is listed as one part (`research.primary: false`) |
+| anything else | unchanged, label for label and signal for signal |
+
+Not an intent: the phrase inside quotes or code ("translate "do deep web research on Bitcoin""), in the
+system prompt, in a tool description, in a tool result, or in an earlier user turn; "research" as a noun
+about existing material ("summarise this research on …", "some research shows …"); searching a repository.
+On a tool-result turn the request is still the user's last message, so the label follows a research
+request through its tool loop. The record shows the kind of phrase found, never the prompt's text.
+`detect: false` restores the 1.0.0 classification. The optional classifier (section C) may also answer
+`research`; it only ever refines the label.
+
+Known limits: English only; a follow-up without a research phrase ("go deeper on mining costs") is
+classified on its own words, and stays with the research deployment only through session affinity.
+
+### The evidence: counts from your own trials
+
+For the `research` label routing uses one kind of evidence: how a deployment behaved in web-research
+trials that **you** ran with your client and your search tool. ModelSaar does not run these trials, ships
+no numbers for any model, and never derives the label's quality from a model's name, size or measured
+quality at another task.
+
+```bash
+modelsaar research template ollama/qwen3:30b > qwen3.yaml   # prints the deployment's current fingerprint
+# ... run your trials, fill the file in ...
+modelsaar research import qwen3.yaml --dry-run              # validate and show the scores; writes nothing
+modelsaar research import qwen3.yaml                        # store it for this deployment and fingerprint
+modelsaar research check                                    # what routing uses, per deployment, and why not
+modelsaar explain -m "do deep web research on Bitcoin" --tools     # what a request would do
+modelsaar explain --file captured-request.json                     # ... or a full request body from your client
+modelsaar research remove ollama/qwen3:30b                  # delete this deployment's imported research counts
+```
+
+The file (YAML or JSON; unknown keys, wrong types and impossible counts are refused with the field named):
+
+```yaml
+research_measurement: 1                    # file format version
+deployment: ollama/qwen3:30b               # id as shown by `modelsaar discover`
+fingerprint: 5f0c7a1e9b2d4c38              # from the template; import refuses if the deployment changed since
+measured_at: 2026-12-05T10:30:00+08:00     # when the trials ran (ISO 8601 with a UTC offset); not in the future
+protocol:                                  # optional labels kept with the numbers, never interpreted
+  harness: "Hermes Agent 0.22, web toolset"
+  search_tool: "web_search"
+  dataset: "20 current-events prompts"
+  checker: "each cited claim opened and compared by hand"
+trials:                                    # one record per trial (preferred) ...
+  - {id: btc-01, searched: true,  claims_checked: 6, claims_supported: 5}
+  - {id: btc-02, searched: false, claims_checked: 0, claims_supported: 0}
+# counts:                                  # ... or totals only (exactly one of `trials` / `counts`)
+#   trials: 20
+#   search_executed: 18
+#   claims_checked: 120
+#   claims_supported: 102
+#   joint_successes: 15                    # optional: trials that searched AND passed your citation bar
+```
+
+| field | meaning — you decide each one by looking at the trial |
+|---|---|
+| `searched` / `search_executed` | the model executed a fresh web search in the trial and the tool returned results. An answer from memory, or a search that was announced but not executed, is `false` |
+| `claims_checked` | claims in the answer that you compared with the source the answer cited for them |
+| `claims_supported` | of those, the ones the cited source supports |
+| `id` | optional label per trial; a repeated id is refused, so a trial cannot be counted twice by accident |
+| `joint_successes` | totals only, optional: how many trials searched and met your own citation bar |
+
+### Scoring
+
+All scores are in 0..1 and are plain arithmetic on the counts of one import.
+
+| score | formula |
+|---|---|
+| search execution | `search_executed / trials` |
+| citation accuracy | `claims_supported / claims_checked`, pooled over all trials |
+| **joint** — the number ranking uses | by the best data given, and labelled with the method: |
+| … `per_trial` (from `trials`) | mean over trials of `claims_supported / claims_checked` for a trial that searched and has at least one checked claim; **0** for a trial that did not search, or searched with nothing checked |
+| … `pass_count` (from `counts.joint_successes`) | `joint_successes / trials` |
+| … `product_of_rates` (from `counts` alone) | `search execution × citation accuracy`; treats the two as independent across trials |
+
+For a request that is research by the user's explicit words, a candidate's `quality` **is** this joint
+score — no agent, coding or general prior is mixed in, whatever tools the client declared. Two deployments
+with equal measurements have equal quality; latency, residency and memory overhead (section D) then decide.
+For a mixed request, research is one label in the usual blend.
+
+Both components are required, and each one moves the result: a deployment that rarely searches cannot
+make up for it with well-cited answers from memory (under `per_trial` those trials score 0), and one that
+always searches but misreports its sources is held to its citation accuracy. The ranking's uncertainty for
+the label is `1/√trials` (capped at 0.5), the same convention as every measured task; candidates closer
+than half of that are treated as tied and the cheaper one is preferred (section D).
+
+Reported with each measurement: 95 % Wilson intervals for the two components; for the joint score a
+Wilson interval at the mean for `per_trial` (conservative for scores bounded in 0..1 — five perfect trials
+read 0.57..1.00, not 1.00..1.00) and for `pass_count`; none for `product_of_rates` (read the component
+intervals). Claims within one answer are not independent, so the citation interval is optimistic.
+
+### When a measurement is used
+
+| status | meaning | ranked on |
+|---|---|---|
+| `usable` | imported counts for the current fingerprint, at least `min_trials` trials, both components measured, younger than `max_age_days` | the joint score (`measured:<trials>`) |
+| `missing` | nothing imported for this deployment's current fingerprint | its labelled prior |
+| `other_fingerprint` | counts exist, but for a model or serving configuration that has since changed; they are not loaded or shown | its labelled prior |
+| `stale` | older than `max_age_days` | its labelled prior |
+| `thin` | fewer than `min_trials` trials | its labelled prior |
+| `incomplete` | no checked claims: search execution alone is not enough | its labelled prior |
+| `invalid` | the stored row fails validation (edited by hand, undated) | its labelled prior |
+
+"Labelled prior" is what any unmeasured task falls back to — `deployments[].quality_prior.research` if you
+set one, else the general prior, else the size heuristic — with one difference: a measurement of some
+*other* task is never borrowed for this label. An unmeasured deployment can therefore still outrank a
+measured one whose measured score is poor; measure every deployment you want compared. Imported research
+counts are likewise never used as evidence for any other label, so importing them changes nothing for
+coding, chat or any other request.
+
+A running gateway picks an import up at its next discovery refresh (`server.discovery_refresh_s`, 120 s by
+default), or after a restart. Staleness needs no action: the age is evaluated on every request.
+
+### Continuity
+
+| situation | behaviour |
+|---|---|
+| tool-result turn (tool round trip) | stays on the deployment that issued the tool calls, whatever the evidence says (section E) |
+| session pinned, and reasoning continuation state in the history | stays |
+| session pinned to a deployment (default, `override_session_pin: false`) | stays, whatever the turn asks: a research turn in a conversation pinned to another deployment is answered there, and `research.session_pin` in the record says so. A **new** conversation is routed on the evidence and pinned to the deployment that answered |
+| `override_session_pin: true`, session pinned, **new** user turn that is a research request, and another eligible deployment has a usable research measurement | the pin is a preference for this turn (the usual switching bonus), not a rule: the ranking decides, `affinity.status` is `pin_not_forced_for_research`, and the session is then pinned to the deployment that answered |
+| `override_session_pin: true`, any other turn (coding, chat, a mixed request, no usable evidence elsewhere) | stays |
+
+Hard filters (capability, context, privacy and locality, health, memory, admission) run before any of
+this and are not affected by the label or the evidence.
+
+### In the decision record
+
+`requirements.research` — `{intent: web | plain, phrase, coding_request, primary}`.
+`research` — `{intent, policy: {min_trials, max_age_days}, measured_candidates, unmeasured_candidates:
+{id: status}, ranked_on, quality_from, session_pin?}`. Each candidate carries its own evidence:
+
+```json
+{"deployment": "ollama/scout:14b", "quality": 0.874, "evidence": "measured:20",
+ "research": {"status": "usable", "used_for_ranking": true, "why": "20 trials, measured 1.0 days ago, bound to the current fingerprint",
+  "trials": 20, "age_days": 1.0,
+  "search_execution": {"rate": 0.95, "executed": 19, "trials": 20, "interval95": [0.764, 0.991]},
+  "citation_accuracy": {"rate": 0.92, "supported": 92, "checked": 100, "interval95": [0.85, 0.959]},
+  "joint": {"score": 0.874, "method": "product_of_rates"}}}
+```
+
+and `reasons` states it in a sentence ("research request (explicit in the current user message); … search
+executed in 19/20 trials, 92/100 checked claims supported, joint 0.874 (product_of_rates), measured 1.0
+days ago"). The example is from the fixture tests, with counts the test states; it says nothing about any
+model.
+
+### What this is evidence of
+
+`tests/test_research_routing.py` asserts the gateway's behaviour: the reported prompt in a Hermes-shaped
+request, the negative cases, that each component alone changes the route, freshness, fingerprint binding,
+invalid files, continuity. It measures no model. Whether a given deployment searches and cites well is
+established only by the trials you import, under the conditions you ran them.
 
 ## Continuity and failover
 

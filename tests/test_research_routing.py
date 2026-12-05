@@ -88,7 +88,9 @@ def test_the_reported_prompt_in_a_hermes_shaped_request_is_a_research_request():
     req = classify(hermes(PROMPT))
     assert req.primary_task == "research" and req.tasks["research"] == 0.9 and not req.ambiguous
     assert "coding" not in req.tasks, "the tool list, the system prompt and earlier coding turns do not make this request a coding request"
-    assert req.tasks["agent"] == 0.3, "it will use tools, so the agent label stays as a minor part"
+    assert req.tasks == {"research": 0.9}, "the client's tool inventory adds no label of its own: nothing but research is scored"
+    assert req.needs_tools and req.tool_choice_mode == "auto", "the hard requirement (tool support) is untouched"
+    assert any(s.startswith("agent:not counted") for s in req.signals) and any(s.startswith("coding:not counted") for s in req.signals)
     assert req.research == {"intent": "web", "phrase": "web research phrase", "coding_request": False, "primary": True}
     assert not any(PROMPT.split()[-1].lower() in s.lower() for s in req.signals), "signals name kinds of phrase, never the prompt's text"
     # What happened in production, reproduced by switching the detection off: the same request is "coding",
@@ -238,6 +240,43 @@ def test_scores_are_the_documented_arithmetic_on_the_given_counts():
     assert 0.69 < lo < 0.70 and 0.97 < hi < 0.98 and rs.wilson(0, 0) is None
 
 
+def test_intervals_never_claim_certainty_from_a_handful_of_trials():
+    """Five perfect trials are not proof of perfection: no interval collapses to 1.00..1.00."""
+    perfect = [{"id": f"t{i}", "searched": True, "claims_checked": 3, "claims_supported": 3} for i in range(5)]
+    row = rs.parse_file(doc(trials=perfect)).measurement()
+    assert "joint_sd" not in row["conditions"]["research"]
+    d = rs.assess(Measurement(**row), 0, min_trials=5, max_age_days=30).as_dict()
+    assert d["joint"]["score"] == 1.0 and d["joint"]["method"] == "per_trial"
+    assert d["joint"]["interval95"] == [0.566, 1.0] and "conservative" in d["joint"]["interval_note"]
+    assert d["search_execution"]["interval95"] == [0.566, 1.0] and d["citation_accuracy"]["interval95"] == [0.796, 1.0]
+    # Mixed per-trial scores: still a proper interval around the mean, inside 0..1.
+    mixed = [{"searched": True, "claims_checked": 4, "claims_supported": k} for k in (4, 3, 2, 4, 0, 4, 1, 4)]
+    d = rs.assess(Measurement(**rs.parse_file(doc(trials=mixed)).measurement()), 0, 5, 30).as_dict()
+    lo, hi = d["joint"]["interval95"]
+    assert d["joint"]["score"] == 0.688 and 0 < lo < 0.688 < hi < 1
+    # Totals without a pass count: no joint interval is stated; the two component intervals are.
+    d = rs.assess(_m(), 0, 5, 30).as_dict()
+    assert d["joint"] == {"score": 0.81, "method": "product_of_rates"} and d["search_execution"]["interval95"] and d["citation_accuracy"]["interval95"]
+    # A pass count is a proportion and gets its Wilson interval.
+    d = rs.assess(_m(joint_successes=5, trials=5, search_executed=5), 0, 5, 30).as_dict()
+    assert d["joint"]["interval95"] == [0.566, 1.0]
+
+
+def test_a_repeated_trial_id_is_refused_instead_of_counted_twice():
+    t = lambda tid: {"id": tid, "searched": True, "claims_checked": 2, "claims_supported": 2}  # noqa: E731
+    with pytest.raises(rs.InvalidMeasurement) as e:
+        rs.parse_file(doc(trials=[t("btc-01"), t("btc-02"), t("btc-01")]))
+    assert "trials[3].id 'btc-01' repeats trials[1].id" in str(e.value) and "counted twice" in str(e.value)
+    with pytest.raises(rs.InvalidMeasurement):
+        rs.parse_file(doc(trials=[t(7), t("7")]))  # the same label, written as a number and as text
+    with pytest.raises(rs.InvalidMeasurement):
+        rs.parse_file(doc(trials=[t(" a "), t("a")]))
+    with pytest.raises(rs.InvalidMeasurement):
+        rs.parse_file(doc(trials=[t(["a"])]))
+    # Trials without an id (absent, null or empty) are not compared with each other.
+    assert rs.parse_file(doc(trials=[t(None), t(""), {k: v for k, v in t("x").items() if k != "id"}, t("a"), t("b")])).counts.trials == 5
+
+
 @pytest.mark.parametrize(
     "change, names",
     [
@@ -360,7 +399,8 @@ def test_a_research_request_goes_to_the_deployment_measured_to_search_and_cite(t
         dep, dec = send(g, hermes(PROMPT))
         assert dep == SCOUT
         by = {c["deployment"]: c for c in dec["candidates"]}
-        assert by[SCOUT]["evidence"].startswith("measured:20") and by[SCOUT]["research"]["joint"] == {"score": 0.874, "method": "product_of_rates"}
+        assert by[SCOUT]["evidence"] == "measured:20" and by[SCOUT]["research"]["joint"] == {"score": 0.874, "method": "product_of_rates"}
+        assert by[SCOUT]["quality"] == 0.874 and by[CODER]["quality"] == 0.17, "quality is the research evidence itself, nothing blended in"
         assert by[CODER]["research"]["search_execution"]["rate"] == 0.2 and by[CODER]["research"]["joint"]["score"] == 0.17
         assert by[SCOUT]["research"]["age_days"] == 1.0 and by[SCOUT]["research"]["used_for_ranking"] is True
         assert dec["research"]["measured_candidates"] == [SCOUT, CODER] and dec["research"]["policy"] == {"min_trials": 5, "max_age_days": 30.0}
@@ -378,6 +418,45 @@ def test_a_research_request_goes_to_the_deployment_measured_to_search_and_cite(t
         assert dep == CODER and dec["requirements"]["primary_task"] != "research" and dec["research"]["intent"]["primary"] is False
     finally:
         g.gw.stop()
+
+
+def test_equal_research_measurements_give_equal_quality_whatever_the_generic_priors(tmp_path):
+    """Found on hardware: two models with identical measured research results (5/5 searched, 15/15 supported)
+    were ranked apart because the client's tool definitions added an `agent` label, whose prior (catalogue or
+    size heuristic) was blended into the quality of a pure research request. For a request that is research
+    by the user's explicit words, quality is the research evidence alone."""
+    twins = [FakeModel(name, ["completion", "tools"], 32768, parameter_size="30B", size_bytes=19_000_000_000, loaded=True) for name in ("alpha:30b", "beta:30b")]
+    f = FakeBackend(twins)  # identical size, context, residency: identical operational costs
+    f.start()
+    a, b = "ollama/alpha:30b", "ollama/beta:30b"
+    g = build_gateway(
+        f"http://127.0.0.1:{f.port}",
+        deployments=(
+            DeploymentOverride(backend="ollama", model="alpha:30b", quality_prior={"agent": 0.95, "coding": 0.95, "general": 0.90}),
+            DeploymentOverride(backend="ollama", model="beta:30b", quality_prior={"agent": 0.20, "coding": 0.20, "general": 0.30}),
+        ),
+    )
+    try:
+        for dep in (a, b):
+            measured(g, dep, trials=5, search_executed=5, claims_checked=15, claims_supported=15)
+        for prompt in (PROMPT, "Do deep web research on Bitcoin and calculate the average yearly return, with sources."):
+            _, dec = send(g, hermes(prompt))
+            ca, cb = (next(c for c in dec["candidates"] if c["deployment"] == d) for d in (a, b))
+            assert dec["requirements"]["primary_task"] == "research" and dec["requirements"]["needs_tools"] is True
+            assert ca["quality"] == cb["quality"] == 1.0 and ca["uncertainty"] == cb["uncertainty"]
+            assert ca["evidence"] == cb["evidence"] == "measured:5", "no blend: no agent, coding or other label's prior is part of the quality"
+            assert (ca["latency_cost"], ca["residency_cost"], ca["overhead_cost"]) == (cb["latency_cost"], cb["residency_cost"], cb["overhead_cost"])
+            assert ca["score"] == cb["score"], "equal evidence and equal costs: an exact tie"
+            assert dec["research"]["quality_from"].startswith("research evidence alone")
+        # The priors are still what they are for requests they belong to: a coding request, and a mixed one.
+        for prompt in ("Fix the bug in utils.py and add a unit test", "Search the web for why pytest raises this TypeError and fix my test"):
+            dep, dec = send(g, hermes(prompt))
+            ca, cb = (next(c for c in dec["candidates"] if c["deployment"] == d) for d in (a, b))
+            assert dep == a and ca["quality"] > cb["quality"] + 0.5 and "prior:operator" in ca["evidence"]
+        assert "the usual blend" in dec["research"]["quality_from"] and dec["research"]["intent"]["primary"] is False
+    finally:
+        g.gw.stop()
+        f.stop()
 
 
 @pytest.mark.parametrize(
@@ -416,7 +495,7 @@ def test_a_perfect_citation_record_cannot_hide_answers_given_without_searching(t
         g.refresh()
         dep, dec = send(g, hermes(PROMPT))
         by = {c["deployment"]: c["research"] for c in dec["candidates"]}
-        assert dep == SCOUT and by[CODER]["citation_accuracy"]["rate"] == 1.0 and by[CODER]["joint"] == {"score": 0.15, "method": "per_trial", "interval95": by[CODER]["joint"]["interval95"]}
+        assert dep == SCOUT and by[CODER]["citation_accuracy"]["rate"] == 1.0 and (by[CODER]["joint"]["score"], by[CODER]["joint"]["method"]) == (0.15, "per_trial")
         assert by[SCOUT]["joint"]["score"] == 0.8
     finally:
         g.gw.stop()
@@ -491,7 +570,7 @@ def test_a_tool_round_trip_stays_on_its_deployment_whatever_the_research_evidenc
 
 def test_a_pinned_session_yields_to_measured_research_evidence_only_for_a_new_research_turn(two):
     sess = {"X-ModelSaar-Session": "conv-1"}
-    g = _gw(two)
+    g = _gw(two, override_session_pin=True)  # opt-in: by default a pinned session stays (below)
     try:
         coding = hermes("Fix the bug in utils.py and add a unit test", history=[])
         assert send(g, coding, **sess)[0] == CODER  # the conversation starts as coding work and is pinned
@@ -521,13 +600,18 @@ def test_a_pinned_session_yields_to_measured_research_evidence_only_for_a_new_re
         assert send(g, hermes("Thanks. Summarise that in three bullet points.", history=[]), **sess)[0] == SCOUT
     finally:
         g.gw.stop()
-    g = _gw(two, override_session_pin=False)
+    # The default: the 1.0 rule that a pinned session is not moved holds for research turns too, and the
+    # record says what would change that.
+    assert ResearchConfig().override_session_pin is False
+    g = _gw(two)
     try:
         assert send(g, hermes("Fix the bug in utils.py and add a unit test", history=[]), **sess)[0] == CODER
         measured(g, CODER, search_executed=4, claims_supported=85)
         measured(g, SCOUT, search_executed=19, claims_supported=92)
         dep, dec = send(g, hermes(PROMPT), **sess)
-        assert dep == CODER and "override_session_pin is false" in dec["research"]["session_pin"] and dec["affinity"]["status"] == "found"
+        assert dep == CODER and "override_session_pin is off" in dec["research"]["session_pin"] and dec["affinity"]["status"] == "found"
+        assert dec["requirements"]["primary_task"] == "research" and dec["failover_allowed"] is False
+        assert send(g, hermes(PROMPT), **{"X-ModelSaar-Session": "a-new-conversation"})[0] == SCOUT, "a new conversation is routed on the evidence"
     finally:
         g.gw.stop()
 

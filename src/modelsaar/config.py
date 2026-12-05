@@ -417,12 +417,13 @@ class ResearchConfig(StrictModel):
     min_trials: int = Field(default=5, ge=1, le=100_000)
     # ... and while the trials are younger than this (by the file's measured_at, not the import time).
     max_age_days: float = Field(default=30.0, gt=0, le=3650)
-    # A session pinned to a deployment normally stays there whatever is asked. For a new user turn that
-    # states research intent, when a usable research measurement exists for another eligible deployment,
-    # the pin becomes a preference (the usual switching penalty) instead of a rule, so measured research
-    # evidence can win; the session is then pinned to the deployment that answered. Tool round trips and
-    # reasoning continuations are never affected. False: a pinned session always stays.
-    override_session_pin: bool = True
+    # A session pinned to a deployment stays there whatever is asked (the 1.0 contract), so by default a
+    # research turn in a conversation pinned elsewhere is answered by the pinned deployment. True: for a
+    # new user turn that states research intent, when a usable research measurement exists for another
+    # eligible deployment, the pin becomes a preference (the usual switching bonus) instead of a rule, so
+    # measured research evidence can win; the session is then pinned to the deployment that answered.
+    # Tool round trips and reasoning continuations are never affected.
+    override_session_pin: bool = False
 
 
 class RoutingConfig(StrictModel):

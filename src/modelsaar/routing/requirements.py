@@ -340,8 +340,10 @@ def analyze_chat(body: dict[str, Any], cfg: TokenEstimateConfig, thinking_possib
         req.research = {**intent, "primary": research_first}
     if research_first:
         add("research", 0.9, f"explicit in the current user message ({intent['phrase']})")
+        # The client's equipment and the conversation so far are not part of this request's task: they
+        # add no label, so no agent or coding prior is blended into the quality of a research request.
         if req.needs_tools:
-            add("agent", 0.3, "tools present (the tool list and system prompt describe the client, not this request)")
+            sig.append("agent:not counted (tools are present, but the tool list and system prompt describe the client, not this request)")
         if _CODE_FENCE.search(full_user) or _CODE_WORDS.search(full_user):
             sig.append("coding:not counted (code keywords only in earlier turns or quoted text; the current request is research)")
     else:

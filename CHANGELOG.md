@@ -1,5 +1,36 @@
 # Changelog
 
+## Unreleased
+
+* **Fixed: an explicit research request from an agent client was routed as coding work.** Reported from
+  production: "do deep web research on Bitcoin", sent by Hermes with its tool list, system prompt and
+  earlier coding turns, was classified `coding` and answered by the deployment that ranks first for code.
+  **Behaviour change:** explicit research or sourcing intent in the *current user message* ("do deep web
+  research on …", "search the web for …", "… with sources", "please research …") now gives the request the
+  new task label `research`, which outranks what the tool list, the system prompt and earlier turns
+  suggest, and whose quality is judged on research evidence alone (no agent or coding prior is blended
+  in). A message that is also a coding request stays one (research is listed as a part); a research
+  sentence that is only quoted — in quotation marks, code or a block quote — is not an intent; every other
+  request is classified exactly as before. `routing.research.detect: false` restores the 1.0.0
+  classification. ([routing](docs/routing.md#research-requests-routingresearch))
+* **Research requests are ranked on measured search execution and citation accuracy — yours.** New
+  `modelsaar research template | import | check | remove`: import counts from your own web-research trials
+  of a deployment (trials, trials in which a fresh search was executed, claims checked against their cited
+  source, claims supported; preferably one record per trial). The counts are bound to the deployment's
+  fingerprint and stored in the existing measurements table. The joint score used for ranking is the mean
+  per-trial `supported/checked` of trials that searched (0 for the others), or the operator's pass count,
+  or — from totals only — the product of the two rates, labelled as such. A measurement is used only while
+  it is for the current fingerprint, from at least `min_trials` (5) trials, with both components, and
+  younger than `max_age_days` (30); otherwise the deployment is ranked on its labelled prior and the
+  decision record says which of `missing`, `other_fingerprint`, `stale`, `thin`, `incomplete`, `invalid`
+  applies. No numbers ship for any model, no model name is special-cased, and research counts are never
+  used as evidence for another task (nor another task's measurement for research).
+* Decision records gain `requirements.research`, `research` and per-candidate `research` (components with
+  counts, 95 % intervals, age, status). `modelsaar measurements` shows the `research` column.
+* Opt-in `routing.research.override_session_pin` (default off): a new research turn in a session pinned to
+  another deployment may follow a usable research measurement. Tool round trips, continuations and — by
+  default — pinned sessions stay where they are.
+
 ## 1.0.0
 
 See the [stable release and compatibility contract](docs/releases/v1.0.0.md) for native platform coverage, agent-client verification, routing changes and rollback.

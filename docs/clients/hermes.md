@@ -55,6 +55,33 @@ requests to deployments whose tool support is verified (`modelsaar probe`). Whet
 `tool_choice` or parallel calls is not documented; a `required` tool choice would make Ollama-backed
 deployments ineligible (422 with blocker).
 
+## Research requests
+
+Hermes sends its whole tool list (terminal, files, web search, …), its system prompt and the conversation
+with every request. A request such as "do deep web research on Bitcoin" is recognised from the user's own
+message and labelled `research`, whatever the tool list and earlier coding turns suggest; a message that
+also asks for code work stays a coding request ([routing](../routing.md#research-requests-routingresearch)).
+
+Which deployment then answers depends on evidence only you can supply: run your research prompts through
+Hermes against each deployment (request the deployment id instead of `auto` while measuring), record per
+trial whether a web search was actually executed and how many checked claims the cited sources supported,
+and import the counts:
+
+```bash
+modelsaar research template <deployment> > counts.yaml    # fill in your trials
+modelsaar research import counts.yaml
+modelsaar research check
+```
+
+With `session_affinity_header` set (as above), a Hermes conversation is pinned to one deployment, and by
+default it stays there: a research turn in a conversation that began as coding work is answered by the
+pinned deployment (the decision record says so), while a new conversation is routed on the evidence. To
+let a new research turn leave a pinned conversation when another deployment has a usable research
+measurement, set `routing.research.override_session_pin: true`; the conversation then stays with the
+deployment that answered, and tool round trips never move. No Hermes
+research run is recorded in this repository; the gateway-side behaviour is covered by fixture tests with a
+Hermes-shaped request.
+
 ## Model listing
 
 `/model custom` queries `GET /v1/models`; ModelSaar's entries include a `modelsaar` object with

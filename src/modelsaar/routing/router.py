@@ -598,7 +598,11 @@ class Router:
 
         # --- rank ----------------------------------------------------------
         weights = getattr(self.cfg.routing.profiles, profile)
-        cands = rank(res.eligible, req.primary_task, weights, self.cfg.routing, affinity_dep, tasks=req.tasks)
+        # A request whose task is research by the user's explicit words is judged on research evidence
+        # alone: whatever other labels its text picked up (and whatever the client's tool list would
+        # suggest) are not blended into its quality. Costs, affinity and every hard filter are unchanged.
+        pure_research = bool(req.research.get("primary")) and req.primary_task == RESEARCH
+        cands = rank(res.eligible, req.primary_task, weights, self.cfg.routing, affinity_dep, tasks={RESEARCH: 1.0} if pure_research else req.tasks)
         pin_forced = bool(affinity_dep)
         if req.research:
             pin_forced = self._research_decision(dec, req, cands, affinity_dep)
@@ -817,9 +821,9 @@ class Router:
         """Record what a request with the research label was ranked on, and decide whether a session pin is
         still a rule for it. Returns True when the pinned deployment must be kept.
 
-        The pin is kept unless all of this holds: research is the request's task (not one part of a mixed
-        request), this is a new user turn (no tool round trip, no reasoning continuation), the operator
-        left ``routing.research.override_session_pin`` on, and some *other* eligible candidate has usable
+        The pin is kept unless all of this holds: the operator turned ``routing.research.override_session_pin``
+        on, research is the request's task (not one part of a mixed request), this is a new user turn (no
+        tool round trip, no reasoning continuation), and some *other* eligible candidate has usable
         research evidence. Then the ranking decides; the pinned deployment still carries the switching
         bonus, so it is left only for evidence that outweighs that."""
         rc = self.cfg.routing.research
@@ -833,6 +837,11 @@ class Router:
                 "measured search execution and citation accuracy (joint score) where a candidate has usable evidence; a labelled prior where it has none"
                 if measured else "labelled priors only: no candidate has a usable research measurement"
             ),
+            "quality_from": (
+                "research evidence alone: no other task label, tool inventory, system prompt or history prior is blended into quality"
+                if req.research.get("primary") and req.primary_task == RESEARCH
+                else "the usual blend over this request's task labels (research is one part of it)"
+            ),
         }
         if not affinity_dep:
             return False
@@ -841,8 +850,8 @@ class Router:
             "a tool round trip is in progress" if tool_bound or req.is_tool_result_turn
             else "reasoning continuation state is present" if req.needs_continuation
             else "research is only one part of this request" if not req.research.get("primary")
-            else "routing.research.override_session_pin is false" if not rc.override_session_pin
             else "no other eligible deployment has a usable research measurement" if not [d for d in measured if d != affinity_dep]
+            else "routing.research.override_session_pin is off (a pinned session stays; turn it on to let measured research evidence move a new research turn)" if not rc.override_session_pin
             else None
         )
         if why_kept:
