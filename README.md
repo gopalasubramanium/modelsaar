@@ -251,7 +251,7 @@ judge pass, a small calibration run with isolated code tasks, OCR recognition wi
 managed load / leased unload on a real Ollama, llama-swap per-model unload, exact llama.cpp token counts, `tool_choice` required/named
 and `logit_bias` on a real llama.cpp deployment, and least-loaded routing across two physical hosts.
 Fixture-tested only: the OCR layout stage, video input and multimodal embedding
-items on vLLM. The guardrail pipeline is under live validation. These checks do not establish answer
+items on vLLM. A real Granite Guardian model passed four user and assistant scoring controls. These checks do not establish answer
 quality, speed or routing benefit.
 
 **Code evaluation.** Model-written code runs only inside bubblewrap or Docker (macOS `sandbox-exec` stays
