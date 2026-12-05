@@ -202,6 +202,8 @@ Reference: [pipelines.md](pipelines.md), "Layout without a service".
 
 ## E8 — Cluster scheduler
 
+**Placement implemented on the development branch.** `modelsaar lifecycle place` uses verified weights, observed residency and per-pool capacity. [Two physical workers passed the placement and lease check](live-runs/2026-12-05-gateway-capabilities/README.md#capacity-based-placement-on-two-physical-workers). Durable job ownership and recovery from worker loss remain open.
+
 * **Depends on:** E2, E3, replica scheduling (0.2; least-loaded routing across two physical hosts was run
   live by the owner on 2026-12-05).
 * **Scope:** placement (which worker holds which model), capacity accounting per worker from F1, job

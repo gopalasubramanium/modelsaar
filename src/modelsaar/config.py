@@ -361,6 +361,8 @@ class RoutingConfig(StrictModel):
     # replica when admission refuses the first. Different models are never treated as replicas, and a pinned
     # session, tool round trip or continuation stays where it is. "off": ranking order only (default).
     replica_scheduling: Literal["off", "least_loaded"] = "off"
+    # Backends the administrator may target for capacity-based model placement.
+    cluster_workers: tuple[str, ...] = ()
 
 
 class CascadeConfig(StrictModel):
@@ -657,6 +659,9 @@ class Config(StrictModel):
         if len(ids) != len(set(ids)):
             raise ValueError("backend ids must be unique")
         pools = {p.id for p in self.resource_pools}
+        workers = self.routing.cluster_workers
+        if len(set(workers)) != len(workers) or set(workers) - set(ids):
+            raise ValueError("routing.cluster_workers must contain unique configured backend ids")
         for b in self.backends:
             if b.resource_pool and b.resource_pool not in pools:
                 raise ValueError(f"backend {b.id} references unknown resource_pool {b.resource_pool}")

@@ -172,3 +172,15 @@ Tests cover authentication, the opt-in switch, concurrent requests, cancellation
 during verification, budget accounting, digest checks, and recovery after restart. The
 [real Ollama trial](live-runs/2026-12-05-gateway-capabilities/README.md#controlled-downloads-on-a-disposable-ollama)
 also checked cancellation and retry using a separate store with two small models.
+
+## Place a verified model on a worker
+
+On the development branch, an administrator can select an identical model on any of a set of configured workers. List the backend IDs in `routing.cluster_workers`. Each eligible backend needs `lifecycle.managed: true`, support for managed loading and a resource pool with a memory budget. An empty worker list disables placement.
+
+```sh
+modelsaar lifecycle place gpu-a/my-model:latest --hold 120
+```
+
+The deployment ID identifies the desired weights and role. Other workers must supply the same verified identity. The gateway refreshes residency, checks locality and health, and excludes pools with unknown or insufficient capacity. Among workers that fit, it prefers a resident model, then lower occupancy, then more spare memory. A placement never downloads a missing model. Admission checks the selected worker again before submitting the load.
+
+The admin API is `POST /admin/lifecycle/place` with `{"deployment": "gpu-a/my-model:latest", "hold_s": 120}`. A confirmed result is HTTP 200 and names the worker, selected deployment and projected pool usage. HTTP 202 means the runtime accepted the load but its residency listing did not confirm it. A supplied hold uses the existing residency lease and can be released with `modelsaar lifecycle release <lease-id>`. A placement lease protects weights from gateway eviction. Job execution and ownership are a separate part of the scheduler.
