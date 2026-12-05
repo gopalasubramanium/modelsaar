@@ -172,9 +172,17 @@ class OllamaAdapter(BaseAdapter):
                 f"assumed Ollama default ({OLLAMA_ASSUMED_DEFAULT_NUM_CTX}); set num_ctx in the Modelfile, "
                 "OLLAMA_CONTEXT_LENGTH, or an operator override to change"
             )
-        for k, v in model_info.items():
-            if k.endswith(".embedding_length") and isinstance(v, int) and "embedding" in caps_list:
-                dep.embedding_dimensions = v
+        if "embedding" in caps_list:
+            # Projected encoders expose both the internal width and the returned vector width.
+            for field in ("embedding_length_out", "embedding_length"):
+                width = model_info.get(f"{arch}.{field}")
+                if width is None:
+                    widths = {v for k, v in model_info.items() if k.endswith(f".{field}") and type(v) is int and v > 0}
+                    if len(widths) == 1:
+                        width = widths.pop()
+                if type(width) is int and width > 0:
+                    dep.embedding_dimensions = width
+                    break
         template = str(info.get("template", "") or "")
         dep.template_hash = hashlib.sha256(template.encode()).hexdigest()[:12] if template else ""
         dep.raw_metadata["license_excerpt"] = str(info.get("license", "") or "")[:200]
