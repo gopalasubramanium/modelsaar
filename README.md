@@ -202,9 +202,9 @@ against real models (owner's GX10 via Tailscale, 2026-10-11); **D** documented f
 | `POST /v1/guardrails`, `POST /v1/ocr`, audio input (`audio_in` probe), multimodal embedding items — `docs/pipelines.md` | F; L for GLM-OCR recognition and a gemma4:e2b chat identifying a number from a spoken WAV. Two image inputs and two audio inputs also produced distinct vectors on the native Ollama API. The 0.2.0 gateway restricts that path to text. A separate vLLM video embedding check returned a unit-norm 2,048-D vector. The 0.3.0 gateway also passed real image, audio and mixed-batch embedding tests and four Granite Guardian criterion controls across user and assistant turns. |
 | Exact chat-template token counts and served context for vLLM / llama.cpp; Ollama served-context options — `docs/routing.md` | F; L for llama.cpp per-slot context and exact token counts. L for vLLM: discovered 2,048 tokens and matched completion usage on three English and Chinese prompts. |
 | Managed lifecycle (opt-in), llama-swap composition — `docs/lifecycle.md` | F; L for managed Ollama load, protected unload and release. L for llama-swap v279 startup on the first chat and confirmed per-model unload. |
-| Cascades, adaptive learning (both opt-in) — `docs/cascades-and-learning.md`; LLM judge (separate report) — `docs/evaluation.md` | F; no benefit claim on real traffic |
-| Observed latency and expected wait per candidate; opt-in load-aware selection and time budgets (unreleased) — `docs/routing.md` | F; no benefit claim on real traffic |
-| Installed wheel and full test suite on native Linux, macOS and Windows (unreleased) — `docs/platforms.md` | F / installed entry point in CI; no inference runtime in those jobs |
+| Cascades, adaptive learning (both opt-in) — `docs/cascades-and-learning.md`; LLM judge (separate report) — `docs/evaluation.md` | F and a [two-host hardware run](docs/live-runs/2026-12-05-load-routing/README.md); typical traffic varies |
+| Observed latency and expected wait per candidate; opt-in load-aware selection and time budgets (1.0) — `docs/routing.md` | F and a [two-host hardware run](docs/live-runs/2026-12-05-load-routing/README.md); typical traffic varies |
+| Installed wheel and full test suite on native Linux, macOS and Windows (1.0) — `docs/platforms.md` | Installed wheel lifecycle and a separate real llama.cpp inference job on all three operating systems |
 
 ## Limitations
 
@@ -236,7 +236,7 @@ gateway does not know are counted too. Still a budget, not an out-of-memory guar
 model has only its estimate, an observation is up to one refresh interval old, and nothing reads physical
 memory ([docs/routing.md](docs/routing.md#memory-budgets)).
 
-**Slow and saturated deployments (after 0.3.0, unreleased).** The gateway measures how long each
+**Slow and saturated deployments (1.0).** The gateway measures how long each
 deployment actually takes on the requests it dispatches and estimates the wait for a slot, and shows both
 per candidate in every decision record. By default (`routing.load.mode: observe`) that changes no routing.
 With `prefer`, a request moves to a deployment of comparable estimated quality that is estimated to answer

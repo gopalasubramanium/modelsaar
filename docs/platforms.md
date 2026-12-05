@@ -53,9 +53,13 @@ console output, the CLI — on each system. It is not evidence about any inferen
 Source files are checked out with LF line endings on every system (`.gitattributes`); two evaluator
 files are pinned by checksum and scripts run under bash on Windows as well.
 
+## Real inference on native operating systems
+
+A separate [native inference workflow](../.github/workflows/native-inference.yml) installs the candidate wheel and a checksum-pinned llama.cpp executable on Windows x64, macOS arm64 and Linux x64. A pinned SmolLM2 model answers a local authenticated chat and streamed chat through the gateway.
+
 ## What has not been checked
 
-* **Inference runtimes on macOS and Windows in CI.** No Ollama, llama.cpp or vLLM runs in these jobs.
+* **Other runtime and OS combinations.** The native real-model CI job exercises llama.cpp on each platform. Ollama and vLLM have separate hardware checks.
   Runs against real runtimes and hardware are recorded by date and machine in the
   [acceptance matrix](roadmap-matrix.md) and the [verification report](verification-report.md).
 * **Windows ACLs.** Nothing sets or verifies them (see the table).
