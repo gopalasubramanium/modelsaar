@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=b105a1ac">
+<link rel="stylesheet" href="/assets/site.css?v=e7f95c68">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Roadmap acceptance and live coverage", "description": "Implementation and verification status for the gateway, client protocols, release artifacts and production rollout.", "url": "https://modelsaar.com/docs/roadmap-matrix/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Roadmap acceptance and live coverage", "item": "https://modelsaar.com/docs/roadmap-matrix/"}]}</script>
 </head>
 <body>
@@ -49,7 +49,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 </header>
 <main id="main" class="docs">
 <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Roadmap acceptance and live coverage</li></ol></nav>
-<article class="doc"><header class="doc-head"><h1>Roadmap acceptance and live coverage</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/b105a1acb357a63acca0195bf9fe20e00fa6ff0d/docs/roadmap-matrix.md"><code>docs/roadmap-matrix.md</code></a> at commit <code>b105a1acb357</code>. The repository file is authoritative.</p></header><p>One tracked table for (1) the original first-release acceptance (build prompt §15/§17, milestones A–D)
+<article class="doc"><header class="doc-head"><h1>Roadmap acceptance and live coverage</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/e7f95c6830c3429656b2578f45fa9d3c1becd12b/docs/roadmap-matrix.md"><code>docs/roadmap-matrix.md</code></a> at commit <code>e7f95c6830c3</code>. The repository file is authoritative.</p></header><p>One tracked table for (1) the original first-release acceptance (build prompt §15/§17, milestones A–D)
 and (2) the later roadmap. Scope is kept separate on purpose: the first release is the alpha that
 <code>v0.1.0-rc.*</code> candidates were cut from; roadmap rows are later work and say exactly what kind of evidence
 they have. Evidence levels: <strong>F</strong> fixture-tested in CI (controlled fake backend, real HTTP), <strong>S</strong> real
@@ -117,7 +117,7 @@ pass in CI (F). Live evidence beyond fixtures, and the remaining gaps:</p>
 </tr>
 <tr>
 <td>embedding fallback</td>
-<td>L: after primary shutdown and refresh, a same-identity replica produced an identical 384-dimensional vector. A different same-width model was refused (<a href="https://github.com/gopalasubramanium/modelsaar/blob/b105a1acb357a63acca0195bf9fe20e00fa6ff0d/docs/live-runs/2026-12-05-gateway-capabilities/README.md#an-embedding-index-through-a-worker-outage">run</a>)</td>
+<td>L: after primary shutdown and refresh, a same-identity replica produced an identical 384-dimensional vector. A different same-width model was refused (<a href="https://github.com/gopalasubramanium/modelsaar/blob/e7f95c6830c3429656b2578f45fa9d3c1becd12b/docs/live-runs/2026-12-05-gateway-capabilities/README.md#an-embedding-index-through-a-worker-outage">run</a>)</td>
 <td>in-flight recovery outside the test</td>
 </tr>
 <tr>
@@ -142,9 +142,9 @@ pass in CI (F). Live evidence beyond fixtures, and the remaining gaps:</p>
 </tr>
 </tbody>
 </table>
-<p>Explicit first-release non-goals (unchanged): no agent framework, RAG platform, training system or
-Kubernetes distribution; the gateway executes no tools, fetches no media, downloads no models, and never
-falls back to a cloud service.</p>
+<p>The first release excluded an agent framework, RAG platform, training system and Kubernetes distribution.
+It also excluded hosted tool execution, remote media fetching, model downloads and automatic cloud fallback.
+Section 3 tracks subsequent changes, including operator-controlled downloads.</p>
 <h2 id="2-roadmap-after-the-first-release">2. Roadmap (after the first release)</h2>
 <p>Released as <code>v0.2.0</code> (commit <code>31b8dc68de6a5a14b93a959391702920ac423f5d</code>). <strong>L</strong> evidence on that exact commit —
 operator-reported, <code>docs/live-runs/2026-12-05-gx10-0.2.0-canary/</code>: installer upgrade and rollback, chat,
@@ -215,14 +215,14 @@ official SDKs) on one model. The rows below distinguish hardware checks from fix
 <td>Guardrail and OCR pipelines as separate results</td>
 <td><strong>implemented</strong>: <code>POST /v1/guardrails</code>; <code>POST /v1/ocr</code> recognition (inline images, regions) <strong>plus an optional layout stage</strong> that calls an operator-run layout service (PaddleX-documented box shape), crops and recognises in reading order (<code>docs/pipelines.md</code>)</td>
 <td>F: <code>tests/test_pipelines.py</code>, <code>tests/test_ocr_layout.py</code></td>
-<td><strong>L:</strong> a real GLM-OCR model read <code>ORANGE 4271</code> exactly (owner's check through Codex, <a href="https://github.com/gopalasubramanium/modelsaar/issues/32#issuecomment-7429547876">issue #32</a>, 2026-12-05). The development gateway passed four real Granite Guardian controls across user and assistant targets (<a href="https://github.com/gopalasubramanium/modelsaar/blob/b105a1acb357a63acca0195bf9fe20e00fa6ff0d/docs/live-runs/2026-12-05-gateway-capabilities/README.md#granite-guardian-scoring">run</a>). A real external Apple Vision detector and GLM-OCR returned four exact lines in column order (<a href="https://github.com/gopalasubramanium/modelsaar/blob/b105a1acb357a63acca0195bf9fe20e00fa6ff0d/docs/live-runs/2026-12-05-gateway-capabilities/README.md#reading-a-two-column-document-with-an-external-detector">run</a>). The gateway runs no layout model itself; the layout stage has explicit decoded-page, crop and answer bounds</td>
+<td><strong>L:</strong> a real GLM-OCR model read <code>ORANGE 4271</code> exactly (owner's check through Codex, <a href="https://github.com/gopalasubramanium/modelsaar/issues/32#issuecomment-7429547876">issue #32</a>, 2026-12-05). The development gateway passed four real Granite Guardian controls across user and assistant targets (<a href="https://github.com/gopalasubramanium/modelsaar/blob/e7f95c6830c3429656b2578f45fa9d3c1becd12b/docs/live-runs/2026-12-05-gateway-capabilities/README.md#granite-guardian-scoring">run</a>). A real external Apple Vision detector and GLM-OCR returned four exact lines in column order (<a href="https://github.com/gopalasubramanium/modelsaar/blob/e7f95c6830c3429656b2578f45fa9d3c1becd12b/docs/live-runs/2026-12-05-gateway-capabilities/README.md#reading-a-two-column-document-with-an-external-detector">run</a>). Version 0.2.0 uses an external layout service. The development gateway also supports built-in segmentation and an operator-supplied pinned ONNX detector (<a href="https://github.com/gopalasubramanium/modelsaar/blob/e7f95c6830c3429656b2578f45fa9d3c1becd12b/docs/live-runs/2026-12-05-gateway-capabilities/README.md#pinned-onnx-layout-and-live-recognition">three lines detected on a four-line page</a>). Each path bounds the decoded page, crops and answers</td>
 </tr>
 <tr>
 <td>R9 ◆</td>
 <td>Audio/video inputs; multimodal embeddings</td>
 <td><strong>implemented where a runtime documents the wire form</strong>: inline audio (<code>audio_in</code> + probe); inline <code>video_url</code> chat parts (vLLM-documented; <code>video_in</code> declared, no probe); image/audio/video embedding items bound to <code>embeddings[].modalities</code> via vLLM chat-style embeddings. 0.2.0 refuses media embeddings on the Ollama path. E1 adds native image and audio embeddings to development builds. Native video needs a supported transport.</td>
 <td>F: <code>tests/test_multimodal.py</code></td>
-<td>L: gemma4:e2b identified the number seven from an inline synthetic WAV on the GX10. Native video and real vLLM multimodal embeddings remain unverified.</td>
+<td>L: gemma4:e2b identified the number seven from an inline synthetic WAV on the GX10. On development commit <code>bf9eb7b</code>, vLLM identified the colours in a synthetic video and an embedding model returned a 2,048-element vector for it (<a href="https://github.com/gopalasubramanium/modelsaar/blob/e7f95c6830c3429656b2578f45fa9d3c1becd12b/docs/live-runs/2026-12-05-gateway-capabilities/README.md#native-video-inference-and-video-embeddings-on-vllm">run</a>). Retrieval quality was outside that trial.</td>
 </tr>
 <tr>
 <td>R10 ◆</td>
@@ -261,6 +261,7 @@ official SDKs) on one model. The rows below distinguish hardware checks from fix
 </tr>
 </tbody>
 </table>
+<p>On development commit <code>b105a1ac</code>, both translated APIs streamed a native function call with valid JSON arguments and included the client’s fresh tool result in the final answer. <a href="https://github.com/gopalasubramanium/modelsaar/blob/e7f95c6830c3429656b2578f45fa9d3c1becd12b/docs/live-runs/2026-12-05-gateway-capabilities/README.md#streamed-function-calls-through-responses-and-messages">Four-request hardware check</a>.</p>
 <h2 id="3-limitations-work-and-the-expanded-roadmap-after-020-unreleased">3. Limitations work and the expanded roadmap (after 0.2.0; unreleased)</h2>
 <p>Tracking issue <a href="https://github.com/gopalasubramanium/modelsaar/issues/32">#32</a>; design, order and testable
 outcomes in <a href="/docs/roadmap-expanded/">roadmap-expanded.md</a>. "Merged, unreleased" means on <code>main</code> and in no
@@ -336,7 +337,7 @@ published version.</p>
 <td>E1</td>
 <td>Image and audio embeddings through Ollama's native <code>/api/embed</code></td>
 <td><strong>implemented, unreleased</strong>: one native request per mixed batch; gated on Ollama ≥ 0.40.16, the alias's modalities, the deployment's capability, identity, width and norm; video refused</td>
-<td>F: <code>tests/test_ollama_native_embed.py</code>; L: native Ollama 0.40.16 and gateway candidate on Ollama 0.40.21. Image, audio and mixed input batches on embeddinggemma-2 returned indexed, unit-norm 768-D vectors (<a href="https://github.com/gopalasubramanium/modelsaar/blob/b105a1acb357a63acca0195bf9fe20e00fa6ff0d/docs/live-runs/2026-12-05-gateway-capabilities/README.md">record</a>)</td>
+<td>F: <code>tests/test_ollama_native_embed.py</code>; L: native Ollama 0.40.16 and gateway candidate on Ollama 0.40.21. Image, audio and mixed input batches on embeddinggemma-2 returned indexed, unit-norm 768-D vectors (<a href="https://github.com/gopalasubramanium/modelsaar/blob/e7f95c6830c3429656b2578f45fa9d3c1becd12b/docs/live-runs/2026-12-05-gateway-capabilities/README.md">record</a>)</td>
 <td>Other models and retrieval-quality evaluations</td>
 </tr>
 <tr>
@@ -357,49 +358,49 @@ published version.</p>
 <td>E5</td>
 <td>Free-text ensembles (<code>POST /v1/ensemble</code>)</td>
 <td><strong>implemented, unreleased</strong>, opt-in: candidates from distinct deployments, then an explicit <code>select</code> (closed-choice ballots by judges; the winner verbatim; ties undecided) or <code>synthesize</code> (one named deployment); every candidate, ballot, failure and the deadline reported; every stage bound by the caller's alias and the locality policy; hints honoured or refused; wall-clock deadline with uncertain-hold accounting</td>
-<td>F: <code>tests/test_free_text_ensemble.py</code>, <code>tests/test_auto_evict.py</code>; L: two generators and a distinct judge/synthesiser on the GX10 (<a href="https://github.com/gopalasubramanium/modelsaar/blob/b105a1acb357a63acca0195bf9fe20e00fa6ff0d/docs/live-runs/2026-12-05-gateway-capabilities/README.md#selecting-or-synthesising-a-free-text-answer">run</a>)</td>
+<td>F: <code>tests/test_free_text_ensemble.py</code>, <code>tests/test_auto_evict.py</code>; L: two generators and a distinct judge/synthesiser on the GX10 (<a href="https://github.com/gopalasubramanium/modelsaar/blob/e7f95c6830c3429656b2578f45fa9d3c1becd12b/docs/live-runs/2026-12-05-gateway-capabilities/README.md#selecting-or-synthesising-a-free-text-answer">run</a>)</td>
 <td>quality advantage unmeasured</td>
 </tr>
 <tr>
 <td>E7 (step 1)</td>
 <td>Built-in page segmentation for the OCR layout stage (<code>pipelines.ocr.layout.engine: builtin</code>)</td>
 <td><strong>implemented, unreleased</strong>, opt-in: recursive X-Y cut on an ink mask, blocks in reading order, every block labelled <code>text</code>, result labelled <code>builtin-xycut</code>; all bounds of the service path apply; no model, no network call</td>
-<td>F: <code>tests/test_layout_builtin.py</code>; L: four exact lines through GLM-OCR in column order, with two distinct region counts on upright and tilted pages (<a href="https://github.com/gopalasubramanium/modelsaar/blob/b105a1acb357a63acca0195bf9fe20e00fa6ff0d/docs/live-runs/2026-12-05-gateway-capabilities/README.md#built-in-page-layout-and-live-recognition">run</a>)</td>
+<td>F: <code>tests/test_layout_builtin.py</code>; L: four exact lines through GLM-OCR in column order, with two distinct region counts on upright and tilted pages (<a href="https://github.com/gopalasubramanium/modelsaar/blob/e7f95c6830c3429656b2578f45fa9d3c1becd12b/docs/live-runs/2026-12-05-gateway-capabilities/README.md#built-in-page-layout-and-live-recognition">run</a>)</td>
 <td>broader scanned or photographed pages</td>
 </tr>
 <tr>
 <td>E9</td>
 <td>Explicit video frame sampling</td>
 <td>Development chat API accepts one short inline MP4 with <code>modelsaar.video=frames</code> and routes sampled stills to a vision model.</td>
-<td>F: <code>tests/test_video_frames.py</code>; L: two opposite color sequences on GX10 qwen3.8, with the expected answers (<a href="https://github.com/gopalasubramanium/modelsaar/blob/b105a1acb357a63acca0195bf9fe20e00fa6ff0d/docs/live-runs/2026-12-05-gateway-capabilities/README.md#explicit-video-frame-sampling">record</a>).</td>
-<td>Native vLLM video chat identified the first and last colors; a separate pinned video embedding model returned a unit-norm 2,048-D vector (<a href="https://github.com/gopalasubramanium/modelsaar/blob/b105a1acb357a63acca0195bf9fe20e00fa6ff0d/docs/live-runs/2026-12-05-gateway-capabilities/README.md#native-video-inference-and-video-embeddings-on-vllm">both runs</a>). The native Ollama API currently has no video embedding transport.</td>
+<td>F: <code>tests/test_video_frames.py</code>; L: two opposite color sequences on GX10 qwen3.8, with the expected answers (<a href="https://github.com/gopalasubramanium/modelsaar/blob/e7f95c6830c3429656b2578f45fa9d3c1becd12b/docs/live-runs/2026-12-05-gateway-capabilities/README.md#explicit-video-frame-sampling">record</a>).</td>
+<td>Native vLLM video chat identified the first and last colors; a separate pinned video embedding model returned a unit-norm 2,048-D vector (<a href="https://github.com/gopalasubramanium/modelsaar/blob/e7f95c6830c3429656b2578f45fa9d3c1becd12b/docs/live-runs/2026-12-05-gateway-capabilities/README.md#native-video-inference-and-video-embeddings-on-vllm">both runs</a>). The native Ollama API currently has no video embedding transport.</td>
 </tr>
 <tr>
 <td>E3</td>
 <td>Opt-in model downloads (<code>lifecycle.allow_pull</code>, <code>pull_allowlist</code>)</td>
 <td><strong>implemented, unreleased</strong>, off by default: admin-only <code>lifecycle pull</code> of an exact allow-listed name; the runtime downloads, the gateway only asks and reads status; pinned digest enforced at discovery (withheld otherwise); store budget before transfer; one per backend; cancellable; terminal state from the runtime's listing; never started by inference</td>
 <td>F: <code>tests/test_model_pull.py</code></td>
-<td>L: two genuine models, cancellation during transfer, completion on retry, digest quarantine, disk-budget refusal and inference on the pinned model (<a href="https://github.com/gopalasubramanium/modelsaar/blob/b105a1acb357a63acca0195bf9fe20e00fa6ff0d/docs/live-runs/2026-12-05-gateway-capabilities/README.md#controlled-downloads-on-a-disposable-ollama">run</a>)</td>
+<td>L: two genuine models, cancellation during transfer, completion on retry, digest quarantine, disk-budget refusal and inference on the pinned model (<a href="https://github.com/gopalasubramanium/modelsaar/blob/e7f95c6830c3429656b2578f45fa9d3c1becd12b/docs/live-runs/2026-12-05-gateway-capabilities/README.md#controlled-downloads-on-a-disposable-ollama">run</a>)</td>
 </tr>
 <tr>
 <td>E7 (step 2)</td>
 <td>Operator-supplied document layout model</td>
 <td>Implemented, unreleased; opt-in pinned local DocStructBench ONNX detector</td>
-<td>F: <code>tests/test_layout_onnx.py</code>; L: <a href="https://github.com/gopalasubramanium/modelsaar/blob/b105a1acb357a63acca0195bf9fe20e00fa6ff0d/docs/live-runs/2026-12-05-gateway-capabilities/README.md#pinned-onnx-layout-and-live-recognition">three detected and transcribed lines on a four-line page</a></td>
+<td>F: <code>tests/test_layout_onnx.py</code>; L: <a href="https://github.com/gopalasubramanium/modelsaar/blob/e7f95c6830c3429656b2578f45fa9d3c1becd12b/docs/live-runs/2026-12-05-gateway-capabilities/README.md#pinned-onnx-layout-and-live-recognition">three detected and transcribed lines on a four-line page</a></td>
 <td>Accuracy on representative customer documents</td>
 </tr>
 <tr>
 <td>E8 (placement)</td>
 <td>Capacity-based worker selection</td>
 <td>Implemented, unreleased; explicit admin operation on configured managed workers</td>
-<td>F: <code>tests/test_cluster_placement.py</code>; L: <a href="https://github.com/gopalasubramanium/modelsaar/blob/b105a1acb357a63acca0195bf9fe20e00fa6ff0d/docs/live-runs/2026-12-05-gateway-capabilities/README.md#capacity-based-placement-on-two-physical-workers">Mac plus GX10</a></td>
+<td>F: <code>tests/test_cluster_placement.py</code>; L: <a href="https://github.com/gopalasubramanium/modelsaar/blob/e7f95c6830c3429656b2578f45fa9d3c1becd12b/docs/live-runs/2026-12-05-gateway-capabilities/README.md#capacity-based-placement-on-two-physical-workers">Mac plus GX10</a></td>
 <td>See the job path below</td>
 </tr>
 <tr>
 <td>E8 (jobs)</td>
 <td>Caller-owned jobs with durable leases, safe pre-dispatch retry and worker loss handling</td>
 <td>Implemented, unreleased; requires explicit worker configuration and the cluster jobs API</td>
-<td>F: <code>tests/test_cluster_jobs.py</code>; L: <a href="https://github.com/gopalasubramanium/modelsaar/blob/b105a1acb357a63acca0195bf9fe20e00fa6ff0d/docs/live-runs/2026-12-05-gateway-capabilities/README.md#cluster-job-recovery-on-the-mac-and-gx10">two physical workers</a></td>
+<td>F: <code>tests/test_cluster_jobs.py</code>; L: <a href="https://github.com/gopalasubramanium/modelsaar/blob/e7f95c6830c3429656b2578f45fa9d3c1becd12b/docs/live-runs/2026-12-05-gateway-capabilities/README.md#cluster-job-recovery-on-the-mac-and-gx10">two physical workers</a></td>
 <td>Single gateway scheduler with local SQLite; completions delivered to the submitting call</td>
 </tr>
 <tr>
@@ -419,7 +420,7 @@ real-client workflows, real-model embeddings, vLLM/llama.cpp live run, website c
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/b105a1acb357a63acca0195bf9fe20e00fa6ff0d">b105a1acb357</a> on 2026-12-05. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0">v0.2.0</a> (commit 31b8dc68de6a), which the installer pins.</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/e7f95c6830c3429656b2578f45fa9d3c1becd12b">e7f95c6830c3</a> on 2026-12-05. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0">v0.2.0</a> (commit 31b8dc68de6a), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -431,6 +432,6 @@ real-client workflows, real-model embeddings, vLLM/llama.cpp live run, website c
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=b105a1ac" defer></script>
+<script src="/assets/site.js?v=e7f95c68" defer></script>
 </body>
 </html>
