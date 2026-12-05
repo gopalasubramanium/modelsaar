@@ -3,8 +3,10 @@ State lives in the gateway's own database on top of the local response store."""
 
 from __future__ import annotations
 
+import asyncio
 import threading
 import time
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -12,6 +14,7 @@ from conftest import build_gateway
 from pydantic import ValidationError
 from test_protocol_translations import TOOL, sse
 
+from modelsaar import conversations
 from modelsaar.config import (
     ConversationsConfig,
     ProtocolsConfig,
@@ -444,37 +447,41 @@ def test_a_streamed_turn_that_lost_its_turn_fails_visibly_and_is_not_stored(fake
         g.gw.stop()
 
 
-def test_a_long_stream_with_regular_frames_keeps_its_turn(fake):
-    fake.models["small:1b"].token_delay_s = 0.15  # many frames, each well inside turn_timeout_s
+def test_a_long_stream_with_regular_frames_keeps_its_turn(fake, monkeypatch):
+    # Advance only the conversation lease clock. Network and test deadlines remain real.
+    now = 100.0
+    monkeypatch.setattr(conversations, "time", SimpleNamespace(time=time.time, monotonic=lambda: now))
+    finish = threading.Event()
+    original_stream = fake._stream
+
+    async def paused_before_completion(*args, **kwargs):
+        nonlocal now
+        now += 0.75  # the first regular frame arrives before the one-second lease expires
+        async for chunk in original_stream(*args, **kwargs):
+            if chunk.startswith(b"data: [DONE]"):
+                assert await asyncio.to_thread(finish.wait, 10), "contender did not finish"
+            yield chunk
+
+    monkeypatch.setattr(fake, "_stream", paused_before_completion)
     g = _gw(fake, turn_timeout_s=1.0)
     try:
         cid = g.client.post("/v1/conversations", json={}).json()["id"]
-        events: list = []
-        codes: list[int] = []
-
-        def stream():
-            with g.client.stream("POST", "/v1/responses", json={"model": "ollama/small:1b", "conversation": cid, "stream": True, "input": "tell me a long story please now " * 3}) as resp:
-                events.extend(sse(resp))
-
-        cs = g.gw.app.state.gw.conversations
-        t = threading.Thread(target=stream)
-        t.start()
-        deadline = time.monotonic() + 10
-        while cid not in cs._turns and time.monotonic() < deadline:
-            time.sleep(0.01)
-        started = time.monotonic()
-        while t.is_alive():  # the stream outlives turn_timeout_s (1 s); every attempt is refused
-            time.sleep(0.25)
-            if t.is_alive() and cid in cs._turns:
-                codes.append(g.client.post("/v1/responses", json={"model": "ollama/plain:3b", "conversation": cid, "input": "intruder"}).status_code)
-        t.join()
-        assert time.monotonic() - started > 1.2, "the stream really was longer than the hold"
-        assert codes and set(codes) == {409}, codes
-        assert events[-1][0] == "response.completed"
-        users = [i["content"][0]["text"] for i in g.client.get(f"/v1/conversations/{cid}/items", params={"order": "asc"}).json()["data"] if i["role"] == "user"]
-        assert users == ["tell me a long story please now " * 3]
+        request = {"model": "ollama/small:1b", "conversation": cid, "stream": True, "input": "tell me a story"}
+        with g.client.stream("POST", "/v1/responses", json=request) as response:
+            frames = response.iter_lines()
+            assert any(line == "event: response.output_text.delta" for line in frames)
+            now += 0.5  # the original lease expired; only a renewal can exclude the contender
+            try:
+                contender = g.client.post("/v1/responses", json={"model": "ollama/plain:3b", "conversation": cid, "input": "intruder"})
+                assert contender.status_code == 409, contender.text
+                assert contender.json()["error"]["code"] == "conversation_locked"
+            finally:
+                finish.set()
+            assert "event: response.completed" in list(frames)
+        items = g.client.get(f"/v1/conversations/{cid}/items", params={"order": "asc"}).json()["data"]
+        assert [item["content"][0]["text"] for item in items if item["role"] == "user"] == [request["input"]]
     finally:
-        fake.models["small:1b"].token_delay_s = 0.0
+        finish.set()
         g.gw.stop()
 
 
