@@ -23,6 +23,8 @@ import time
 from typing import Any
 
 from .config import ResponsesStoreConfig
+from .protocol.openai import ProtocolError
+from .protocol.responses import HOSTED_ITEM_TYPES, hosted_item_messages
 from .store import Store
 
 _SCHEMA = """
@@ -39,19 +41,35 @@ class ResponseStoreError(Exception):
 
 
 def output_to_messages(resp: dict[str, Any]) -> list[dict[str, Any]]:
-    """A stored response's output as chat history: one assistant message (text + tool calls)."""
+    """A stored response's output as chat history: an assistant message (text + tool calls). A hosted
+    tool item (hosted_tools.py) is replayed as the call and the tool result the model saw, in order."""
+    out: list[dict[str, Any]] = []
     text, calls = "", []
+
+    def flush() -> None:
+        nonlocal text, calls
+        if text or calls:
+            msg: dict[str, Any] = {"role": "assistant", "content": text or None}
+            if calls:
+                msg["tool_calls"] = calls
+            out.append(msg)
+        text, calls = "", []
+
     for item in resp.get("output") or []:
         if item.get("type") == "message":
             text += "".join(p.get("text", "") for p in item.get("content") or [] if p.get("type") == "output_text")
         elif item.get("type") == "function_call":
             calls.append({"id": item.get("call_id"), "type": "function", "function": {"name": item.get("name"), "arguments": item.get("arguments") or "{}"}})
-    if not text and not calls:
-        return []
-    msg: dict[str, Any] = {"role": "assistant", "content": text or None}
-    if calls:
-        msg["tool_calls"] = calls
-    return [msg]
+        elif item.get("type") in HOSTED_ITEM_TYPES:
+            try:
+                call, tool_msg = hosted_item_messages(item)
+            except ProtocolError:
+                continue
+            calls.append(call)
+            flush()
+            out.append(tool_msg)
+    flush()
+    return out
 
 
 class ResponseStore:

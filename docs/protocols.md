@@ -30,7 +30,9 @@ protocol, and any real agent client (Codex CLI, Claude Code) end to end.
 | `store: true`, `previous_response_id` | **default: 400 `unsupported_stateful_feature`**; with the opt-in local response store (below) they are real state |
 | `conversation` | **400 `unsupported_stateful_feature`** in 0.2.0 and by default; accepted with the opt-in Conversations API (after 0.2.0, below) |
 | `background`, `prompt`, `item_reference` items, encrypted `reasoning` items | **400 `unsupported_stateful_feature`** (always) |
-| `include`, `truncation: auto`, hosted tools (`web_search`, `file_search`, `code_interpreter`, `computer_use`, `mcp`, `image_generation`, …), `input_file`/audio parts, `top_logprobs`, `max_tool_calls`, `service_tier`, unknown fields | **400 `unsupported_responses_feature`** / `unsupported_content_type` |
+| `include`, `truncation: auto`, `input_file`/audio parts, `top_logprobs`, `service_tier`, unknown fields | **400 `unsupported_responses_feature`** / `unsupported_content_type` |
+| hosted tools (`file_search`, `mcp`, `modelsaar_http`), `max_tool_calls` | **400** in 0.2.0 and by default; with the opt-in catalogue (after 0.2.0, [hosted-tools.md](hosted-tools.md)) the gateway runs them |
+| `web_search`, `code_interpreter`, `computer_use`, `image_generation`, any other tool type | **400 `unsupported_responses_feature`** (always) |
 | `GET/DELETE /v1/responses/{id}` | **501** by default; served from the opt-in local response store when enabled |
 | `/v1/responses/{id}/cancel`, `/input_items` | **501 `unsupported_protocol`** (always) |
 
@@ -67,7 +69,8 @@ protocols:
 * A failed or truncated stream is never stored. Stored `reasoning` items are returned on retrieval but are
   **not** replayed into the next turn (recorded as a protocol note on the decision).
 * Still not state this gateway has, and still refused: background runs, `prompt` templates,
-  `item_reference`, hosted tools, encrypted reasoning, `/cancel`, `/input_items`. The Conversations API is
+  `item_reference`, encrypted reasoning, `/cancel`, `/input_items`. Hosted tools are a separate opt-in
+  ([hosted-tools.md](hosted-tools.md)). The Conversations API is
   refused in 0.2.0 and exists as a separate opt-in after it (next section).
 
 Evidence: `tests/test_responses_store.py` (5); live on the GX10 (owner's check, 2026-12-05): create, GET,
@@ -136,8 +139,10 @@ Rules:
 * **One stored representation.** An item is serialised once, as compact UTF-8 JSON; `max_item_bytes` is the
   size of exactly those bytes (three-byte characters count as three), and those bytes are what is stored.
 * **Storable items** are the ones the Responses translation can replay: `message` (text and inline image
-  parts), `function_call`, `function_call_output`. `reasoning` items, files, audio, `item_reference` and
-  hosted-tool items are refused at the door (`400 unsupported_conversation_item`), not at the next turn.
+  parts), `function_call`, `function_call_output`, and the hosted-tool items a turn of this gateway
+  produced ([hosted-tools.md](hosted-tools.md); a caller cannot append one of its own). `reasoning` items,
+  files, audio and `item_reference` are refused at the door (`400 unsupported_conversation_item`), not at
+  the next turn.
   Output `reasoning` items of a turn are returned in that response and not stored.
 * **`conversation` and `previous_response_id`** are two ways to continue; sending both is `400`. `store: true`
   still stores the response object independently.
@@ -146,7 +151,7 @@ Rules:
 * **Content at rest.** Items are prompts, answers and tool data in the gateway's state database, until the
   TTL passes or you delete them (`docs/privacy.md`).
 
-Not provided: background runs, hosted tools, items of other types, conversation search or listing across a
+Not provided: background runs, items of other types, conversation search or listing across a
 key. The turn hold lives in the gateway process, which matches one gateway process per state database; two
 processes sharing a database would each grant a turn. Evidence: `tests/test_conversations.py` (18, fixture
 models); live on the GX10 (owner's check, 2026-12-05): a stored fact recalled in a later turn, ownership

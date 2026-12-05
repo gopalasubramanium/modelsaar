@@ -28,6 +28,7 @@ ModelSaar is Apache-2.0-licensed open source (https://github.com/gopalasubramani
 - [Extending ModelSaar](https://modelsaar.com/docs/extending/): Adding backends, probes and clients.
 - [Responses and Messages APIs](https://modelsaar.com/docs/protocols/): Supported request and response fields for the OpenAI and Anthropic clients, including the optional local response store.
 - [Guardrails, OCR and multimodal inputs](https://modelsaar.com/docs/pipelines/): Set up guardrail checks, document recognition and multimodal requests on compatible backends.
+- [Hosted tools (opt-in)](https://modelsaar.com/docs/hosted-tools/): The operator-declared tool catalogue on the Responses API: document search, fixed HTTP calls and local MCP servers, with per-key allowlists, limits and an audit.
 - [Managed model lifecycle](https://modelsaar.com/docs/lifecycle/): Load and unload models under leases and inspect which deployment is resident.
 - [Cascades and adaptive learning](https://modelsaar.com/docs/cascades-and-learning/): Configure optional routing policies and review their activation and rollback rules.
 - [Roadmap acceptance and live coverage](https://modelsaar.com/docs/roadmap-matrix/): Implementation and verification status for the gateway, client protocols, release artifacts and production rollout.

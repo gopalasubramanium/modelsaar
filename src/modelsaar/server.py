@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import json
 import logging
 import time
@@ -31,6 +32,7 @@ from .adapters.base import AdapterError, UpstreamResponse, UpstreamStream
 from .cluster_jobs import ClusterJobs, Job
 from .config import Config
 from .conversations import REPLAYABLE, ConversationError, ConversationStore
+from .hosted_tools import HostedTools, Plan, ToolFailure
 from .learning import LearningError, feedback_binding
 from .lifecycle import LifecycleError
 from .pipelines import (
@@ -64,10 +66,15 @@ from .protocol.openai import (
     sse_error_frame,
 )
 from .protocol.responses import (
+    HOSTED_ITEM_PREFIX,
+    HOSTED_ITEM_TYPES,
     ResponsesStreamTranslator,
     chat_to_response,
     error_to_responses,
+    hosted_item_messages,
+    hosted_item_text,
     input_as_items,
+    response_skeleton,
     responses_to_chat,
 )
 from .protocol.sse import SSEParser, StreamObserver, rewrite_model_field
@@ -104,6 +111,28 @@ class GatewayState:
         self.response_store = ResponseStore(store, cfg.protocols.responses_store)
         self.conversations = ConversationStore(store, cfg.protocols.conversations, self.response_store.enabled)
         self.loop: asyncio.AbstractEventLoop | None = None
+
+        async def embed(caller: str, alias: str, texts: list[str], deadline: float | None = None) -> tuple[list[list[float]], str, str]:
+            """Embeddings for the hosted file_search tool, through the ordinary embeddings path."""
+            body = {"model": alias, "input": texts}
+            resp = await _embed_core(self, router, caller, body, None, deadline)
+            try:
+                payload = json.loads(bytes(resp.body))
+            except Exception:  # noqa: BLE001
+                payload = {}
+            if resp.status_code != 200:
+                err = payload.get("error") or {}
+                if err.get("code") in ("deadline", "deadline_in_flight"):
+                    raise ToolFailure("timeout", "the response's deadline passed while the query was being embedded")
+                raise ToolFailure("embedding_failed", str(err.get("message") or f"HTTP {resp.status_code}")[:300])
+            vectors = [d.get("embedding") for d in sorted(payload.get("data") or [], key=lambda d: d.get("index", 0))]
+            if len(vectors) != len(texts) or not all(isinstance(v, list) and v for v in vectors):
+                raise ToolFailure("embedding_failed", "the embeddings answer does not match the request")
+            contract = next((c for c in cfg.embeddings if c.alias == alias), None)
+            identity = (contract.identity if contract else None) or router._recorded_embedding_identity(alias)
+            return vectors, resp.headers.get("x-modelsaar-deployment", ""), identity or ""
+
+        self.hosted = HostedTools(cfg, store, embed)
 
 
 def _json(status: int, body: dict[str, Any], headers: dict[str, str] | None = None) -> JSONResponse:
@@ -276,10 +305,25 @@ async def _chat_core(
     protocol_notes: list[str] | None = None,
     frame_count: int = 0,
     cluster_job: Job | None = None,
+    deadline: float | None = None,
 ) -> Response:
     """Route and dispatch one validated chat-completions body. Shared by ``/v1/chat/completions`` and by
     the protocol translations (``/v1/responses``, ``/v1/messages``), which hand in an already translated
-    body: every protocol goes through the same eligibility, admission, failover and commitment rules."""
+    body: every protocol goes through the same eligibility, admission, failover and commitment rules.
+
+    ``deadline`` (``time.monotonic()``, non-streamed requests of the hosted-tool loop) is an absolute wall
+    clock for this turn: routing, the admission wait and the dispatch each run against what is left of it.
+    Past it nothing is dispatched (``504 deadline``); a dispatch still in flight is cut
+    (``504 deadline_in_flight``) and its slot becomes an uncertain hold, because the backend may still be
+    generating — it frees after ``admission.uncertain_hold_s``. A cut turn is never retried on another
+    deployment and does not count against the backend's circuit breaker."""
+
+    def _late(dec: Decision | None, code: str, why: str, headers: dict[str, str] | None = None) -> Response:
+        if dec is None:
+            dec = Decision(config_hash=state.cfg.config_hash, registry_version=router.registry.version, requested_model=str(body.get("model", "")), endpoint=protocol)
+        dec.outcome, dec.outcome_detail = "deadline", why
+        router.record(dec)
+        return _json(504, error_body(why, code=code, modelsaar={"request_id": dec.request_id}), {"X-ModelSaar-Request-Id": dec.request_id, **(headers or {})})
 
     def _mark(dec: Decision) -> None:
         if frame_count:
@@ -291,7 +335,15 @@ async def _chat_core(
                 dec.compat["protocol_notes"] = "; ".join(protocol_notes)
 
     try:
-        dec = await router.route_chat(body, req_headers, caller)
+        if deadline is None:
+            dec = await router.route_chat(body, req_headers, caller)
+        else:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                return _late(None, "deadline", "the deadline passed before this model turn was routed; nothing was dispatched")
+            dec = await asyncio.wait_for(router.route_chat(body, req_headers, caller), left)
+    except asyncio.TimeoutError:
+        return _late(None, "deadline", "the deadline passed while this model turn was being routed; nothing was dispatched")
     except NoEligibleDeployment as e:
         state.requests_failed += 1
         _mark(e.decision)
@@ -347,8 +399,10 @@ async def _chat_core(
             if cluster_job:
                 reservation = await cluster_job.acquire(router, dep, dec.request_id)
             else:
-                reservation = await router.admission.acquire(dep, timeout=None)
+                reservation = await router.admission.acquire(dep, timeout=None, deadline=deadline)
         except AdmissionRejected as e:
+            if deadline is not None and time.monotonic() >= deadline:
+                return _late(dec, "deadline", f"the deadline passed while waiting for admission to {dep_id} ({e.message}); nothing was dispatched", base_headers)
             # Scheduling across hosts: a verified replica of the same model on another backend may take the
             # request (nothing has been dispatched). Never for a pinned or continuity-bound request.
             spill = next((r for r in dec.scheduling.get("replicas", []) if r not in tried), None) if dec.failover_allowed else None
@@ -422,7 +476,27 @@ async def _chat_core(
                     except ProtocolError:
                         await reservation.release(submitted=False)
                         raise
-                resp: UpstreamResponse = await adapter.chat(dep, body, stream=False, timeout=state.cfg.server.request_timeout_s)
+                try:
+                    call = adapter.chat(dep, body, stream=False, timeout=state.cfg.server.request_timeout_s)
+                    if deadline is None:
+                        resp: UpstreamResponse = await call
+                    else:
+                        left = deadline - time.monotonic()
+                        if left <= 0:
+                            call.close()
+                            await reservation.release(submitted=False)
+                            return _late(dec, "deadline", f"the deadline passed while waiting for admission to {dep_id}; nothing was dispatched", headers)
+                        resp = await asyncio.wait_for(call, left)
+                except asyncio.TimeoutError:
+                    # Only wait_for raises this (adapters report their own timeouts as AdapterError): the
+                    # turn was dispatched and cut at the deadline. Uncertain hold; no failover; no later work.
+                    await reservation.mark_uncertain()
+                    return _late(dec, "deadline_in_flight", f"the deadline passed while {dep_id} was answering; the turn was cut and its slot is held as uncertain", headers)
+                except asyncio.CancelledError:
+                    # Cut in flight (the caller of a streamed hosted-tool loop went away): the backend may
+                    # still be generating, so the slot is an uncertain hold, not a leak and not a free slot.
+                    await reservation.mark_uncertain()
+                    raise
                 if cluster_job and resp.status >= 500:
                     await reservation.mark_uncertain()
                 else:
@@ -690,6 +764,18 @@ async def embeddings(request: Request) -> Response:
     except ProtocolError as e:
         state.requests_failed += 1
         return _json(e.status, e.body())
+    return await _embed_core(state, router, caller, body, media)
+
+
+async def _embed_core(
+    state: GatewayState, router: Router, caller: str, body: dict[str, Any], media: list[dict[str, Any]] | None, deadline: float | None = None
+) -> Response:
+    """Route and dispatch one validated embeddings body: contract, identity, admission and output checks.
+    Shared by ``POST /v1/embeddings`` and by the hosted ``file_search`` tool, which therefore embeds
+    through exactly the same alias rules as a caller would.
+
+    ``deadline`` (``time.monotonic()``, hosted file_search only): the admission wait ends at it and a
+    dispatch in flight is cut at it (``504 deadline_in_flight``, uncertain slot hold)."""
     try:
         dec = await router.route_embeddings(body, caller)
     except NoEligibleDeployment as e:
@@ -728,17 +814,37 @@ async def embeddings(request: Request) -> Response:
             router.record(dec)
             return _json(400 if missing else 422, error_body(problem, code="unsupported_contract_option" if missing else "no_eligible_deployment", modelsaar={"request_id": dec.request_id, "deployment": dep.id}), headers)
     try:
-        reservation = await router.admission.acquire(dep)
+        reservation = await router.admission.acquire(dep, deadline=deadline)
     except AdmissionRejected as e:
-        dec.outcome = "admission_rejected"
+        late = deadline is not None and time.monotonic() >= deadline
+        dec.outcome = "deadline" if late else "admission_rejected"
         router.record(dec)
-        return _json(e.status, error_body(e.message, code="admission_rejected"), headers)
+        return _json(504 if late else e.status, error_body(e.message, code="deadline" if late else "admission_rejected"), headers)
     try:
         # Same deadline rule as chat: the server request timeout or the backend timeout, whichever is tighter.
         if media is None:
-            resp = await adapter.embeddings(dep, body, timeout=state.cfg.server.request_timeout_s)
+            call = adapter.embeddings(dep, body, timeout=state.cfg.server.request_timeout_s)
         else:
-            resp = await _embed_items(adapter, dep, media, state.cfg.server.request_timeout_s)
+            call = _embed_items(adapter, dep, media, state.cfg.server.request_timeout_s)
+        if deadline is None:
+            resp = await call
+        else:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                call.close()
+                await reservation.release(submitted=False)
+                dec.outcome = "deadline"
+                router.record(dec)
+                return _json(504, error_body("the deadline passed before the embedding was dispatched", code="deadline"), headers)
+            resp = await asyncio.wait_for(call, left)
+    except asyncio.TimeoutError:
+        await reservation.mark_uncertain()  # dispatched and cut at the deadline: the backend may still be computing
+        dec.outcome, dec.outcome_detail = "deadline", "cut at the caller's deadline while embedding"
+        router.record(dec)
+        return _json(504, error_body("the deadline passed while the embedding model was answering", code="deadline_in_flight"), headers)
+    except asyncio.CancelledError:
+        await reservation.mark_uncertain()  # cut in flight (a caller's deadline): the backend may still be computing
+        raise
     except AdapterError as e:
         if e.kind == "timeout":
             # The backend may still be computing: hold the slot/memory as uncertain, do not release.
@@ -1584,6 +1690,10 @@ async def _translated_endpoint(request: Request, protocol: str) -> Response:
         err = error_to_anthropic
     rstore = state.response_store if protocol == "responses" else None
     cstore = state.conversations if protocol == "responses" else None
+    hosted = state.hosted if protocol == "responses" and state.hosted.enabled else None
+    hkw: dict[str, Any] = {"hosted": True} if hosted is not None else {}  # hosted items may be replayed in `input`
+    plan = None  # the hosted tools of this request, resolved against the catalogue and the key's allowlist
+    t_end = 0.0  # the response's absolute deadline (hosted tools): set before the catalogue is consulted
     req_headers = dict(request.headers)
     save = None
     turn: tuple[str, str] | None = None  # (conversation id, turn token) while this request holds the turn
@@ -1597,18 +1707,37 @@ async def _translated_endpoint(request: Request, protocol: str) -> Response:
     try:
         caller = _require_caller(state, request)
         body = await _read_json(request, state.cfg.server.max_request_bytes)
+        echo_tools, echo_choice = body.get("tools"), body.get("tool_choice")
+        if hosted is not None:
+            client_tools, declared = hosted.split_tools(body.get("tools"))
+            if declared:
+                # Refused here — unknown tool, a tool this key may not use, an unreachable MCP server —
+                # before any model is asked. The model path then sees ordinary function tools only.
+                # The clock of hosted_tools.deadline_s starts here, before an MCP server is asked anything.
+                t_end = time.monotonic() + hosted.hc.deadline_s
+                # Authorization uses the key's full SHA-256; `caller` (its 12-character prefix) is a display id.
+                key_id = state.auth.caller(dict(request.headers), full=True) or ""
+                plan = await hosted.plan(declared, key_id, {t["name"] for t in client_tools if isinstance(t, dict) and isinstance(t.get("name"), str)}, t_end)
+                body = {k: v for k, v in body.items() if k != "tools"}
+                if client_tools:
+                    body["tools"] = client_tools
+                if body.get("tool_choice") is not None:
+                    body["tool_choice"] = hosted.choice_to_function(body["tool_choice"], plan)
         if rstore is not None and rstore.enabled:
-            chat_body, ctx = to_chat(body, stateful=True, conversations=bool(cstore and cstore.enabled))
+            chat_body, ctx = to_chat(body, stateful=True, conversations=bool(cstore and cstore.enabled), **hkw)
             notes = ctx.setdefault("notes", [])
             root = None
             if ctx.get("conversation"):
                 cid = ctx["conversation"]
                 # What this turn will add: its input items now (validated before any work) and its output later.
+                if any(isinstance(it, dict) and it.get("type") in HOSTED_ITEM_TYPES for it in input_as_items(body.get("input"))):
+                    # A conversation already holds the hosted calls of its earlier turns; only the gateway adds them.
+                    raise ProtocolError("hosted tool items cannot be sent as input to a conversation: its earlier turns are stored and replayed by the gateway", status=400, code="invalid_request_error", param="input")
                 turn_items = cstore.normalise(input_as_items(body.get("input")), "input")
                 cstore.room(cid, caller, len(turn_items) + 1)
                 turn = (cid, cstore.begin_turn(cid, caller))
                 stored = cstore.all_items(cid, caller)
-                history = responses_to_chat({"model": body["model"], "input": stored})[1]["input_messages"] if stored else []
+                history = responses_to_chat({"model": body["model"], "input": stored}, hosted=True)[1]["input_messages"] if stored else []
                 sysmsgs = [m for m in chat_body["messages"][:1] if m["role"] == "system" and body.get("instructions") is not None]
                 chat_body["messages"] = [*sysmsgs, *history, *ctx["input_messages"]]
                 notes.append(f"conversation {cid}: {len(stored)} stored item(s) replayed as history, unmodified")
@@ -1638,7 +1767,7 @@ async def _translated_endpoint(request: Request, protocol: str) -> Response:
                             # The same replay contract as for appended items: a turn whose output could not be
                             # replayed (a refusal part) would make every later turn of the conversation fail.
                             if out_items:
-                                responses_to_chat({"model": "conversation", "input": [{k: v for k, v in it.items() if k != "id"} for it in out_items]})
+                                responses_to_chat({"model": "conversation", "input": [{k: v for k, v in it.items() if k != "id"} for it in out_items]}, hosted=True)
                         except ProtocolError as e:
                             refusal = next((p.get("refusal") for it in out_items for p in it.get("content") or [] if isinstance(p, dict) and p.get("type") == "refusal"), None)
                             raise ConversationError(
@@ -1654,7 +1783,11 @@ async def _translated_endpoint(request: Request, protocol: str) -> Response:
                         rstore.save(caller, resp_obj, ctx["input_messages"], ctx["previous_response_id"], dep)
 
         else:
-            chat_body, ctx = to_chat(body)
+            chat_body, ctx = to_chat(body, **hkw)
+        if plan is not None:
+            chat_body["tools"] = [*chat_body.get("tools", []), *plan.chat_tools]
+            ctx["tools"], ctx["tool_choice"] = echo_tools, echo_choice if echo_choice is not None else "auto"
+            ctx.setdefault("response_id", "resp_" + uuid.uuid4().hex[:24])
         req = parse_chat_request(chat_body)
     except ProtocolError as e:
         end_turn()
@@ -1664,6 +1797,51 @@ async def _translated_endpoint(request: Request, protocol: str) -> Response:
         end_turn()
         state.requests_failed += 1
         return _json(e.status, error_body(e.message, code=e.code, param=e.param))
+    if plan is not None:
+        # Hosted tools: the gateway runs the model/tool loop to a final answer (or an explicit incomplete one).
+        def renew() -> None:
+            if turn is not None and cstore is not None:
+                cstore.renew_turn(*turn)  # a long loop keeps its conversation turn
+
+        loop = _hosted_loop(state, router, caller, req_headers, chat_body, ctx, plan, t_end)
+        if chat_body.get("stream"):
+            # The first model turn decides the HTTP status, as for any request: a refusal (no eligible
+            # deployment, admission, an upstream failure) is an error response, not a stream that fails.
+            try:
+                first = await loop.__anext__()
+            except BaseException:
+                end_turn()
+                await loop.aclose()
+                raise
+            if first[0] == "error":
+                end_turn()
+                await loop.aclose()
+                state.requests_failed += 1
+                return _json(first[1], err(first[1], first[2]), first[3])
+            return StreamingResponse(
+                _hosted_stream(loop, ctx, save, end_turn, renew, first),
+                status_code=200,
+                media_type="text/event-stream",
+                headers={"X-ModelSaar-Response-Id": ctx["response_id"], "Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+            )
+        try:
+            async for ev in loop:
+                renew()
+                if ev[0] == "error":
+                    state.requests_failed += 1
+                    return _json(ev[1], err(ev[1], ev[2]), ev[3])
+                if ev[0] == "final":
+                    out, keep = ev[1], ev[2]
+                    if save is not None:
+                        try:
+                            save(out, keep.get("x-modelsaar-deployment"))
+                        except (ResponseStoreError, ConversationError) as e:
+                            return _json(e.status, error_body(e.message, code=e.code), keep)
+                    return _json(200, out, keep)
+            return _json(500, err(500, error_body("the hosted tool loop ended without a response", code="internal_error")))
+        finally:
+            end_turn()
+            await loop.aclose()
     try:
         resp = await _chat_core(state, router, caller, req_headers, chat_body, req, protocol=protocol, protocol_notes=ctx.get("notes"))
     except BaseException:
@@ -1716,6 +1894,264 @@ async def _translated_endpoint(request: Request, protocol: str) -> Response:
 
     finally:
         end_turn()
+
+def _add_usage(total: dict[str, Any] | None, more: dict[str, Any] | None) -> dict[str, Any] | None:
+    if not isinstance(more, dict):
+        return total
+    if total is None:
+        return json.loads(json.dumps(more))
+    for k, v in more.items():
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            total[k] = (total.get(k) or 0) + v
+        elif isinstance(v, dict):
+            total[k] = _add_usage(total.get(k) if isinstance(total.get(k), dict) else None, v)
+    return total
+
+
+async def _hosted_loop(
+    state: GatewayState, router: Router, caller: str, req_headers: dict[str, str], chat_body: dict[str, Any], ctx: dict[str, Any], plan: Plan, t_end: float
+) -> AsyncIterator[tuple]:
+    """The hosted-tool loop of one response: model turn, the hosted calls it asked for, next model turn —
+    until the model answers, hands a call back to the caller (a caller-executed ``function`` tool), or a
+    limit ends the response as ``incomplete``.
+
+    Yields ``("added", stub)`` when a hosted call starts, ``("item", item)`` for every finished output
+    item, then one of ``("final", response, headers)`` or ``("error", status, body, headers)``.
+
+    Every model turn is an ordinary routed chat request (eligibility, admission, a decision record of its
+    own); the steps of one response share an affinity session so they prefer one deployment. Tool results
+    reach the model as tool messages and nothing else: the gateway does not read them.
+
+    ``t_end`` is the one wall clock of the response (``hosted_tools.deadline_s``, started before the
+    catalogue was consulted). Everything runs against what is left of it — routing, admission waits, model
+    dispatch, embedding, MCP and HTTP calls — and once it has passed nothing further is dispatched: the
+    response ends as ``incomplete`` (``tool_deadline``) at the deadline, with what had finished."""
+    hosted = state.hosted
+    hc = hosted.hc
+    rid = ctx["response_id"]
+    req_headers = {**req_headers}
+    req_headers.setdefault("x-modelsaar-session", f"hosted:{rid}")
+    max_calls = min(hc.max_calls, ctx.get("max_tool_calls") or hc.max_calls)
+    body = {k: v for k, v in chat_body.items() if k not in ("stream", "stream_options")}
+    messages = list(chat_body["messages"])
+    items: list[dict[str, Any]] = []
+    usage: dict[str, Any] | None = None
+    calls = bytes_used = steps = 0
+    reason: str | None = None
+    last: dict[str, Any] | None = None  # the response object of the last model turn
+    keep: dict[str, str] = {}
+    trace: dict[str, Any] = {"steps": 0, "calls": 0, "request_ids": [], "deployments": []}
+
+    def failure(status: int, payload: Any) -> tuple:
+        # A model turn failed after tools may already have run: say exactly what did run.
+        if isinstance(payload, dict) and isinstance(payload.get("error"), dict):
+            payload["error"].setdefault("modelsaar", {})
+            if isinstance(payload["error"]["modelsaar"], dict):
+                payload["error"]["modelsaar"]["hosted_tools"] = {**trace, "items": [{"id": i["id"], "type": i["type"], "status": i.get("status")} for i in items if i["type"] in HOSTED_ITEM_TYPES]}
+        return ("error", status, payload, keep)
+
+    while True:
+        if time.monotonic() >= t_end:
+            reason = "tool_deadline"  # nothing new starts after the deadline: no tool call and no model turn
+            break
+        steps += 1
+        if steps > 1:
+            body.pop("tool_choice", None)  # the caller's tool_choice is about the first turn; later turns are free to answer
+        body["messages"] = messages
+        try:
+            req = parse_chat_request(body)
+        except ProtocolError as e:
+            yield failure(e.status, e.body())
+            return
+        resp = await _chat_core(
+            state, router, caller, req_headers, body, req, protocol="responses", deadline=t_end,
+            protocol_notes=[*(ctx.get("notes") or []), f"hosted tools: model turn {steps} of response {rid}"],
+        )  # fmt: skip
+        keep = {k: v for k, v in resp.headers.items() if k.lower().startswith("x-modelsaar-") or k.lower() == "retry-after"}
+        try:
+            payload = json.loads(bytes(resp.body))
+        except Exception:  # noqa: BLE001
+            yield failure(500, error_body("gateway produced an unreadable response", code="internal_error"))
+            return
+        late = (payload.get("error") or {}).get("code") if resp.status_code == 504 and isinstance(payload, dict) and isinstance(payload.get("error"), dict) else None
+        if late in ("deadline", "deadline_in_flight"):
+            # The deadline ended this model turn. Not an error of the request: an incomplete response, now.
+            reason = "tool_deadline"
+            trace["steps"] = steps
+            trace["request_ids"].append(keep.get("x-modelsaar-request-id"))
+            trace["deployments"].append(keep.get("x-modelsaar-deployment"))
+            trace["deadline"] = {"model_turn": steps, "cut_in_flight": late == "deadline_in_flight"}
+            break
+        if resp.status_code != 200:
+            yield failure(resp.status_code, payload)
+            return
+        trace["steps"] = steps
+        trace["request_ids"].append(keep.get("x-modelsaar-request-id"))
+        trace["deployments"].append(keep.get("x-modelsaar-deployment"))
+        try:
+            last = chat_to_response(payload, ctx)
+        except ValueError as e:
+            yield failure(502, error_body(f"backend answer cannot be represented as a responses response: {e}", code="upstream_bad_response", modelsaar={"request_id": keep.get("x-modelsaar-request-id")}))
+            return
+        usage = _add_usage(usage, last.get("usage"))
+        wanted = [it for it in last["output"] if it["type"] == "function_call" and it["name"] in plan.bindings]
+        handed_back = [it for it in last["output"] if it["type"] == "function_call" and it["name"] not in plan.bindings]
+        if not wanted:
+            for it in last["output"]:
+                items.append(it)
+                yield ("item", it)
+            break  # the answer, or calls the caller executes itself
+        if steps >= hc.max_steps:
+            # No model turn is left to read a result, so nothing more is executed.
+            reason = "max_tool_steps"
+            for it in last["output"]:
+                if it["type"] != "function_call":
+                    items.append(it)
+                    yield ("item", it)
+            break
+        done: list[dict[str, Any]] = []
+        for it in last["output"]:
+            if it["type"] != "function_call" or it["name"] not in plan.bindings:
+                items.append(it)
+                yield ("item", it)
+                continue
+            budget = min(hc.max_result_bytes, hc.max_total_result_bytes - bytes_used)
+            reason = "max_tool_calls" if calls >= max_calls else "tool_deadline" if time.monotonic() >= t_end else "tool_output_bytes" if budget < 256 else None
+            if reason:
+                break
+            b = plan.bindings[it["name"]]
+            kind = {"file_search": "file_search_call", "http": "modelsaar_http_call", "mcp": "mcp_call"}[b.kind]
+            item_id = f"{HOSTED_ITEM_PREFIX[kind]}_{uuid.uuid4().hex[:24]}"
+            yield ("added", {"id": item_id, "type": kind, "call_id": it["call_id"], "name": b.mcp_tool or b.name})
+            t0 = time.monotonic()
+            item = await hosted.execute(b, it["call_id"], it["arguments"], caller, t_end, budget, item_id, plan.key_sha256)
+            calls += 1
+            trace["calls"] = calls
+            bytes_used += len(hosted_item_text(item).encode("utf-8"))
+            hosted.audit(caller=caller, response_id=rid, request_id=keep.get("x-modelsaar-request-id"), step=steps, b=b, item=item, arguments=it["arguments"], duration_ms=(time.monotonic() - t0) * 1000)
+            items.append(item)
+            done.append(item)
+            yield ("item", item)
+        if reason or handed_back:
+            break  # a limit, or a mixed turn: the caller's own calls go back with what the gateway already ran
+        # The next model turn sees this turn's calls and their results, exactly as tool messages.
+        msg = (payload.get("choices") or [{}])[0].get("message") or {}
+        content = msg.get("content")
+        if isinstance(content, list):
+            content = "".join(p.get("text", "") for p in content if isinstance(p, dict) and p.get("type") == "text")
+        pairs = [hosted_item_messages(i) for i in done]
+        messages = [*messages, {"role": "assistant", "content": content if isinstance(content, str) and content else None, "tool_calls": [c for c, _ in pairs]}, *[m for _, m in pairs]]
+
+    out = response_skeleton(ctx, rid, int(time.time()), "completed")
+    out["output"] = items
+    out["usage"] = usage
+    if reason:
+        out["status"], out["incomplete_details"] = "incomplete", {"reason": reason}
+    elif last is not None:
+        out["status"], out["incomplete_details"] = last["status"], last["incomplete_details"]
+    out["modelsaar"] = {"hosted_tools": trace}
+    yield ("final", out, {**keep, "X-ModelSaar-Hosted-Steps": str(steps), "X-ModelSaar-Hosted-Calls": str(calls)})
+
+
+async def _replay_first(first: tuple, rest: AsyncIterator[tuple]) -> AsyncIterator[tuple]:
+    yield first
+    async for ev in rest:
+        yield ev
+
+
+async def _hosted_stream(loop: AsyncIterator[tuple], ctx: dict[str, Any], save: Any, on_close: Any, tick: Any, first: tuple) -> AsyncIterator[bytes]:
+    """The hosted loop as Responses stream events. Events are emitted as each step finishes: a hosted
+    call is announced when it starts and closed with its result; a model turn's text arrives as one
+    delta when that turn is complete (the turns themselves are not token-streamed)."""
+    tr = ResponsesStreamTranslator(ctx)
+    try:
+        for frame in tr._start():
+            yield frame
+        async for ev in _replay_first(first, loop):
+            tick()
+            if ev[0] == "added":
+                stub = {"status": "in_progress", **ev[1]}
+                yield tr._ev("response.output_item.added", output_index=len(tr.items), item=stub)
+                yield tr._ev(f"response.{stub['type']}.in_progress", item_id=stub["id"], output_index=len(tr.items))
+            elif ev[0] == "item":
+                it, idx = ev[1], len(tr.items)
+                tr.items.append(it)
+                if it["type"] in HOSTED_ITEM_TYPES:
+                    yield tr._ev(f"response.{it['type']}.{'completed' if it['status'] == 'completed' else 'failed'}", item_id=it["id"], output_index=idx)
+                elif it["type"] == "message":
+                    yield tr._ev("response.output_item.added", output_index=idx, item={**it, "status": "in_progress", "content": []})
+                    for ci, part in enumerate(it["content"]):
+                        field = "refusal" if part["type"] == "refusal" else "text"
+                        where = {"item_id": it["id"], "output_index": idx, "content_index": ci}
+                        yield tr._ev("response.content_part.added", **where, part={**part, field: ""})
+                        yield tr._ev(f"response.{part['type']}.delta", **where, delta=part[field])
+                        yield tr._ev(f"response.{part['type']}.done", **where, **{field: part[field]})
+                        yield tr._ev("response.content_part.done", **where, part=part)
+                elif it["type"] == "function_call":
+                    yield tr._ev("response.output_item.added", output_index=idx, item={**it, "status": "in_progress", "arguments": ""})
+                    yield tr._ev("response.function_call_arguments.delta", item_id=it["id"], output_index=idx, delta=it["arguments"])
+                    yield tr._ev("response.function_call_arguments.done", item_id=it["id"], output_index=idx, arguments=it["arguments"])
+                else:
+                    yield tr._ev("response.output_item.added", output_index=idx, item={**it, "status": "in_progress"})
+                yield tr._ev("response.output_item.done", output_index=idx, item=it)
+            elif ev[0] == "final":
+                tr.resp = ev[1]
+                if save is not None:
+                    try:
+                        save(tr.resp, ev[2].get("x-modelsaar-deployment"))  # persist before the terminal event
+                    except (ResponseStoreError, ConversationError) as e:
+                        log.warning("streamed hosted-tool response not stored: %s", e.message)
+                        for frame in tr.store_failed(e.code, e.message):
+                            yield frame
+                        return
+                yield tr._ev("response.completed" if tr.resp["status"] == "completed" else "response.incomplete", response=tr.resp)
+            else:  # ("error", status, body, headers): never "completed"
+                e = ev[2].get("error") if isinstance(ev[2], dict) and isinstance(ev[2].get("error"), dict) else {}
+                tr.resp["status"], tr.resp["output"] = "failed", tr.items
+                tr.resp["error"] = {"code": e.get("code") or "upstream_error", "message": e.get("message") or "a model turn failed", **({"modelsaar": e["modelsaar"]} if isinstance(e.get("modelsaar"), dict) else {})}
+                yield tr._ev("response.failed", response=tr.resp)
+    finally:
+        on_close()
+        aclose = getattr(loop, "aclose", None)
+        if aclose:
+            await aclose()
+
+
+async def admin_hosted_tools(request: Request) -> Response:
+    """Admin only. ``GET /admin/hosted-tools`` — the catalogue, who may use what, and the call audit
+    (``?calls=N``, ``?response_id=``). ``/admin/hosted-tools/documents`` — list (``?store=``), register
+    (POST ``{store, filename, text}``) and remove (DELETE ``{store, file_id}``) file_search documents.
+    A document arrives as text in the request: the gateway opens no path and fetches nothing."""
+    state: GatewayState = request.app.state.gw
+    hosted = state.hosted
+    try:
+        _require_admin(state, request)
+        docs = request.url.path.endswith("/documents")
+        if not docs:
+            out = hosted.status(sorted({hashlib.sha256(k.encode()).hexdigest() for k in state.auth.api_keys}))
+            n = request.query_params.get("calls")
+            if n is not None or request.query_params.get("response_id"):
+                out["calls"] = hosted.calls(int(n) if n and n.isdigit() else 50, request.query_params.get("response_id"))
+            return _json(200, out)
+        if not hosted.enabled:
+            return _json(501, error_body("hosted tools are disabled on this gateway (hosted_tools.enabled; docs/hosted-tools.md)", code="hosted_tools_disabled"))
+        if request.method == "GET":
+            store = request.query_params.get("store", "")
+            return _json(200, {"store": store, "documents": hosted.documents(store)})
+        body = await _read_json(request, state.cfg.server.max_request_bytes)  # the server-wide request bound, nothing larger
+        if request.method == "DELETE":
+            if set(body) - {"store", "file_id"} or not isinstance(body.get("store"), str) or not isinstance(body.get("file_id"), str):
+                return _json(400, error_body("remove takes exactly: store, file_id", code="invalid_request_error"))
+            return _json(200, {"store": body["store"], "file_id": body["file_id"], "removed": hosted.remove_document(body["store"], body["file_id"])})
+        if set(body) - {"store", "filename", "text"} or not isinstance(body.get("store"), str):
+            return _json(400, error_body("register takes exactly: store, filename, text", code="invalid_request_error"))
+        admin_caller = state.auth.caller(dict(request.headers)) or "admin"
+        return _json(200, await hosted.add_document(body["store"], body.get("filename"), body.get("text"), admin_caller))
+    except ProtocolError as e:
+        return _json(e.status, e.body())
+    except ToolFailure as e:
+        return _json(503, error_body(e.message, code=e.code))
+
 
 async def responses_endpoint(request: Request) -> Response:
     return await _translated_endpoint(request, "responses")
@@ -2044,6 +2480,7 @@ def build_app(cfg: Config, router: Router, auth: Auth, store: Store | None) -> S
         finally:
             for t in state._bg:
                 t.cancel()
+            await state.hosted.aclose()
             await router.aclose()
 
     app = Starlette(
@@ -2081,6 +2518,8 @@ def build_app(cfg: Config, router: Router, auth: Auth, store: Store | None) -> S
             Route("/admin/learning/{op}", admin_learning, methods=["POST"]),
             Route("/admin/lifecycle", admin_lifecycle, methods=["GET"]),
             Route("/admin/lifecycle/{op}", admin_lifecycle, methods=["POST"]),
+            Route("/admin/hosted-tools", admin_hosted_tools, methods=["GET"]),
+            Route("/admin/hosted-tools/documents", admin_hosted_tools, methods=["GET", "POST", "DELETE"]),
             Route("/admin/ui", admin_ui, methods=["GET"]),
         ],
         lifespan=lifespan,

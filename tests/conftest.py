@@ -75,7 +75,10 @@ def build_gateway(backend_url: str, **overrides) -> Gateway:
             DeploymentOverride(backend="ollama", model="small:1b", capabilities=Capabilities(json_schema="unsupported")),
         ),
     )
+    configure = overrides.pop("configure", None)  # config that depends on the generated API key (its caller id)
     base.update(overrides)
+    if configure is not None:
+        base.update(configure(api_key))
     cfg = Config(**base)
     cfg = cfg.model_copy(update={"server": cfg.server.model_copy(update={"port": free_port(), "residency_refresh_s": 0.5, "discovery_refresh_s": 3600}), "config_path": str(tmp / "config.yaml"), "config_hash": "test"})
     gw = GatewayThread(cfg)

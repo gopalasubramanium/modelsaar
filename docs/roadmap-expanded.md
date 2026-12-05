@@ -168,6 +168,9 @@ Ollama's OpenAI-compatible `/v1/embeddings` remains text-only.
 
 ## E6 — Hosted tools
 
+**Status: implemented on the development branch**, with fixture and hardware checks. Reference:
+[hosted-tools.md](hosted-tools.md) — configuration, wire format, safety properties, audit.
+
 * **Depends on:** E4.
 * **Default:** off; an empty catalogue means every hosted tool is refused as today.
 * **Catalogue (operator-declared, nothing else exists):** `file_search` over a local document set the
@@ -181,6 +184,11 @@ Ollama's OpenAI-compatible `/v1/embeddings` remains text-only.
 * **Outcome:** a Responses request naming a catalogued tool runs the loop to a final answer with an
   auditable trace; an uncatalogued tool → `400`; a tool host off the allow-list cannot be reached; a
   step-limit overrun ends with `incomplete`.
+* **As built:** the loop is non-streamed internally (a stream reports each step; a turn's text is one
+  delta); caller-executed `function` tools keep working in the same request; hosted items replay in
+  `input`, stored responses and conversations; MCP is Streamable HTTP on loopback only (no stdio: the
+  gateway starts no processes); documents are registered as text by the administrator.
+* **Hardware evidence:** [real model, embeddings, HTTP, MCP and a streamed SDK call](live-runs/2026-12-05-gateway-capabilities/README.md#hosted-tools-through-the-responses-api). Retrieval quality on a representative collection remains unmeasured.
 
 ## E7 — Gateway-side document layout
 
