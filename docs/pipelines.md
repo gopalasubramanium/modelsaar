@@ -60,7 +60,7 @@ The gateway reports results; it takes no action on them.
   `pipelines.ocr.max_regions` already-cropped regions, which are recognised one after another on one
   deployment and returned in order (`"layout_analysis": false`).
 * **Layout stage (`"layout": true`).** GLM-OCR's reference pipeline first runs a layout model
-  (PP-DocLayout). The gateway runs no such model; it can call one that the operator serves:
+  (PP-DocLayout). The default service engine calls an operator-served detector:
 
   ```yaml
   pipelines:
@@ -106,6 +106,27 @@ The gateway reports results; it takes no action on them.
   layout_contract_violation` / `422`) — nothing is guessed, and no recognition runs for a refused request.
   **Evidence:** `tests/test_ocr_layout.py` (9) against a scripted layout service in both shapes, with
   lowered limits for the bounds (no load test). No real PaddleX service or PP-DocLayout model was run.
+* **Local detection with a trained layout model (unreleased).** Install `modelsaar[layout-onnx]`
+  and supply a trusted, single-file DocLayout-YOLO DocStructBench ONNX export on the gateway machine.
+  Compute its SHA-256 independently. The gateway verifies the exact bytes it passes to the CPU runtime.
+  Example configuration under `pipelines.ocr.layout`:
+
+  ```yaml
+  engine: onnx
+  onnx_path: /opt/models/document-layout.onnx
+  onnx_sha256: "<64 lowercase hexadecimal digits>"
+  min_score: 0.25
+  ```
+
+  The worker letterboxes RGB to 1024×1024, scales channels to 0–1 and reads one
+  `[1,N,6]` array of `x1,y1,x2,y2,score,class` using the ten DocStructBench classes. Boxes are mapped
+  back to page pixels and ordered by row then x. Titles and captions use text recognition, tables use
+  table recognition, isolated formulas use formula recognition, and figures follow `skip_labels`.
+  Results include the model digest. The operator supplies the weights separately. The graph must be
+  self-contained, use standard ONNX operators and fit within 256 MiB. A gateway process admits one
+  detector at a time. Unavailable models return 503, busy requests return 503, and exceeding
+  `timeout_s` returns 504 and terminates that detector. The same page, crop and region limits apply.
+
 * **Layout without a service: the built-in segmentation (unreleased, after 0.2.0).** For clean pages the
   gateway can find the blocks itself, with no model and no network call:
 

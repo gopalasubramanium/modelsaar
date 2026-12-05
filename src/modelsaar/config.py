@@ -471,13 +471,15 @@ class GuardrailPipelineConfig(StrictModel):
 class OcrLayoutConfig(StrictModel):
     """Optional layout stage for ``POST /v1/ocr`` (``"layout": true``): an operator-run layout-detection
     service is asked for the page's regions, the gateway crops them (needs the ``ocr-layout`` extra) and the
-    OCR model recognises each one. The gateway runs no layout model itself. ``url`` is the full endpoint,
+    OCR model recognises each one. The onnx engine instead runs a pinned local model. ``url`` is the full endpoint,
     e.g. a PaddleX-served PP-DocLayout model; the request is ``{<image_field>: <base64 image>}``."""
 
     # "service" (default): ask the operator-run layout service at `url`. "builtin": classical page
     # segmentation inside the gateway (layout_builtin.py; recursive X-Y cut, no model, no network call) —
     # text blocks in reading order on clean upright pages, without region classification.
-    engine: Literal["service", "builtin"] = "service"
+    engine: Literal["service", "builtin", "onnx"] = "service"
+    onnx_path: str | None = None
+    onnx_sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     # builtin only: white space, in multiples of the typical line height, that separates paragraphs / columns.
     builtin_paragraph_gap: float = Field(default=1.0, gt=0, le=20)
     builtin_column_gap: float = Field(default=2.0, gt=0, le=40)

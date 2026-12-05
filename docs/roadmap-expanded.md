@@ -184,7 +184,7 @@ Ollama's OpenAI-compatible `/v1/embeddings` remains text-only.
 
 ## E7 — Gateway-side document layout
 
-**Status: step 1 in review** (fixture-tested; `tests/test_layout_builtin.py`). Step 2 is planned.
+**Status: both engines implemented for the next release.** See `tests/test_layout_builtin.py` and `tests/test_layout_onnx.py`.
 Reference: [pipelines.md](pipelines.md), "Layout without a service".
 
 * **Depends on:** the OCR layout stage (0.2), which calls a layout service the operator runs.
@@ -197,8 +197,8 @@ Reference: [pipelines.md](pipelines.md), "Layout without a service".
   unavailable (`503`), never a silent fallback to step 1.
 * **Outcome:** on synthetic pages (one to three columns, a heading and full-width paragraphs between
   bands of columns) the builtin engine returns the blocks in reading order — done; step 2 matches
-  recorded boxes on fixture pages and refuses a wrong digest — open.
-* **Not yet measured:** scanned or photographed pages; any comparison with a layout model.
+  recorded boxes on a generated detector fixture and refuses a wrong digest.
+* **Live check:** [three detected and transcribed lines on a four-line synthetic page](live-runs/2026-12-05-gateway-capabilities/README.md#pinned-onnx-layout-and-live-recognition). Representative scanned or photographed pages remain unmeasured.
 
 ## E8 — Cluster scheduler
 

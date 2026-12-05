@@ -373,6 +373,8 @@ def open_page(image_url: str, cfg: OcrPipelineConfig) -> Any:
     try:
         from PIL import Image
     except ImportError as e:  # pragma: no cover - exercised only without the extra
+        if cfg.layout.engine == "onnx":
+            raise ProtocolError("install modelsaar[layout-onnx] for the local detector", status=503, code="layout_unavailable") from e
         raise ProtocolError("layout=true needs the optional dependency: pip install 'modelsaar[ocr-layout]'", status=501, code="layout_unavailable") from e
     import io
 
