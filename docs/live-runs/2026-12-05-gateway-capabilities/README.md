@@ -66,3 +66,13 @@ A private Ollama 0.40.21 instance on the GX10 served `gemma4:e2b` (manifest `b37
 ## Automatic eviction with two aliases
 
 The gateway at `7e623644` exercised two private Ollama deployments with identical weights and different manifests. A 0.85 GB pool admitted either deployment individually. Two backend IDs referred to the same Ollama endpoint. Loading the first model under one ID with a 120-second lease returned 200. Explicit unload via its other ID returned 409, and a chat requiring the second model returned 422. Ollama continued to list the first model. After lease release, the same chat returned 200, the gateway recorded one physical victim and Ollama listed only the second model. The private runtime stopped and production inventory matched the initial snapshot.
+
+## Explicit video frame sampling
+
+A private Mac gateway decoded two synthetic two-second MPEG-4 clips, sampled two frames and
+sent the images in order to the GX10 `qwen3.8:latest` through Ollama 0.40.21 (model digest
+`aaee06c39dcf2437cde036998d960e1fc1494b8191be7cc9657d01e509097813`). Red then blue returned
+“red, blue”; reversing the colors returned “blue, red”. Both gateway requests returned HTTP 200
+and `X-ModelSaar-Video-Frames: 2`. The native request to the same Ollama deployment returned 422.
+These checks establish ordered still-image sampling for this configuration. Audio and motion between
+the sampled frames are outside this mode. Production model tags and digests matched before and after.

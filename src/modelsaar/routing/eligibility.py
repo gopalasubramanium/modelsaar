@@ -132,6 +132,8 @@ def filter_deployments(
                 _cap_check(dep, "audio_in", "audio input", ex)
             if req.needs_video:
                 _cap_check(dep, "video_in", "video input", ex)
+                if dep.cap("video_in") != "supported":
+                    ex.remedies.append("use a native video deployment, or enable pipelines.video_frames and explicitly request modelsaar.video=frames for still-image analysis")
             if req.needs_continuation:
                 _cap_check(dep, "continuation", "reasoning continuation state", ex)
             if dep.context_length is None:

@@ -483,7 +483,16 @@ class EnsembleConfig(StrictModel):
     max_output_tokens: int = Field(default=1024, ge=16, le=8192)
 
 
+class VideoFramesConfig(StrictModel):
+    enabled: bool = False
+    frames: int = Field(default=4, ge=2, le=12)
+    max_seconds: float = Field(default=15, gt=0, le=30)
+    max_bytes: int = Field(default=8 * 1024 * 1024, ge=1024, le=16 * 1024 * 1024)
+    timeout_s: float = Field(default=8, gt=0, le=30)
+
+
 class PipelinesConfig(StrictModel):
+    video_frames: VideoFramesConfig = VideoFramesConfig()
     guardrail: GuardrailPipelineConfig = GuardrailPipelineConfig()
     ocr: OcrPipelineConfig = OcrPipelineConfig()
     ensemble: EnsembleConfig = EnsembleConfig()

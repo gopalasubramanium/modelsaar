@@ -75,6 +75,7 @@ from .routing.decision import Decision
 from .routing.router import NoEligibleDeployment, Router
 from .security import Auth, redact
 from .store import Store
+from .video_frames import sample_request
 
 log = logging.getLogger("modelsaar.server")
 
@@ -89,6 +90,7 @@ class GatewayState:
         self.ready = False
         self.requests_total = 0
         self.requests_failed = 0
+        self.video_decoder = asyncio.Lock()
         self._bg: list[asyncio.Task] = []
         self.response_store = ResponseStore(store, cfg.protocols.responses_store)
         self.loop: asyncio.AbstractEventLoop | None = None
@@ -166,11 +168,14 @@ async def chat_completions(request: Request) -> Response:
         caller = _require_caller(state, request)
         body = await _read_json(request, state.cfg.server.max_request_bytes)
         req = parse_chat_request(body)
+        frame_count = await sample_request(body, state.cfg.pipelines.video_frames, state.video_decoder)
+        if frame_count:
+            req = parse_chat_request(body)
     except ProtocolError as e:
         state.requests_failed += 1
         return _json(e.status, e.body())
 
-    return await _chat_core(state, router, caller, dict(request.headers), body, req)
+    return await _chat_core(state, router, caller, dict(request.headers), body, req, frame_count=frame_count)
 
 
 async def _chat_core(
@@ -182,12 +187,15 @@ async def _chat_core(
     req: Any,
     protocol: str = "chat",
     protocol_notes: list[str] | None = None,
+    frame_count: int = 0,
 ) -> Response:
     """Route and dispatch one validated chat-completions body. Shared by ``/v1/chat/completions`` and by
     the protocol translations (``/v1/responses``, ``/v1/messages``), which hand in an already translated
     body: every protocol goes through the same eligibility, admission, failover and commitment rules."""
 
     def _mark(dec: Decision) -> None:
+        if frame_count:
+            dec.compat["video_frames"] = str(frame_count)
         if protocol != "chat":
             dec.endpoint = protocol
             dec.compat["protocol"] = f"{protocol}: translated to the chat path (stateless, fail-closed)"
@@ -203,6 +211,8 @@ async def _chat_core(
     _mark(dec)
 
     base_headers = {"X-ModelSaar-Request-Id": dec.request_id}
+    if frame_count:
+        base_headers["X-ModelSaar-Video-Frames"] = str(frame_count)
     attempts = 0
     max_attempts = 1 + (state.cfg.routing.max_failover_attempts if state.cfg.routing.pre_commit_failover else 0)
     tried: list[str] = []
