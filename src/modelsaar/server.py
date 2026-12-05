@@ -94,6 +94,7 @@ class GatewayState:
         self.requests_total = 0
         self.requests_failed = 0
         self.video_decoder = asyncio.Lock()
+        self.layout_detector = asyncio.Lock()
         self._bg: list[asyncio.Task] = []
         self.response_store = ResponseStore(store, cfg.protocols.responses_store)
         self.conversations = ConversationStore(store, cfg.protocols.conversations, self.response_store.enabled)
@@ -1166,13 +1167,9 @@ async def ensemble_endpoint(request: Request) -> Response:
     return _json(200, {**base, "decided": text is not None, "output_text": text, "finish_reason": finish, "synthesized_by": synth, "synthesizer_was_candidate": synth in {c["deployment"] for c in cands}}, headers)
 
 
-class _LayoutDone(Exception):
-    """Control flow only: the built-in layout engine produced its boxes; skip the service call."""
-
-
 async def ocr_endpoint(request: Request) -> Response:
     """``POST /v1/ocr``: recognition by an OCR-role vision model (task-prefix prompt + one inline image per
-    region). No layout analysis, no fetching. Regions are processed one after another under admission."""
+    region). Optional page layout precedes recognition. Regions are processed one after another under admission."""
     state: GatewayState = request.app.state.gw
     router = state.router
     state.requests_total += 1
@@ -1189,17 +1186,17 @@ async def ocr_endpoint(request: Request) -> Response:
         # Layout stage: ask the operator-configured layout service for the regions, crop them here.
         lc = ocfg.layout
         builtin = lc.engine == "builtin"
-        if not builtin and not lc.url:
+        if lc.engine == "service" and not lc.url:
             state.requests_failed += 1
             return _json(
                 501,
                 error_body(
-                    "layout=true needs either an operator-run layout service (pipelines.ocr.layout.url) or the built-in "
-                    "segmentation (pipelines.ocr.layout.engine: builtin); the gateway runs no layout model itself",
+                    "layout=true needs a layout service (pipelines.ocr.layout.url), built-in segmentation "
+                    "(engine: builtin), or a pinned local detector (engine: onnx)",
                     code="layout_unavailable",
                 ),
             )
-        if not builtin and lc.locality != "local" and state.cfg.security.locality_mode == "local_only":
+        if lc.engine == "service" and lc.locality != "local" and state.cfg.security.locality_mode == "local_only":
             state.requests_failed += 1
             return _json(422, error_body("the configured layout service is declared remote; refused under security.locality_mode=local_only", code="locality"))
         try:
@@ -1216,21 +1213,22 @@ async def ocr_endpoint(request: Request) -> Response:
                     raise
                 except Exception as e:  # noqa: BLE001 - a decoder error on a damaged image, not a gateway fault
                     raise ProtocolError(f"image cannot be decoded for layout analysis: {e.__class__.__name__}", status=400, code="invalid_request_error", param="image") from e
-                cropped = crop_regions(page, boxes, ocfg)
-                raise _LayoutDone
-            answer = bytearray()
-            async with httpx.AsyncClient(timeout=lc.timeout_s, follow_redirects=False) as hc:
-                async with hc.stream("POST", lc.url, json={**lc.request_extra, lc.image_field: req["layout_image"].split(",", 1)[1]}) as lr:
-                    if lr.status_code != 200:
-                        raise ValueError(f"HTTP {lr.status_code}")
-                    async for chunk in lr.aiter_bytes():
-                        answer += chunk
-                        if len(answer) > lc.max_response_bytes:
-                            raise ValueError(f"answer exceeds pipelines.ocr.layout.max_response_bytes={lc.max_response_bytes}")
-            boxes = parse_layout_boxes(json.loads(answer), lc.min_score, lc.max_boxes)
+            elif lc.engine == "onnx":
+                from .layout_onnx import detect
+
+                boxes = await detect(req["layout_image"], lc, state.layout_detector)
+            else:
+                answer = bytearray()
+                async with httpx.AsyncClient(timeout=lc.timeout_s, follow_redirects=False) as hc:
+                    async with hc.stream("POST", lc.url, json={**lc.request_extra, lc.image_field: req["layout_image"].split(",", 1)[1]}) as lr:
+                        if lr.status_code != 200:
+                            raise ValueError(f"HTTP {lr.status_code}")
+                        async for chunk in lr.aiter_bytes():
+                            answer += chunk
+                            if len(answer) > lc.max_response_bytes:
+                                raise ValueError(f"answer exceeds pipelines.ocr.layout.max_response_bytes={lc.max_response_bytes}")
+                boxes = parse_layout_boxes(json.loads(answer), lc.min_score, lc.max_boxes)
             cropped = crop_regions(page, boxes, ocfg)
-        except _LayoutDone:
-            pass
         except ProtocolError as e:
             state.requests_failed += 1
             return _json(e.status, e.body())
@@ -1240,13 +1238,15 @@ async def ocr_endpoint(request: Request) -> Response:
                 return _json(422, error_body(f"the built-in segmentation could not lay out this page: {redact(str(e))[:200]}", code="layout_regions"))
             return _json(502, error_body(f"layout service answer is unusable: {redact(str(e))[:200]}", code="layout_contract_violation"))
         req["regions"] = [r for r in cropped if not r.get("skipped")]
-        source = "the built-in segmentation found" if builtin else "the layout service reported"
+        source = {"builtin": "the built-in segmentation found", "onnx": "the ONNX detector found", "service": "the layout service reported"}[lc.engine]
         layout_info = {
-            "engine": "builtin-xycut" if builtin else "service",
+            "engine": "builtin-xycut" if builtin else lc.engine,
             "boxes": len(boxes),
             "recognised": len(req["regions"]),
             "skipped": [{"id": r["id"], "label": r["label"], "bbox": r["bbox"]} for r in cropped if r.get("skipped")],
         }
+        if lc.engine == "onnx":
+            layout_info["model_sha256"] = lc.onnx_sha256
         if builtin:
             layout_info["note"] = "classical segmentation: blocks and reading order only; regions are not classified (every block is recognised as text)"
         if not req["regions"] or len(req["regions"]) > ocfg.max_regions:

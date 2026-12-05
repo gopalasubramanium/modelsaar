@@ -181,3 +181,28 @@ absent, including on a second listing two seconds later. A repeat request comple
 The trial did not measure how many partial bytes Ollama reused. A mismatched pin on an existing
 tag produced 409 and preserved the tag. A new download ending at the wrong digest was withheld
 from discovery and routing. No model in an operator's existing store was modified.
+
+## Pinned ONNX layout and live recognition
+
+The development gateway on an Apple silicon Mac processed the same synthetic 904×260 page used in
+the classical and external layout checks (SHA-256 `c8b089ad37b367e8f6e6fb9240b828678e4bb087694f6f4f0e0f59cdb12926c7`).
+The operator supplied a
+[DocLayout-YOLO DocStructBench ONNX export](https://huggingface.co/moon-g/DocLayout-YOLO-DocStructBench-onnx/tree/57682d0e4bbbb03be153a92ab3aeb8d8d3ca9460)
+with SHA-256 `fece9af02f618b603ff7921ccec6861d13e7e1f9830e091dfb7e8ad9311e5b21`. It ran locally
+using ONNX Runtime's CPU provider. The package contains no pretrained weights.
+
+At `min_score: 0.25`, the gateway returned HTTP 200 and the three boxes below. Each coordinate
+matched a separate direct inference on the same graph within one pixel. GLM-OCR processed the actual
+crops on the GX10 in a temporary private Ollama 0.40.21 instance. Its manifest digest was
+`89d735dd9c07791953756edd275e5501464df61288b1cd5486c5c50c8c058b32`.
+
+| Detected class | Page box, nearest pixel | Recognised text |
+|---|---|---|
+| title | 36, 65, 295, 102 | ORANGE 4271 |
+| title | 523, 65, 775, 102 | PURPLE 8194 |
+| plain text | 524, 125, 726, 162 | BLUE 5630 |
+
+The page also contained GREEN 3852. The detector missed that line at this threshold. This single page
+establishes interoperability and coordinate mapping. A separate request using the same ONNX file with
+an intentionally incorrect SHA-256 returned HTTP 503 `layout_unavailable`. The fixture suite also
+checks that the OCR backend receives zero recognition calls on this refusal.

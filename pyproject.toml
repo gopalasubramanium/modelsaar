@@ -32,6 +32,7 @@ dependencies = [
 [project.optional-dependencies]
 # Only for POST /v1/ocr with "layout": true (cropping the regions a layout service reports).
 ocr-layout = ["pillow>=10"]
+layout-onnx = ["pillow>=10", "numpy>=1.24", "onnxruntime>=1.17", "onnx>=1.16"]
 video-frames = ["av>=14", "pillow>=10"]
 dev = [
   "av>=14",

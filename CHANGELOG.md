@@ -6,6 +6,8 @@ Work on the README's limitations and the first step of the expanded roadmap
 (`docs/roadmap-expanded.md`, issue #32). Defaults that change behaviour are called out; everything else is
 additive. Fixture-tested unless a live check is named.
 
+* OCR accepts `pipelines.ocr.layout.engine: onnx` with an operator-supplied DocStructBench model,
+  an absolute file path and a SHA-256 pin. Install `modelsaar[layout-onnx]` to enable the CPU detector.
 * **Pool memory budgets use resident evidence** (`resource_pools[].memory_evidence`, default `observed`;
   `estimate` restores 0.2.0). A resident model is counted at what Ollama `/api/ps` reports — `size` for
   `unified` pools, `size_vram` for `gpu` pools, `size − size_vram` for `cpu` pools — which includes the
