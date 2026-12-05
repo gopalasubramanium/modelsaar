@@ -408,6 +408,13 @@ class OcrLayoutConfig(StrictModel):
     OCR model recognises each one. The gateway runs no layout model itself. ``url`` is the full endpoint,
     e.g. a PaddleX-served PP-DocLayout model; the request is ``{<image_field>: <base64 image>}``."""
 
+    # "service" (default): ask the operator-run layout service at `url`. "builtin": classical page
+    # segmentation inside the gateway (layout_builtin.py; recursive X-Y cut, no model, no network call) —
+    # text blocks in reading order on clean upright pages, without region classification.
+    engine: Literal["service", "builtin"] = "service"
+    # builtin only: white space, in multiples of the typical line height, that separates paragraphs / columns.
+    builtin_paragraph_gap: float = Field(default=1.0, gt=0, le=20)
+    builtin_column_gap: float = Field(default=2.0, gt=0, le=40)
     url: str | None = None
     image_field: str = "image"
     # Extra JSON fields sent with every layout request, e.g. {"visualize": false} for a PaddleX-served

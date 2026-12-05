@@ -67,6 +67,12 @@ additive. Fixture-tested unless a live check is named.
   session hints are refused (`400 unsupported_routing_hint`). The deadline is wall clock: routing,
   admission waits and each upstream call run against what is left; a call cut in flight keeps an
   uncertain slot hold, and an eviction already started is never cancelled half-way.
+* **Built-in page segmentation for the OCR layout stage** (expanded roadmap E7, step 1;
+  `docs/pipelines.md`): `pipelines.ocr.layout.engine: builtin` finds text blocks and their reading order
+  on clean, upright pages with a classical recursive X-Y cut — no layout service, no model, no network
+  call. Every block is labelled `text` (regions are not classified) and the result says
+  `engine: builtin-xycut`. The decoded-page, box, region and crop bounds of the service path apply.
+  The default stays `service`; one engine is never substituted for the other.
 * **Docs:** README "Limitations" rewritten by kind (code, runtime, evidence, by design);
   `docs/roadmap-expanded.md` puts the formerly out-of-scope features on the roadmap with testable outcomes
   and a dependency order; `docs/roadmap-matrix.md` records the owner's live checks of 2026-12-05 per feature.

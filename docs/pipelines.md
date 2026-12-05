@@ -56,7 +56,7 @@ The gateway reports results; it takes no action on them.
 * Tasks map to the model's task-prefix prompt (`pipelines.ocr.task_prompts`; defaults `text` → `Text
   Recognition:`, `table` → `Table Recognition:`, `formula` → `Formula Recognition:`, as documented for
   GLM-OCR). `instruction` sends a free-form extraction instruction instead.
-* **Recognition is the gateway's part; layout is optional and external.** Send one image, or up to
+* **Recognition is the gateway's part; layout is optional.** Send one image, or up to
   `pipelines.ocr.max_regions` already-cropped regions, which are recognised one after another on one
   deployment and returned in order (`"layout_analysis": false`).
 * **Layout stage (`"layout": true`).** GLM-OCR's reference pipeline first runs a layout model
@@ -106,6 +106,39 @@ The gateway reports results; it takes no action on them.
   layout_contract_violation` / `422`) — nothing is guessed, and no recognition runs for a refused request.
   **Evidence:** `tests/test_ocr_layout.py` (9) against a scripted layout service in both shapes, with
   lowered limits for the bounds (no load test). No real PaddleX service or PP-DocLayout model was run.
+* **Layout without a service: the built-in segmentation (unreleased, after 0.2.0).** For clean pages the
+  gateway can find the blocks itself, with no model and no network call:
+
+  ```yaml
+  pipelines:
+    ocr:
+      layout:
+        engine: builtin            # default "service" (the stage above)
+        builtin_paragraph_gap: 1.0 # white band, in line heights, that separates two blocks
+        builtin_column_gap: 2.0    # white band, in line heights, that separates two columns
+  ```
+
+  It is a classical recursive X-Y cut on an ink mask (Otsu threshold; a dark page is inverted): a region
+  with a white vertical band through all of it is cut into columns; otherwise it is cut into horizontal
+  bands at white gaps of at least a paragraph gap, where neighbouring bands that share a gutter stay
+  together as one band of columns. Reading order follows the cuts: top to bottom, and inside a band of
+  columns each column to its end, left to right. Needs Pillow (`modelsaar[ocr-layout]`); the segmentation
+  runs off the event loop.
+
+  | it does | it does not |
+  |---|---|
+  | find text blocks separated by white space on upright, axis-aligned pages (typed or printed; one or more columns; a heading or full-width paragraph above, between or below bands of columns) | classify regions: every block is labelled `text` and recognised with the text prompt, so a table or formula is read as text and a figure is sent to the recogniser like any block |
+  | return them in reading order with pixel boxes | deskew, dewarp or denoise: a rotated scan, a photo of a page or text over a picture is cut badly or not at all |
+  | apply every bound of the service path (`max_page_pixels` before decoding, `max_boxes`, `max_regions`, crop budgets) | read right-to-left or vertical scripts in their order; follow text that wraps around a figure |
+
+  Every result says which engine ran: `"layout": {"engine": "builtin-xycut", "boxes": 5, "recognised": 5,
+  "note": "classical segmentation: …"}` (`"engine": "service"` for the stage above). More blocks than
+  `max_boxes`, or no block at all, is `422 layout_regions` — nothing is truncated or guessed. The two
+  engines are alternatives chosen in configuration; one is never substituted for the other at run time.
+  **Evidence:** `tests/test_layout_builtin.py` (8) on synthetic pages drawn with Pillow — bars and rendered
+  glyphs, one to three columns, aligned paragraph breaks, a dark page, the bounds, and `/v1/ocr` end to end
+  against a fixture recogniser. No scanned or photographed page and no real OCR model was run with it;
+  about 0.5 s for a 40-megapixel page on the build machine (one run, not a benchmark).
 * Images must be inline `data:image/…;base64` URLs (PNG, JPEG, WebP, GIF, BMP, TIFF) of at most
   `pipelines.ocr.max_image_bytes`. URLs, paths and PDFs are refused: the gateway fetches and rasterises
   nothing.
@@ -236,7 +269,8 @@ voting beat the best one on a real task has not been measured.
 
 ## Evidence and limits
 
-`tests/test_pipelines.py` (9), `tests/test_multimodal.py` (7), `tests/test_ocr_layout.py` (9) and
+`tests/test_pipelines.py` (9), `tests/test_multimodal.py` (7), `tests/test_ocr_layout.py` (9),
+`tests/test_layout_builtin.py` (8) and
 `tests/test_ensembles.py` (6): real HTTP against scripted fixture
 models that emulate the documented formats. GLM-OCR recognition and native image/audio embeddings have also been exercised on the GX10. Check the [roadmap matrix](roadmap-matrix.md) for the exact model, runtime and validation available for each endpoint.
 

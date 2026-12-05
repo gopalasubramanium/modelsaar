@@ -1155,6 +1155,10 @@ async def ensemble_endpoint(request: Request) -> Response:
     return _json(200, {**base, "decided": text is not None, "output_text": text, "finish_reason": finish, "synthesized_by": synth, "synthesizer_was_candidate": synth in {c["deployment"] for c in cands}}, headers)
 
 
+class _LayoutDone(Exception):
+    """Control flow only: the built-in layout engine produced its boxes; skip the service call."""
+
+
 async def ocr_endpoint(request: Request) -> Response:
     """``POST /v1/ocr``: recognition by an OCR-role vision model (task-prefix prompt + one inline image per
     region). No layout analysis, no fetching. Regions are processed one after another under admission."""
@@ -1173,14 +1177,36 @@ async def ocr_endpoint(request: Request) -> Response:
     if req.get("layout_image"):
         # Layout stage: ask the operator-configured layout service for the regions, crop them here.
         lc = ocfg.layout
-        if not lc.url:
+        builtin = lc.engine == "builtin"
+        if not builtin and not lc.url:
             state.requests_failed += 1
-            return _json(501, error_body("layout=true needs an operator-run layout service (pipelines.ocr.layout.url); the gateway runs no layout model itself", code="layout_unavailable"))
-        if lc.locality != "local" and state.cfg.security.locality_mode == "local_only":
+            return _json(
+                501,
+                error_body(
+                    "layout=true needs either an operator-run layout service (pipelines.ocr.layout.url) or the built-in "
+                    "segmentation (pipelines.ocr.layout.engine: builtin); the gateway runs no layout model itself",
+                    code="layout_unavailable",
+                ),
+            )
+        if not builtin and lc.locality != "local" and state.cfg.security.locality_mode == "local_only":
             state.requests_failed += 1
             return _json(422, error_body("the configured layout service is declared remote; refused under security.locality_mode=local_only", code="locality"))
         try:
             page = open_page(req["layout_image"], ocfg)  # header only: an oversized page is refused before any decode or call
+            if builtin:
+                # Classical segmentation inside the gateway: no model, no network call. The page passed the
+                # decoded-size limit above; the crop budgets below apply as for a service's boxes.
+                from .layout_builtin import segment
+
+                try:
+                    # CPU work on a page of up to max_page_pixels: off the event loop.
+                    boxes = await asyncio.to_thread(segment, page, lc.max_boxes, lc.builtin_paragraph_gap, lc.builtin_column_gap)
+                except ValueError:
+                    raise
+                except Exception as e:  # noqa: BLE001 - a decoder error on a damaged image, not a gateway fault
+                    raise ProtocolError(f"image cannot be decoded for layout analysis: {e.__class__.__name__}", status=400, code="invalid_request_error", param="image") from e
+                cropped = crop_regions(page, boxes, ocfg)
+                raise _LayoutDone
             answer = bytearray()
             async with httpx.AsyncClient(timeout=lc.timeout_s, follow_redirects=False) as hc:
                 async with hc.stream("POST", lc.url, json={**lc.request_extra, lc.image_field: req["layout_image"].split(",", 1)[1]}) as lr:
@@ -1192,17 +1218,29 @@ async def ocr_endpoint(request: Request) -> Response:
                             raise ValueError(f"answer exceeds pipelines.ocr.layout.max_response_bytes={lc.max_response_bytes}")
             boxes = parse_layout_boxes(json.loads(answer), lc.min_score, lc.max_boxes)
             cropped = crop_regions(page, boxes, ocfg)
+        except _LayoutDone:
+            pass
         except ProtocolError as e:
             state.requests_failed += 1
             return _json(e.status, e.body())
         except (httpx.HTTPError, ValueError) as e:
             state.requests_failed += 1
+            if builtin:
+                return _json(422, error_body(f"the built-in segmentation could not lay out this page: {redact(str(e))[:200]}", code="layout_regions"))
             return _json(502, error_body(f"layout service answer is unusable: {redact(str(e))[:200]}", code="layout_contract_violation"))
         req["regions"] = [r for r in cropped if not r.get("skipped")]
-        layout_info = {"boxes": len(boxes), "recognised": len(req["regions"]), "skipped": [{"id": r["id"], "label": r["label"], "bbox": r["bbox"]} for r in cropped if r.get("skipped")]}
+        source = "the built-in segmentation found" if builtin else "the layout service reported"
+        layout_info = {
+            "engine": "builtin-xycut" if builtin else "service",
+            "boxes": len(boxes),
+            "recognised": len(req["regions"]),
+            "skipped": [{"id": r["id"], "label": r["label"], "bbox": r["bbox"]} for r in cropped if r.get("skipped")],
+        }
+        if builtin:
+            layout_info["note"] = "classical segmentation: blocks and reading order only; regions are not classified (every block is recognised as text)"
         if not req["regions"] or len(req["regions"]) > ocfg.max_regions:
             state.requests_failed += 1
-            why = "the layout service reported no recognisable region" if not req["regions"] else f"the layout service reported {len(req['regions'])} regions; the limit is pipelines.ocr.max_regions={ocfg.max_regions}"
+            why = f"{source} no recognisable region" if not req["regions"] else f"{source} {len(req['regions'])} regions; the limit is pipelines.ocr.max_regions={ocfg.max_regions}"
             return _json(422 if not req["regions"] else 413, error_body(why, code="layout_regions", modelsaar={"layout": layout_info}))
     try:
         dec = router.route_role("ocr", "ocr", req["model"], ocr_chat_body(req["model"], req["regions"][0], ocfg), True, f"ocr:{len(req['regions'])} region(s){' after layout' if layout_info else ''}")

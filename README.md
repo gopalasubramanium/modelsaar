@@ -263,11 +263,16 @@ replaces them with measurements on your hardware, per deployment fingerprint. *(
 `modelsaar measurements` shows, per deployment and task, whether routing is using a measurement (and on
 how many samples), a prior, or nothing.
 
-**Not built yet — on the roadmap, not refused by design.** Hosted tools, a Conversations API, a layout
-model run by the gateway, free-text ensembles, a cluster scheduler, opt-in automatic eviction and
-downloads, and routes for multimodal embeddings and video where Ollama's OpenAI layer has no transport:
-[docs/roadmap-expanded.md](docs/roadmap-expanded.md) gives each a testable outcome and its place in the
-dependency order.
+**Built after 0.2.0 — on `main`, unreleased, each off by default.** Image and audio embeddings through
+Ollama's native API, automatic eviction of idle models, a Conversations API, free-text ensembles
+(`POST /v1/ensemble`) and a built-in page segmentation for the OCR layout stage (blocks and reading order
+on clean pages; no model, no region classes). Fixture-tested; the roadmap matrix says which of them the
+owner has also run on real models.
+
+**Not built yet — on the roadmap, not refused by design.** Hosted tools, a layout *model* run by the
+gateway, a cluster scheduler, opt-in model downloads, and a route for video where Ollama's OpenAI layer
+has no transport: [docs/roadmap-expanded.md](docs/roadmap-expanded.md) gives each a testable outcome and
+its place in the dependency order.
 
 **Fixed by design** (the trust model, not a to-do): the gateway never fetches remote media, never runs
 model-written code on the host, never executes arbitrary commands, never substitutes a backend silently,
