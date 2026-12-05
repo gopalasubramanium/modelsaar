@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=18614e43">
+<link rel="stylesheet" href="/assets/site.css?v=4ba87991">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Changelog", "description": "What changed in each ModelSaar revision.", "url": "https://modelsaar.com/docs/changelog/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Changelog", "item": "https://modelsaar.com/docs/changelog/"}]}</script>
 </head>
 <body>
@@ -49,7 +49,64 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 </header>
 <main id="main" class="docs">
 <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Changelog</li></ol></nav>
-<article class="doc"><header class="doc-head"><h1>Changelog</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/18614e438388f1db968d05c68febe7a8dbd75d74/CHANGELOG.md"><code>CHANGELOG.md</code></a> at commit <code>18614e438388</code>. The repository file is authoritative.</p></header><h2 id="100">1.0.0</h2>
+<article class="doc"><header class="doc-head"><h1>Changelog</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/4ba879915d56317530e1396b41c39d8c51908bc1/CHANGELOG.md"><code>CHANGELOG.md</code></a> at commit <code>4ba879915d56</code>. The repository file is authoritative.</p></header><h2 id="110">1.1.0</h2>
+<p>Two additions, both backward compatible; a 1.0 configuration runs unchanged. An admin console shows
+what the gateway is doing and why each request went where it went, and research requests are recognised
+and ranked on evidence you import. <a href="/docs/releases/v1.1.0/">Release notes</a> ·
+<a href="/docs/stable-contract/#2-upgrading">upgrading from 1.0 and rolling back</a>.</p>
+<ul>
+<li><strong>Admin console at <code>/admin/ui</code></strong> with three views (<a href="/docs/admin-console/">docs</a>). <em>Dashboard</em>: health
+  with its reasons, the running version and — only when the installation proves it — the commit, request,
+  error and latency summaries with their window and coverage, and each deployment's context, residency
+  and queue. <em>Requests &amp; Logs</em>: recent requests with filters and lookup by request id, and for each one an
+  explanation in sentences of why that deployment answered, what the alternatives were and why others
+  were not eligible, with every figure labelled as measured, learned, borrowed, a prior, a heuristic or
+  an operational estimate; research trial counts and structured tool calls are stated only where they
+  exist. A dry run explains a request without sending anything anywhere. <em>Settings</em>: the effective
+  configuration without secrets, and an allowlist of ten routing settings plus alias profiles that can be
+  previewed (optionally against a sample request, routed under the running and the proposed settings),
+  applied on explicit confirmation and undone. A change applies to new requests at once; it is written to
+  <code>config.yaml</code> atomically with a backup beside it (<strong>comments in the file are not preserved</strong>; they stay
+  in the backup), and refused if the configuration changed since the preview or the file was edited by
+  hand. Authentication is the admin key in a header, kept in the browser tab only; there is no cookie.
+  The previous status page is at <code>/admin/ui/classic</code>. The console and <code>/admin/console/*</code> are not part of
+  the stable contract.</li>
+<li>
+<p>Decision records gain <code>response</code> for dispatched requests: how the answer ended, how many structured
+  tool calls it carried and their function names (never arguments or content).</p>
+</li>
+<li>
+<p><strong>Fixed: an explicit research request from an agent client was routed as coding work.</strong> Reported from
+  production: "do deep web research on Bitcoin", sent by Hermes with its tool list, system prompt and
+  earlier coding turns, was classified <code>coding</code> and answered by the deployment that ranks first for code.
+  <strong>Behaviour change:</strong> explicit research or sourcing intent in the <em>current user message</em> ("do deep web
+  research on …", "search the web for …", "… with sources", "please research …") now gives the request the
+  new task label <code>research</code>, which outranks what the tool list, the system prompt and earlier turns
+  suggest, and whose quality is judged on research evidence alone (no agent or coding prior is blended
+  in). A message that is also a coding request stays one (research is listed as a part); a research
+  sentence that is only quoted — in quotation marks, code or a block quote — is not an intent; every other
+  request is classified exactly as before. <code>routing.research.detect: false</code> restores the 1.0.0
+  classification. (<a href="/docs/routing/#research-requests-routingresearch">routing</a>)</p>
+</li>
+<li><strong>Research requests are ranked on measured search execution and citation accuracy — yours.</strong> New
+  <code>modelsaar research template | import | check | remove</code>: import counts from your own web-research trials
+  of a deployment (trials, trials in which a fresh search was executed, claims checked against their cited
+  source, claims supported; preferably one record per trial). The counts are bound to the deployment's
+  fingerprint and stored in the existing measurements table. The joint score used for ranking is the mean
+  per-trial <code>supported/checked</code> of trials that searched (0 for the others), or the operator's pass count,
+  or — from totals only — the product of the two rates, labelled as such. A measurement is used only while
+  it is for the current fingerprint, from at least <code>min_trials</code> (5) trials, with both components, and
+  younger than <code>max_age_days</code> (30); otherwise the deployment is ranked on its labelled prior and the
+  decision record says which of <code>missing</code>, <code>other_fingerprint</code>, <code>stale</code>, <code>thin</code>, <code>incomplete</code>, <code>invalid</code>
+  applies. No numbers ship for any model, no model name is special-cased, and research counts are never
+  used as evidence for another task (nor another task's measurement for research).</li>
+<li>Decision records gain <code>requirements.research</code>, <code>research</code> and per-candidate <code>research</code> (components with
+  counts, 95 % intervals, age, status). <code>modelsaar measurements</code> shows the <code>research</code> column.</li>
+<li>Opt-in <code>routing.research.override_session_pin</code> (default off): a new research turn in a session pinned to
+  another deployment may follow a usable research measurement. Tool round trips, continuations and — by
+  default — pinned sessions stay where they are.</li>
+</ul>
+<h2 id="100">1.0.0</h2>
 <p>See the <a href="/docs/releases/v1.0.0/">stable release and compatibility contract</a> for native platform coverage, agent-client verification, routing changes and rollback.</p>
 <p>Routing for slow and saturated deployments, native Linux, macOS and Windows checks, and the documents an
 operator needs to depend on a release. Upgrading needs no configuration change:
@@ -582,7 +639,7 @@ served context, <code>eval --deployments</code> subset filter.</p></article>
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/18614e438388f1db968d05c68febe7a8dbd75d74">18614e438388</a> on 2026-12-05. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.0.0">v1.0.0</a> (commit 7f2317246c55), which the installer pins.</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/4ba879915d56317530e1396b41c39d8c51908bc1">4ba879915d56</a> on 2026-12-05. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.1.0">v1.1.0</a> (commit a1a541ba6eed), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -594,6 +651,6 @@ served context, <code>eval --deployments</code> subset filter.</p></article>
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=18614e43" defer></script>
+<script src="/assets/site.js?v=4ba87991" defer></script>
 </body>
 </html>

@@ -43,7 +43,7 @@
 set -eu
 
 REPO="https://github.com/gopalasubramanium/modelsaar"
-REF="${MODELSAAR_REF:-7f2317246c554eea123a7deffe300249bbf5d8b1}"
+REF="${MODELSAAR_REF:-a1a541ba6eeda39b5c82f81afa1b4786ce2767bc}"
 PORT="${MODELSAAR_PORT:-8484}"
 HOME_DIR="${MODELSAAR_HOME:-$HOME/.modelsaar}"
 RUNTIME="${MODELSAAR_RUNTIME_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/modelsaar}"

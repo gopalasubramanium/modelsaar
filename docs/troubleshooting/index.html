@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=18614e43">
+<link rel="stylesheet" href="/assets/site.css?v=4ba87991">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Troubleshooting", "description": "Common failures when installing or running ModelSaar and what to do about them.", "url": "https://modelsaar.com/docs/troubleshooting/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Troubleshooting", "item": "https://modelsaar.com/docs/troubleshooting/"}]}</script>
 </head>
 <body>
@@ -49,7 +49,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 </header>
 <main id="main" class="docs">
 <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Troubleshooting</li></ol></nav>
-<article class="doc"><header class="doc-head"><h1>Troubleshooting</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/18614e438388f1db968d05c68febe7a8dbd75d74/docs/troubleshooting.md"><code>docs/troubleshooting.md</code></a> at commit <code>18614e438388</code>. The repository file is authoritative.</p></header><p>Start with <code>modelsaar doctor</code> — it checks most of the items below and prints a remedy per finding.</p>
+<article class="doc"><header class="doc-head"><h1>Troubleshooting</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/4ba879915d56317530e1396b41c39d8c51908bc1/docs/troubleshooting.md"><code>docs/troubleshooting.md</code></a> at commit <code>4ba879915d56</code>. The repository file is authoritative.</p></header><p>Start with <code>modelsaar doctor</code> — it checks most of the items below and prints a remedy per finding.</p>
 <table tabindex="0">
 <thead>
 <tr>
@@ -118,6 +118,21 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <td><code>422 … locality policy local_only</code></td>
 <td>model is cloud-forwarded (<code>:cloud</code>) or backend declared remote</td>
 <td>pull a local model, or deliberately set <code>security.locality_mode: allow_remote</code></td>
+</tr>
+<tr>
+<td>a research request ("do deep web research on …") from an agent client went to the coding model</td>
+<td>before the <code>research</code> label existed it was classified from the client's tool list and history. Now: check <code>modelsaar explain --file &lt;request.json&gt;</code> — <code>task=research</code>? If so, the choice rests on evidence: <code>modelsaar research check</code></td>
+<td>import your own trial counts for each deployment you want compared (<code>modelsaar research template</code> / <code>import</code>); an unmeasured deployment is ranked on its prior (<a href="/docs/routing/#research-requests-routingresearch">routing</a>)</td>
+</tr>
+<tr>
+<td><code>modelsaar research check</code> says <code>stale</code>, <code>thin</code>, <code>incomplete</code> or <code>other_fingerprint</code></td>
+<td>the imported counts are older than <code>routing.research.max_age_days</code>, from fewer than <code>min_trials</code> trials, have no checked claims, or belong to a model that was since replaced</td>
+<td>run the trials again and import; or change the two limits deliberately</td>
+</tr>
+<tr>
+<td>a research turn stayed on the pinned deployment</td>
+<td>a pinned session stays by default. With <code>routing.research.override_session_pin: true</code> a pin yields to a <em>usable</em> research measurement of another eligible deployment, on a new user turn; the decision's <code>research.session_pin</code> says which condition was not met</td>
+<td>start a new conversation, or turn the option on</td>
 </tr>
 <tr>
 <td><code>503 wait_budget_exceeded</code></td>
@@ -204,6 +219,31 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <td>a corrupt entry in uv's wheel cache (seen on macOS)</td>
 <td><code>uv cache clean httpcore</code> (or <code>UV_NO_CACHE=1 uv tool install --force …</code>), then re-run the installer</td>
 </tr>
+<tr>
+<td>Admin console: "Settings are read-only right now"</td>
+<td><code>config.yaml</code> was edited after the gateway started, or the file or its folder is not writable by the gateway, or the gateway was not started from a file</td>
+<td>restart the gateway (or restore the file) so that the file and the running configuration agree; make the file and folder writable by the gateway's user; see <a href="/docs/admin-console/#preview-apply-undo">admin console</a></td>
+</tr>
+<tr>
+<td>Admin console: applying gives "the configuration changed since this preview"</td>
+<td>another admin applied a change in between</td>
+<td>the page has reloaded the current settings; preview again</td>
+</tr>
+<tr>
+<td>Admin console: "would alter other settings as well"</td>
+<td>the file leaves a section unstated (for instance <code>aliases</code>) and writing one key under it would replace the built-in defaults of that section</td>
+<td>make the change in <code>config.yaml</code> by hand and restart</td>
+</tr>
+<tr>
+<td>Admin console: no commit under "Running build"</td>
+<td>the installation records none (a wheel or sdist from an index), or the recorded source is not an immutable commit of the canonical repository</td>
+<td>expected; the version is always shown. Installs from a git checkout, a VCS URL or the installer's pinned archive show the commit</td>
+</tr>
+<tr>
+<td>Admin console signs out on reload in another tab</td>
+<td>the admin key is kept per browser tab on purpose</td>
+<td>enter the key in that tab</td>
+</tr>
 </tbody>
 </table>
 <p>Logs: <code>modelsaar serve</code> prints warnings only; set <code>observability.log_level: DEBUG</code> for more (still no
@@ -214,7 +254,7 @@ prompt content unless <code>security.log_prompts: true</code>, which is for debu
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/18614e438388f1db968d05c68febe7a8dbd75d74">18614e438388</a> on 2026-12-05. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.0.0">v1.0.0</a> (commit 7f2317246c55), which the installer pins.</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/4ba879915d56317530e1396b41c39d8c51908bc1">4ba879915d56</a> on 2026-12-05. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.1.0">v1.1.0</a> (commit a1a541ba6eed), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -226,6 +266,6 @@ prompt content unless <code>security.log_prompts: true</code>, which is for debu
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=18614e43" defer></script>
+<script src="/assets/site.js?v=4ba87991" defer></script>
 </body>
 </html>

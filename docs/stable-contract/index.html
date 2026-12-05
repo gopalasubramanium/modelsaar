@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=18614e43">
+<link rel="stylesheet" href="/assets/site.css?v=4ba87991">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Stable contract, upgrading, evidence", "description": "What keeps working within a major version, what changes when upgrading from 0.3.x, and what each kind of evidence does and does not establish.", "url": "https://modelsaar.com/docs/stable-contract/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Stable contract, upgrading, evidence", "item": "https://modelsaar.com/docs/stable-contract/"}]}</script>
 </head>
 <body>
@@ -49,7 +49,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 </header>
 <main id="main" class="docs">
 <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Stable contract, upgrading, evidence</li></ol></nav>
-<article class="doc"><header class="doc-head"><h1>Stable contract, upgrading, evidence</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/18614e438388f1db968d05c68febe7a8dbd75d74/docs/stable-contract.md"><code>docs/stable-contract.md</code></a> at commit <code>18614e438388</code>. The repository file is authoritative.</p></header><p>Three things an operator needs before depending on a release: what will keep working, what changes on
+<article class="doc"><header class="doc-head"><h1>Stable contract, upgrading, evidence</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/4ba879915d56317530e1396b41c39d8c51908bc1/docs/stable-contract.md"><code>docs/stable-contract.md</code></a> at commit <code>4ba879915d56</code>. The repository file is authoritative.</p></header><p>Three things an operator needs before depending on a release: what will keep working, what changes on
 upgrade, and what each claim in these docs is actually based on.</p>
 <h2 id="1-the-contract">1. The contract</h2>
 <p>"Stable" means: within a major version these keep their meaning. Fields, endpoints, commands and
@@ -91,7 +91,7 @@ in the <a href="/docs/changelog/">changelog</a>. Clients and scripts should igno
 </tr>
 <tr>
 <td>Decision record</td>
-<td>the fields in <a href="/docs/routing/#f-decision-record">routing § F</a> and the <code>load</code>, <code>budget</code>, <code>timing</code> objects; <code>GET /admin/decisions[/{id}]</code>, <code>modelsaar decisions</code>, <code>modelsaar explain</code></td>
+<td>the fields in <a href="/docs/routing/#f-decision-record">routing § F</a> and the <code>load</code>, <code>budget</code>, <code>timing</code>, <code>research</code> objects; <code>GET /admin/decisions[/{id}]</code>, <code>modelsaar decisions</code>, <code>modelsaar explain</code></td>
 </tr>
 <tr>
 <td>Configuration</td>
@@ -99,7 +99,7 @@ in the <a href="/docs/changelog/">changelog</a>. Clients and scripts should igno
 </tr>
 <tr>
 <td>CLI</td>
-<td>the commands <code>init</code>, <code>discover</code>, <code>serve</code>, <code>status</code>, <code>doctor</code>, <code>test</code>, <code>explain</code>, <code>decisions</code>, <code>keys</code>, <code>config</code>, <code>client-config</code>, <code>probe</code>, <code>uninstall</code>, their documented options, and exit status 0 for success, non-zero for failure</td>
+<td>the commands <code>init</code>, <code>discover</code>, <code>serve</code>, <code>status</code>, <code>doctor</code>, <code>test</code>, <code>explain</code>, <code>decisions</code>, <code>keys</code>, <code>config</code>, <code>client-config</code>, <code>probe</code>, <code>research</code>, <code>uninstall</code>, their documented options, and exit status 0 for success, non-zero for failure</td>
 </tr>
 <tr>
 <td>Defaults that protect you</td>
@@ -166,22 +166,82 @@ follow the same additive rule: Responses and Conversations, Anthropic Messages
 (<a href="/docs/cascades-and-learning/">cascades and learning</a>); managed lifecycle, eviction and downloads
 (<a href="/docs/lifecycle/">lifecycle</a>); hosted tools (<a href="/docs/hosted-tools/">hosted tools</a>); cluster jobs and placement
 (<a href="/docs/roadmap-expanded/">expanded roadmap</a>); <code>routing.load.mode: prefer</code> and time budgets
-(<a href="/docs/routing/#slow-and-saturated-deployments-routingload-time-budgets">routing</a>).</p>
+(<a href="/docs/routing/#slow-and-saturated-deployments-routingload-time-budgets">routing</a>); imported research measurements and
+<code>routing.research.override_session_pin</code> (<a href="/docs/routing/#research-requests-routingresearch">routing</a>).</p>
 <h3 id="not-a-contract">Not a contract</h3>
 <ul>
 <li>The wording of human-readable output: CLI text, log lines, <code>reasons</code>, <code>why</code>, <code>queue</code>, error <code>message</code>.
   Parse the structured fields.</li>
 <li>The numbers in estimates, scores and observed latency, and therefore which deployment a given request
   lands on when several qualify. The <em>rules</em> are the contract; the outcome depends on your evidence and load.</li>
-<li><code>/admin/ui</code>, the SQLite state file's schema, the Python modules (<code>modelsaar.*</code> is not a library API),
+<li><code>/admin/ui</code> and the <code>/admin/console/*</code> endpoints behind it (<a href="/docs/admin-console/">admin console</a>), the SQLite state file's schema, the Python modules (<code>modelsaar.*</code> is not a library API),
   the fixture backend (<code>modelsaar.testing</code>), <code>scripts/</code>.</li>
 <li>Values labelled as heuristics or priors (<code>size-heuristic</code>, <code>uncalibrated</code>, <code>prior:*</code>).</li>
 </ul>
-<h2 id="2-upgrading-from-03x">2. Upgrading from 0.3.x</h2>
+<h2 id="2-upgrading">2. Upgrading</h2>
 <p>No configuration change is needed and none is made for you. Upgrade as before
 (<a href="/docs/installation/#upgrade">installation</a>); your <code>config.yaml</code>, key files and state are kept — CI checks
-exactly that on Linux, macOS and Windows by installing 0.3.0, initialising it, and installing the new build
-over it (<a href="/docs/platforms/">platforms</a>).</p>
+exactly that on Linux, macOS and Windows by installing the previous release (1.0.0, and separately 0.3.0),
+initialising it, and installing the new build over it (<a href="/docs/platforms/">platforms</a>).</p>
+<h3 id="from-10x-to-11">From 1.0.x to 1.1</h3>
+<p>What is different after the upgrade, without touching the configuration:</p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>area</th>
+<th>1.0.x</th>
+<th>1.1</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A request whose current user message states research or sourcing intent ("do deep web research on …", "… with sources")</td>
+<td>classified from the tool list, system prompt and history, often <code>coding</code> or <code>agent</code></td>
+<td><strong>Behaviour change:</strong> labelled <code>research</code>; ranked on imported research measurements where they exist, otherwise on each deployment's general prior — so it can go to a different deployment. <code>routing.research.detect: false</code> restores the 1.0 classification</td>
+</tr>
+<tr>
+<td>Every other request</td>
+<td>—</td>
+<td>unchanged</td>
+</tr>
+<tr>
+<td><code>/admin/ui</code></td>
+<td>one status page</td>
+<td>the <a href="/docs/admin-console/">admin console</a>; the earlier page is at <code>/admin/ui/classic</code> (neither is a contract surface)</td>
+</tr>
+<tr>
+<td>Decision records</td>
+<td>—</td>
+<td>new <code>research</code>, <code>requirements.research</code>, per-candidate <code>research</code>, and <code>response</code> (how the answer ended, the number of structured tool calls and their function names)</td>
+</tr>
+<tr>
+<td>CLI</td>
+<td>—</td>
+<td>new <code>modelsaar research template / import / check / remove</code>; <code>modelsaar measurements</code> shows a <code>research</code> column</td>
+</tr>
+<tr>
+<td><code>config.yaml</code> written by <code>modelsaar init</code></td>
+<td>—</td>
+<td>contains the new <code>routing.research</code> section with its defaults. A file written by 1.0 is not touched by the upgrade</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Rolling back to 1.0.x.</strong> Do these two things first, then reinstall 1.0.0
+(<a href="/docs/installation/#rollback">installation</a>):</p>
+<ol>
+<li>While still on 1.1, remove imported research measurements: <code>modelsaar research remove &lt;deployment&gt;</code> for
+   each deployment <code>modelsaar research check</code> lists (keep your trial files to import them again later).
+   1.0 does not know the <code>research</code> label; it would show such a measurement as "another task was measured"
+   and borrow it as weak evidence for every other task.</li>
+<li>Remove the <code>routing.research</code> section from <code>config.yaml</code> if it is there: 1.0 refuses configuration keys
+   it does not know. It is there if the file was created by 1.1's <code>modelsaar init</code>, if you added it, or if
+   you changed one of the research settings in the admin console (the console writes the keys it changes).</li>
+</ol>
+<p>Nothing else needs undoing: the state file's schema is unchanged, the console's change history is a value
+1.0 never reads, and <code>config.yaml.bak-&lt;time&gt;</code> files are ordinary copies of your earlier configuration.
+Both steps were run by hand once for this release (1.0.0 from PyPI over a home used by the 1.1.0 wheel,
+against the fixture backend); they are not part of CI.</p>
+<h3 id="from-03x">From 0.3.x <a id="2-upgrading-from-03x"></a></h3>
 <p>What is different after the upgrade, without touching the configuration:</p>
 <table tabindex="0">
 <thead>
@@ -242,7 +302,7 @@ over it (<a href="/docs/platforms/">platforms</a>).</p>
 <p>To use the new routing: read <code>modelsaar decisions</code> for <code>would_move</code> entries, then set
 <code>routing.load.mode: prefer</code> and, if you want bounded waiting, <code>aliases.&lt;name&gt;.budget</code>
 (<a href="/docs/routing/#slow-and-saturated-deployments-routingload-time-budgets">routing</a>). Restart the gateway.</p>
-<p><strong>Rolling back to 0.3.x.</strong> Reinstall it (<a href="/docs/installation/#rollback">installation</a>). If you added
+<p><strong>Rolling back to 0.3.x.</strong> Follow the two steps for 1.0.x above, then reinstall it (<a href="/docs/installation/#rollback">installation</a>). If you added
 <code>routing.load</code> or an alias <code>budget</code>, remove them first: 0.3.x refuses configuration keys it does not know.
 Nothing else needs undoing — observed latency is kept in memory only and the state file's schema is unchanged.</p>
 <h2 id="3-what-the-evidence-covers">3. What the evidence covers</h2>
@@ -290,7 +350,7 @@ Nothing else needs undoing — observed latency is kept in memory only and the s
   capacity limits hold, for streams and cancelled streams, and for cluster jobs. The latencies in those
   tests are produced by the fixture on purpose. Whether <code>prefer</code> improves response times on your
   machines is not established by them; <code>observe</code> is the default so that you can see it first. Live runs
-  are listed in the <a href="/docs/roadmap-matrix/">acceptance matrix</a>, including a <a href="https://github.com/gopalasubramanium/modelsaar/blob/18614e438388f1db968d05c68febe7a8dbd75d74/docs/live-runs/2026-12-05-load-routing/README.md">two-host comparison</a>.</li>
+  are listed in the <a href="/docs/roadmap-matrix/">acceptance matrix</a>, including a <a href="https://github.com/gopalasubramanium/modelsaar/blob/4ba879915d56317530e1396b41c39d8c51908bc1/docs/live-runs/2026-12-05-load-routing/README.md">two-host comparison</a>.</li>
 <li><strong>Estimates</strong> are computed from recent requests through this gateway and the admission state at one
   instant. They are not guarantees, not benchmarks, and reset on restart.</li>
 <li><strong>Windows, macOS, Linux:</strong> installed entry point plus the full fixture suite on GitHub-hosted runners
@@ -304,7 +364,7 @@ design with the code as it is.</p></article>
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/18614e438388f1db968d05c68febe7a8dbd75d74">18614e438388</a> on 2026-12-05. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.0.0">v1.0.0</a> (commit 7f2317246c55), which the installer pins.</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/4ba879915d56317530e1396b41c39d8c51908bc1">4ba879915d56</a> on 2026-12-05. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.1.0">v1.1.0</a> (commit a1a541ba6eed), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -316,6 +376,6 @@ design with the code as it is.</p></article>
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=18614e43" defer></script>
+<script src="/assets/site.js?v=4ba87991" defer></script>
 </body>
 </html>

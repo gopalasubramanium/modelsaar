@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=18614e43">
+<link rel="stylesheet" href="/assets/site.css?v=4ba87991">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Roadmap (repository)", "description": "Planned work as recorded in the repository.", "url": "https://modelsaar.com/docs/roadmap-detail/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Roadmap (repository)", "item": "https://modelsaar.com/docs/roadmap-detail/"}]}</script>
 </head>
 <body>
@@ -49,8 +49,11 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 </header>
 <main id="main" class="docs">
 <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Roadmap (repository)</li></ol></nav>
-<article class="doc"><header class="doc-head"><h1>Roadmap (repository)</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/18614e438388f1db968d05c68febe7a8dbd75d74/docs/roadmap.md"><code>docs/roadmap.md</code></a> at commit <code>18614e438388</code>. The repository file is authoritative.</p></header><h2 id="current-delivery-2026-12-05">Current delivery, 2026-12-05</h2>
-<p>The <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.0.0">1.0.0 release</a> is available through the public installer, PyPI and the container registry. <a href="/docs/releases/v1.0.0/">Release notes</a> describe upgrade and rollback. The <a href="/docs/roadmap-matrix/">acceptance matrix</a> records implementation, live checks and remaining hardware coverage for each roadmap item.</p>
+<article class="doc"><header class="doc-head"><h1>Roadmap (repository)</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/4ba879915d56317530e1396b41c39d8c51908bc1/docs/roadmap.md"><code>docs/roadmap.md</code></a> at commit <code>4ba879915d56</code>. The repository file is authoritative.</p></header><h2 id="current-delivery-2026-12-06">Current delivery, 2026-12-06</h2>
+<p>The <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.1.0">1.1.0 release</a> adds the <a href="/docs/admin-console/">admin console</a> and research routing on imported evidence to 1.0; it is distributed through PyPI and the container registry, and through the public installer once its pin names this release (the <a href="https://modelsaar.com/get-started/">get-started page</a> shows the pinned commit). <a href="/docs/releases/v1.1.0/">Release notes</a> describe upgrade and rollback. The <a href="/docs/roadmap-matrix/">acceptance matrix</a> records implementation, live checks and remaining hardware coverage for each roadmap item.</p>
+<p>In version 1.1 (PRs #64, #65): research requests recognised from the current user message and ranked on
+operator-imported search-execution and citation-accuracy counts
+(<a href="/docs/routing/#research-requests-routingresearch">routing</a>), and the admin console at <code>/admin/ui</code>.</p>
 <p>In version 1.0 (PR #58): latency- and load-aware selection with time budgets
 (<a href="/docs/routing/#slow-and-saturated-deployments-routingload-time-budgets">routing</a>), native Linux, macOS and
 Windows checks (<a href="/docs/platforms/">platforms</a>), the <a href="/docs/stable-contract/">stable contract</a>, and a comparison of
@@ -73,7 +76,7 @@ the original design with the code (<a href="/docs/roadmap-matrix/">acceptance ma
 <p>At the October baseline, the published benchmark used scorer <code>2026.10.11-2</code> at an earlier
 revision; the optional live classifier was disabled; real-model embeddings, vLLM/llama.cpp backends and
 the other client workflows were unverified, and the macOS code-evaluation profile awaited verification.
-See the <a href="https://github.com/gopalasubramanium/modelsaar/blob/18614e438388f1db968d05c68febe7a8dbd75d74/docs/live-runs/2026-12-05-gateway-capabilities/README.md">current hardware results</a> and the
+See the <a href="https://github.com/gopalasubramanium/modelsaar/blob/4ba879915d56317530e1396b41c39d8c51908bc1/docs/live-runs/2026-12-05-gateway-capabilities/README.md">current hardware results</a> and the
 <a href="/docs/evaluation/">operator evaluation guide</a> for subsequent checks.</p>
 <h2 id="measured-routing-quality-completed-october-2026">Measured Routing Quality, completed October 2026</h2>
 <p>Stages A–C ran on the GX10. The accepted four-model run routed 30 of 32 held-out tasks successfully. The later eight-model run chose the same model as the fixed-strong baseline on every task. See the <a href="https://modelsaar.com/benchmarks/">results and limitations</a>.</p>
@@ -110,16 +113,16 @@ See the <a href="https://github.com/gopalasubramanium/modelsaar/blob/18614e43838
   a cluster scheduler, opt-in model eviction and downloads, routes for video and multimodal embeddings where
   Ollama has no transport. Still excluded by design: background Responses, exploration (bandits) in
   learning, running commands, fetching remote media, silent backend substitution.</li>
-<li><a href="https://pypi.org/project/modelsaar/1.0.0/">PyPI package</a> and public Linux container images for amd64 and arm64.</li>
+<li><a href="https://pypi.org/project/modelsaar/1.1.0/">PyPI package</a> and public Linux container images for amd64 and arm64.</li>
 </ul>
-<p>The <a href="https://github.com/gopalasubramanium/modelsaar/blob/18614e438388f1db968d05c68febe7a8dbd75d74/docs/live-runs/2026-12-05-reasoning-budget/README.md">paired output-budget study</a> covers all 19 cases flagged in Stage B Pass 1b.</p></article>
+<p>The <a href="https://github.com/gopalasubramanium/modelsaar/blob/4ba879915d56317530e1396b41c39d8c51908bc1/docs/live-runs/2026-12-05-reasoning-budget/README.md">paired output-budget study</a> covers all 19 cases flagged in Stage B Pass 1b.</p></article>
 </main>
 <footer class="foot">
   <div class="foot-grid">
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/18614e438388f1db968d05c68febe7a8dbd75d74">18614e438388</a> on 2026-12-05. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.0.0">v1.0.0</a> (commit 7f2317246c55), which the installer pins.</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/4ba879915d56317530e1396b41c39d8c51908bc1">4ba879915d56</a> on 2026-12-05. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.1.0">v1.1.0</a> (commit a1a541ba6eed), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -131,6 +134,6 @@ See the <a href="https://github.com/gopalasubramanium/modelsaar/blob/18614e43838
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=18614e43" defer></script>
+<script src="/assets/site.js?v=4ba87991" defer></script>
 </body>
 </html>

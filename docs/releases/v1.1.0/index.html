@@ -1,0 +1,205 @@
+<!doctype html>
+<!--
+ModelSaar. Created by Gopala Subramanium: https://me.sgopala.com
+Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
+-->
+<html lang="en" data-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ModelSaar 1.1 · ModelSaar</title>
+<meta name="description" content="The admin console, research routing on imported evidence, what changes on upgrade from 1.0 and how to roll back.">
+<meta name="author" content="Gopala Subramanium">
+<link rel="canonical" href="https://modelsaar.com/docs/releases/v1.1.0/">
+
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="ModelSaar">
+<meta property="og:title" content="ModelSaar 1.1 · ModelSaar">
+<meta property="og:description" content="The admin console, research routing on imported evidence, what changes on upgrade from 1.0 and how to roll back.">
+<meta property="og:url" content="https://modelsaar.com/docs/releases/v1.1.0/">
+<meta property="og:image" content="https://modelsaar.com/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="ModelSaar — one address for your local AI">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="ModelSaar 1.1 · ModelSaar">
+<meta name="twitter:description" content="The admin console, research routing on imported evidence, what changes on upgrade from 1.0 and how to roll back.">
+<meta name="twitter:image" content="https://modelsaar.com/assets/og.png">
+<meta name="theme-color" content="#0f5c50">
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/assets/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="sitemap" type="application/xml" href="/sitemap.xml">
+<link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/site.css?v=4ba87991">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "ModelSaar 1.1", "description": "The admin console, research routing on imported evidence, what changes on upgrade from 1.0 and how to roll back.", "url": "https://modelsaar.com/docs/releases/v1.1.0/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "releases", "item": "https://modelsaar.com/docs/releases/"}, {"@type": "ListItem", "position": 4, "name": "ModelSaar 1.1", "item": "https://modelsaar.com/docs/releases/v1.1.0/"}]}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <a class="wordmark" href="/" aria-label="ModelSaar home">
+    <svg class="mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" focusable="false"><path d="M3 6h7l4 8-4 8H3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="M14 14h11" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M10 6h5M10 22h5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" opacity=".45"/></svg>
+    <span>ModelSaar</span>
+  </a>
+  <nav class="main-nav" aria-label="Main">
+    <ul id="nav-list"><li><a href="/get-started/">Get started</a></li><li><a href="/how-it-works/">How it works</a></li><li><a href="/integrations/">Integrations</a></li><li><a href="/docs/" aria-current="page">Docs</a></li><li><a href="/benchmarks/">Benchmarks</a></li><li><a href="/privacy/">Privacy</a></li><li><a href="/roadmap/">Roadmap</a></li><li><a href="https://github.com/gopalasubramanium/modelsaar" rel="noopener">Source on GitHub</a></li></ul>
+  </nav>
+</header>
+<main id="main" class="docs">
+<nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">ModelSaar 1.1</li></ol></nav>
+<article class="doc"><header class="doc-head"><h1>ModelSaar 1.1</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/4ba879915d56317530e1396b41c39d8c51908bc1/docs/releases/v1.1.0.md"><code>docs/releases/v1.1.0.md</code></a> at commit <code>4ba879915d56</code>. The repository file is authoritative.</p></header><p>1.1 adds two things to the 1.0 gateway and removes nothing. A 1.0 configuration runs unchanged, and the
+<a href="/docs/stable-contract/">stable contract</a> is the same.</p>
+<ul>
+<li>An <strong>admin console</strong> in the browser: is the gateway healthy, what happened to recent requests, why did
+  <code>auto</code> pick that model, and a short list of routing settings you can change safely.</li>
+<li><strong>Research requests</strong> — "do deep web research on …", "… with sources" — are recognised from what the
+  user wrote and ranked on trial counts you import, instead of being treated as coding work because an
+  agent client sent its tool list.</li>
+</ul>
+<h2 id="the-admin-console">The admin console</h2>
+<p>Open <code>http://127.0.0.1:8484/admin/ui</code> and enter the admin key (<code>modelsaar serve</code> prints where the key
+file is). Three views:</p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>View</th>
+<th>What you get</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Dashboard</td>
+<td>Health with its reasons; the running version, and the commit when the installation proves one; request, failure and latency summaries with their time window and how many records they cover; every deployment's context, residency and queue</td>
+</tr>
+<tr>
+<td>Requests &amp; Logs</td>
+<td>Recent requests with filters and lookup by request id. Each one is explained in sentences: the rule that decided, the alternatives, which deployments were not eligible and why. Every figure says what it is — measured here, learned, a labelled assumption, a heuristic, or an estimate made before dispatch</td>
+</tr>
+<tr>
+<td>Settings</td>
+<td>The configuration this process is running, without secrets. Ten routing settings and alias profiles can be previewed, applied and undone; everything else stays in <code>config.yaml</code></td>
+</tr>
+</tbody>
+</table>
+<p>Things worth knowing before you rely on it:</p>
+<ul>
+<li>The console shows routing metadata. Routing records hold no prompts, answers, tool arguments or tool
+  results, so the console has none to show. (The opt-in response store of the Responses API is a separate
+  feature with its own storage; the console does not read it.)</li>
+<li>"Explain a request without sending it" is a real dry run: no model, tokenizer or classifier is asked and
+  nothing is stored.</li>
+<li>A settings change applies to new requests immediately; no restart is involved for anything the console
+  can change. It is written to <code>config.yaml</code> with a backup beside it. <strong>Comments in <code>config.yaml</code> are not
+  preserved by that rewrite</strong> — they remain in the backup.</li>
+<li>The admin key travels in a request header and is kept in the browser tab only. There is no cookie.</li>
+<li>The page and its <code>/admin/console/*</code> endpoints are not part of the stable contract; scripts should keep
+  using <code>modelsaar decisions</code> and <code>GET /admin/decisions</code>. The earlier status page is at
+  <code>/admin/ui/classic</code>.</li>
+</ul>
+<p>Full description: <a href="/docs/admin-console/">admin console</a>.</p>
+<h2 id="research-requests">Research requests</h2>
+<p>In production, a request to "do deep web research" sent by an agent client was classified as coding: the
+client's tool list and earlier turns outweighed what the user had just asked for. From 1.1:</p>
+<ul>
+<li>Explicit research or sourcing intent in the <strong>current user message</strong> gives the request the task label
+  <code>research</code>. Tool list, system prompt and history do not override it. A message that also asks for code
+  work stays a coding request, and a research sentence that is only quoted is not an intent.</li>
+<li>Research requests are ranked on <strong>your</strong> evidence. Run your own web-research trials of a deployment,
+  record for each trial whether a fresh search was executed and how many checked claims were supported by
+  their cited source, and import the counts:</li>
+</ul>
+<p><code>bash
+  modelsaar discover                                                  # lists your deployment ids
+  modelsaar research template ollama/qwen3.8:latest &gt; trials.yaml     # substitute your own id; prints YAML
+  # fill in the counts you observed, then:
+  modelsaar research import trials.yaml --dry-run                     # validate and show the scores; writes nothing
+  modelsaar research import trials.yaml
+  modelsaar research check                                            # what routing uses, and why not when it does not</code></p>
+<p><code>template</code> needs the deployment id: it writes that deployment's current fingerprint into the file, and
+  the import is refused if the model behind the id has changed since.</p>
+<p>A measurement counts while it belongs to the model currently behind the deployment, comes from at least
+  five trials and is younger than 30 days (<code>routing.research.min_trials</code>, <code>max_age_days</code>). Otherwise the
+  deployment is ranked on its labelled prior, and the decision record says which condition failed.
+* No numbers ship for any model, and no model name is treated specially.
+* ModelSaar does not check the citations of an answer. The counts describe trials you ran.</p>
+<p>Details and the scoring: <a href="/docs/routing/#research-requests-routingresearch">routing — research requests</a>.</p>
+<h2 id="one-real-request">One real request</h2>
+<p>On the maintainer's gateway, running this research routing, a request from Hermes Agent asked for the
+official titles of RFC 9110 and RFC 9111.</p>
+<ul>
+<li>The request was labelled <code>research</code> from the user's words.</li>
+<li>Two deployments, Qwen3.8 and Qwen4, were tied on quality: each had five imported trials and a joint
+  score of 1.0.</li>
+<li>The estimated latency and the memory footprint decided between them, and Qwen3.8 answered. For a tie
+  like this the console says so in one sentence.</li>
+<li>Qwen3.8 called <code>web_search</code>; the tool results went back to the same model, as tool round trips always
+  do; the answer carried both RFC Editor links, which the operator checked.</li>
+</ul>
+<p>This is one request on one machine: an example of the mechanism, not a measurement of answer quality.
+Host names, request ids and the conversation are not published.</p>
+<h2 id="behaviour-changes">Behaviour changes</h2>
+<ul>
+<li><strong>Research classification.</strong> A request with explicit research intent that 1.0 labelled by tool list and
+  history is now labelled <code>research</code>. Without imported measurements it is ranked on each deployment's
+  general prior, so it can land on a different deployment than under 1.0. <code>routing.research.detect: false</code>
+  restores the 1.0 classification.</li>
+<li><strong><code>/admin/ui</code></strong> serves the console; the previous page moved to <code>/admin/ui/classic</code>. Neither was or is a
+  contract surface.</li>
+</ul>
+<p>Everything else is additive: the <code>research</code> task label, <code>modelsaar research</code>, <code>routing.research</code>, and the
+decision-record fields <code>research</code>, <code>requirements.research</code> and <code>response</code> (how the answer ended, how many
+structured tool calls it carried and their function names — never arguments or content).</p>
+<h2 id="what-the-tests-establish">What the tests establish</h2>
+<ul>
+<li>The console's server side and its behaviour in a real browser (Chromium, with accessibility rule checks
+  in light and dark, from 320 px to desktop width) are tested on every push, and the installed wheel's
+  console — page, assets, a settings preview, apply and undo — on Linux, macOS and Windows runners.</li>
+<li>Research routing is tested with a Hermes-shaped request carrying the reported prompt, coding and mixed
+  negatives, quoted text, freshness and fingerprint binding. The counts in those tests are stated by the
+  tests; no model is measured by them.</li>
+<li>Not tested: browsers other than Chromium, screen readers, and a reverse proxy that rewrites <code>Origin</code> or
+  <code>Host</code> in front of the console. Research intent is recognised from English phrases only.</li>
+</ul>
+<h2 id="upgrade-and-rollback">Upgrade and rollback</h2>
+<p>Upgrade in place, inside the environment ModelSaar is installed in: <code>python -m pip install --upgrade
+modelsaar==1.1.0</code> (the same command on Linux, macOS and Windows). For a container, use the image tag
+<code>v1.1.0</code> with the same data volume (<a href="/docs/installation/#run-the-published-container-image">installation</a>).
+An installation managed by the guided installer is upgraded by running the installer again, once its pin
+names this release. Keys, configuration and state are kept; CI installs 1.0.0,
+uses it, and installs the new build over it on all three operating systems.</p>
+<p>To go back to 1.0.0, do two things first and then reinstall it:</p>
+<ol>
+<li>While still on 1.1, remove imported research measurements (<code>modelsaar research remove &lt;deployment&gt;</code>).
+   1.0 does not know the <code>research</code> label and would borrow such a measurement as weak evidence for every
+   other task.</li>
+<li>Remove the <code>routing.research</code> section from <code>config.yaml</code> if it is there — it is if the file was created
+   by 1.1's <code>modelsaar init</code>, if you added it, or if you changed a research setting in the console. 1.0
+   refuses configuration keys it does not know.</li>
+</ol>
+<p>Nothing else needs undoing: the state file's schema is unchanged, and the backups the console wrote
+(<code>config.yaml.bak-&lt;time&gt;</code>) are ordinary copies of your earlier configuration. Details:
+<a href="/docs/stable-contract/#2-upgrading">stable contract — upgrading</a>.</p>
+<p>The <a href="/docs/release/">release procedure</a> describes the Linux service upgrade and rollback.</p></article>
+</main>
+<footer class="foot">
+  <div class="foot-grid">
+    <div>
+      <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
+      <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/4ba879915d56317530e1396b41c39d8c51908bc1">4ba879915d56</a> on 2026-12-05. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.1.0">v1.1.0</a> (commit a1a541ba6eed), which the installer pins.</p>
+    </div>
+    <ul class="foot-links">
+      <li><a href="/get-started/">Get started</a></li>
+      <li><a href="/docs/">Documentation</a></li>
+      <li><a href="/benchmarks/">Benchmarks and evidence</a></li>
+      <li><a href="/privacy/">Privacy</a></li>
+      <li><a href="https://github.com/gopalasubramanium/modelsaar/issues">Report a problem</a></li>
+      <li><a href="/llms.txt">llms.txt</a></li>
+    </ul>
+  </div>
+</footer>
+<script src="/assets/site.js?v=4ba87991" defer></script>
+</body>
+</html>

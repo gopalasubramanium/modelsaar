@@ -1,0 +1,340 @@
+<!doctype html>
+<!--
+ModelSaar. Created by Gopala Subramanium: https://me.sgopala.com
+Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
+-->
+<html lang="en" data-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin console · ModelSaar</title>
+<meta name="description" content="The console at /admin/ui: dashboard, request explanations, and the routing settings that can be previewed, applied and undone.">
+<meta name="author" content="Gopala Subramanium">
+<link rel="canonical" href="https://modelsaar.com/docs/admin-console/">
+
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="ModelSaar">
+<meta property="og:title" content="Admin console · ModelSaar">
+<meta property="og:description" content="The console at /admin/ui: dashboard, request explanations, and the routing settings that can be previewed, applied and undone.">
+<meta property="og:url" content="https://modelsaar.com/docs/admin-console/">
+<meta property="og:image" content="https://modelsaar.com/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="ModelSaar — one address for your local AI">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Admin console · ModelSaar">
+<meta name="twitter:description" content="The console at /admin/ui: dashboard, request explanations, and the routing settings that can be previewed, applied and undone.">
+<meta name="twitter:image" content="https://modelsaar.com/assets/og.png">
+<meta name="theme-color" content="#0f5c50">
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/assets/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="sitemap" type="application/xml" href="/sitemap.xml">
+<link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/site.css?v=4ba87991">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Admin console", "description": "The console at /admin/ui: dashboard, request explanations, and the routing settings that can be previewed, applied and undone.", "url": "https://modelsaar.com/docs/admin-console/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Admin console", "item": "https://modelsaar.com/docs/admin-console/"}]}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <a class="wordmark" href="/" aria-label="ModelSaar home">
+    <svg class="mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" focusable="false"><path d="M3 6h7l4 8-4 8H3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="M14 14h11" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M10 6h5M10 22h5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" opacity=".45"/></svg>
+    <span>ModelSaar</span>
+  </a>
+  <nav class="main-nav" aria-label="Main">
+    <ul id="nav-list"><li><a href="/get-started/">Get started</a></li><li><a href="/how-it-works/">How it works</a></li><li><a href="/integrations/">Integrations</a></li><li><a href="/docs/" aria-current="page">Docs</a></li><li><a href="/benchmarks/">Benchmarks</a></li><li><a href="/privacy/">Privacy</a></li><li><a href="/roadmap/">Roadmap</a></li><li><a href="https://github.com/gopalasubramanium/modelsaar" rel="noopener">Source on GitHub</a></li></ul>
+  </nav>
+</header>
+<main id="main" class="docs">
+<nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Admin console</li></ol></nav>
+<article class="doc"><header class="doc-head"><h1>Admin console</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/4ba879915d56317530e1396b41c39d8c51908bc1/docs/admin-console.md"><code>docs/admin-console.md</code></a> at commit <code>4ba879915d56</code>. The repository file is authoritative.</p></header><p><code>http://&lt;gateway&gt;/admin/ui</code> is a console for the operator of one gateway. It has three views:</p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>View</th>
+<th>What it answers</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Dashboard</strong></td>
+<td>Is the gateway healthy, which build is running, what happened to recent requests, what is each deployment doing</td>
+</tr>
+<tr>
+<td><strong>Requests &amp; Logs</strong></td>
+<td>What happened to a request, why <code>auto</code> chose the model it chose, what the alternatives were</td>
+</tr>
+<tr>
+<td><strong>Settings</strong></td>
+<td>What configuration is this process running, and a short list of routing settings that can be changed safely from here</td>
+</tr>
+</tbody>
+</table>
+<p>The page is static files shipped in the package (one HTML file, one stylesheet, one script; no external
+resources, no build step, no dependency). The earlier single status page is still served at
+<code>/admin/ui/classic</code>.</p>
+<p><code>/admin/ui</code> and the <code>/admin/console/*</code> endpoints behind it are <strong>not</strong> part of the
+<a href="/docs/stable-contract/">stable contract</a>: the page and its JSON may change in any release. Scripts should use
+<code>modelsaar decisions</code>, <code>GET /admin/decisions</code> and <code>GET /admin/status</code>.</p>
+<h2 id="signing-in">Signing in</h2>
+<p>Enter the admin key (the content of <code>server.admin_key_file</code>; <code>modelsaar serve</code> prints its path).</p>
+<ul>
+<li>The key is kept in the browser tab only (<code>sessionStorage</code>). It is not written to a cookie, to
+  <code>localStorage</code> or into the address. Closing the tab, or <strong>Forget key</strong>, removes it. Another tab starts
+  signed out.</li>
+<li>Every data call sends the key in an <code>Authorization</code> header. The server sets no cookie and keeps no
+  session, so a page on another origin has no credential that the browser would attach for it.</li>
+<li>An API key is refused (403). A key that stops working returns the page to the sign-in form.</li>
+</ul>
+<p>Use the console over loopback or an encrypted, private path (an SSH tunnel or your VPN), like the rest of
+the admin API. It does not make exposing the gateway to the public internet any safer.</p>
+<h2 id="dashboard">Dashboard</h2>
+<ul>
+<li><strong>Health</strong> — <code>ok</code>, <code>degraded</code> or <code>down</code>, with the reasons. It is derived from discovery and admission
+  state (reachable backends, healthy deployments, open circuits, the last discovery error). No inference
+  is run to produce it.</li>
+<li><strong>Running build</strong> — the version of the loaded package, always. A <strong>commit</strong> is shown only when the
+  installation proves one, and the page says which proof it is:</li>
+<li>the loaded code runs from a git checkout: that checkout's <code>HEAD</code> (uncommitted changes are not visible);</li>
+<li>pip recorded a VCS commit for the loaded installation (<code>direct_url.json</code>, <code>vcs_info</code>);</li>
+<li>pip recorded that the loaded installation came from
+    <code>https://github.com/gopalasubramanium/modelsaar/archive/&lt;40 hex&gt;.tar.gz</code> — exactly that form, which is
+    how the installer pins a build. A branch or tag archive, another repository, a short SHA or any other
+    URL names no immutable commit and none is shown.</li>
+</ul>
+<p>Installation metadata is used only if it belongs to the code that is actually loaded (with two
+  installations on the path, the first metadata Python finds may describe the other one). A wheel or sdist
+  from an index records no commit: the page says so.
+* <strong>Requests</strong> in the last hour, 24 hours or 7 days: totals by outcome class, by task and by deployment,
+  the failure rate, and latency percentiles. Each figure states its <strong>coverage</strong>: how many records the
+  window holds, how many of them carry a timing, and whether the scan was cut off (at most 5,000 records
+  are read per view). Figures come from the decision log, which is kept for
+  <code>observability.retention_days</code> (7 by default); with <code>observability.decision_log: false</code> there is nothing
+  to count and the page says that instead of showing zeros.
+* <strong>Deployments</strong> — state, context length, whether the model is resident, slots in use and queue, observed
+  serving latency (in memory, reset on restart), and what its quality figure rests on.</p>
+<h2 id="requests-logs">Requests &amp; Logs</h2>
+<p>The list shows recent requests, newest first: time, request id, what was asked for, the deployment, the
+task, the outcome and timings. Filter by outcome class, exact outcome, task, deployment, requested model,
+endpoint or a piece of the request id; filters run on the server. <strong>Find a request</strong> opens one by the id
+from the <code>X-ModelSaar-Request-Id</code> response header.</p>
+<h3 id="the-explanation">The explanation</h3>
+<p>Opening a request shows, in sentences:</p>
+<ul>
+<li><strong>What was asked</strong> — structure only: alias or deployment, endpoint, profile, the task label and the
+  signals behind it, hard requirements (tools, images, JSON schema, context size).</li>
+<li><strong>Why this deployment</strong> — the rule that decided: an explicit deployment, a tool round trip, a pinned
+  session, a load-aware move or spill, or the highest score. When another candidate has the <em>same</em>
+  quality figure, one sentence says that quality did not decide and which operational estimates did
+  (latency cost, loading cost, memory footprint, session affinity).</li>
+<li><strong>Alternatives</strong> and <strong>Not eligible</strong> — every candidate with its score and figures; every excluded
+  deployment with the reason it was excluded and the remedy.</li>
+<li><strong>What happened</strong> — the outcome, measured timings, failover, and what is known about the answer's form.</li>
+</ul>
+<p>Every number carries the kind of fact it is:</p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>Label</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>measured</td>
+<td>measured on this installation: an eval run, or counts the operator imported</td>
+</tr>
+<tr>
+<td>learned</td>
+<td>learned from recorded outcomes (opt-in)</td>
+</tr>
+<tr>
+<td>borrowed</td>
+<td>a measurement of a different task, used as weak evidence</td>
+</tr>
+<tr>
+<td>prior (assumption)</td>
+<td>from the catalogue or the operator; not a measurement</td>
+</tr>
+<tr>
+<td>heuristic</td>
+<td>nothing known: a default adjusted by model size</td>
+</tr>
+<tr>
+<td>estimate</td>
+<td>an operational estimate (latency, load, memory) made before dispatch</td>
+</tr>
+</tbody>
+</table>
+<p>Things the console states only when they are true:</p>
+<ul>
+<li><strong>Research trial counts</strong> (searches executed, claims supported, joint score, age) appear only for a
+  deployment with an <a href="/docs/routing/#research-requests-routingresearch">imported research measurement</a>. They
+  describe earlier trials the operator ran. ModelSaar does not check the citations of an answer, and the
+  page says so next to the counts.</li>
+<li><strong>Structured tool calls</strong> — for answers since this console was added, the decision record holds how the
+  answer ended and how many tool calls it carried, with their function names (<code>response</code>; never arguments
+  or content). The page reports exactly that; that a tool was called says nothing about what it returned
+  or whether the answer used it correctly. For older records it says the fact was not recorded.</li>
+<li>Records written by older versions lack newer fields and are shown with what they have. An outcome the
+  console has no description for is shown as recorded, under "Other".</li>
+</ul>
+<h3 id="dry-run">Dry run</h3>
+<p><strong>Explain a request without sending it</strong> routes a body (or a plain message, sent as a user message to
+<code>auto</code>) and shows the explanation. A dry run sends nothing anywhere and keeps nothing:</p>
+<ul>
+<li>no model is called;</li>
+<li>no tokenizer endpoint is asked. A live request near a context limit asks the runtime to count the
+  prompt; the dry run checks context on the gateway's own estimate and may therefore judge such a request
+  differently;</li>
+<li>the optional classifier is not asked, so an ambiguous request keeps its deterministic task label;</li>
+<li>no session is identified, no pin is read or created;</li>
+<li>nothing is written to the decision log.</li>
+</ul>
+<p>Whichever of these would have applied to a live request is listed under the result. (<code>modelsaar explain</code>
+and <code>POST /admin/explain</code> are unchanged: they do ask the tokenizer and the classifier.)</p>
+<h3 id="privacy">Privacy</h3>
+<p>The decision log holds routing metadata. Prompts, answers, tool arguments and tool results are not in it
+and therefore not in the console. Strings chosen by clients (model names, tool names) are shown as text.</p>
+<h2 id="settings">Settings</h2>
+<h3 id="effective-configuration">Effective configuration</h3>
+<p>The configuration this process is running, defaults included, read-only. Values under <code>api_key</code>,
+<code>password</code>, <code>secret</code>, <code>token</code> and <code>authorization</code> are replaced by "set — not shown". Every URL is shown
+without credentials in its authority and without the values of its query string (parameter names stay,
+and <code>{placeholder}</code> values of tool templates stay, since they are references). Names of environment
+variables and paths of key files are not secrets and are shown.</p>
+<h3 id="what-can-be-changed">What can be changed</h3>
+<p>Only these, because the running gateway reads each of them on every request — so a change applies to new
+requests at once, and no restart is ever needed for anything on this page:</p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>Setting</th>
+<th>Values</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>routing.default_profile</code></td>
+<td><code>quality</code>, <code>balanced</code>, <code>fast</code></td>
+</tr>
+<tr>
+<td><code>routing.replica_scheduling</code></td>
+<td><code>off</code>, <code>least_loaded</code></td>
+</tr>
+<tr>
+<td><code>routing.load.mode</code></td>
+<td><code>off</code>, <code>observe</code>, <code>prefer</code></td>
+</tr>
+<tr>
+<td><code>routing.load.max_quality_drop</code></td>
+<td>0 to 1</td>
+</tr>
+<tr>
+<td><code>routing.load.min_gain_ms</code></td>
+<td>0 to 600,000</td>
+</tr>
+<tr>
+<td><code>routing.load.allow_cold</code></td>
+<td>on, off</td>
+</tr>
+<tr>
+<td><code>routing.research.detect</code></td>
+<td>on, off</td>
+</tr>
+<tr>
+<td><code>routing.research.min_trials</code></td>
+<td>1 to 100,000</td>
+</tr>
+<tr>
+<td><code>routing.research.max_age_days</code></td>
+<td>0.01 to 3,650</td>
+</tr>
+<tr>
+<td><code>routing.research.override_session_pin</code></td>
+<td>on, off</td>
+</tr>
+<tr>
+<td><code>aliases.&lt;existing alias&gt;.profile</code></td>
+<td><code>quality</code>, <code>balanced</code>, <code>fast</code></td>
+</tr>
+</tbody>
+</table>
+<p>Nothing about access, keys, hosts, backends, locality, tools or lifecycle is editable here, and there is
+no free-form YAML, file path or command. Everything else is changed in <code>config.yaml</code>, followed by a
+restart. Requests already in flight finish under the old values.</p>
+<h3 id="preview-apply-undo">Preview, apply, undo</h3>
+<ol>
+<li><strong>Preview</strong> validates the change against the allowlist and against the whole configuration model and
+   shows now/after for each setting and what will behave differently. It writes nothing.
+   Optionally give a <strong>sample request</strong>: it is routed twice, under the running and under the proposed
+   settings, and both decisions are shown side by side. Both are dry runs (see above) on a separate copy
+   of the configuration; the running configuration is not touched, and the sample is not stored.</li>
+<li><strong>Apply</strong> is a separate, explicit step. It is refused unless
+   * the running configuration is still the one that was previewed (another admin's change in between
+     gives a conflict, and the page reloads the current settings), and
+   * <code>config.yaml</code> on disk is still the file the gateway started from (if it was edited by hand since,
+     restart or restore it first).</li>
+</ol>
+<p>Applies are serialized: of two submitted at the same moment, one wins and the other gets the conflict.
+3. Applying saves the previous file beside it as <code>config.yaml.bak-&lt;time&gt;</code> (readable by its owner only),
+   writes the new <code>config.yaml</code> atomically with the permissions the file already had, and then switches
+   the running configuration. If anything fails before the write, nothing is changed.
+4. <strong>Undo</strong> sets the most recent change back, through the same checks. It is available while those
+   settings still hold the values that change gave them.</p>
+<p>Things to know:</p>
+<ul>
+<li><strong>Comments are not preserved.</strong> The file is rewritten from its parsed content; the comments remain in
+  the backup.</li>
+<li>A change that the file cannot express without altering something else is refused. Example: a
+  <code>config.yaml</code> that does not state <code>aliases</code> runs on the built-in aliases; writing one alias's profile
+  would state <code>aliases</code> and drop the others. Make that change by hand.</li>
+<li>Settings are read-only when the gateway was not started from a file, or the file or its folder is not
+  writable by the gateway (a read-only mount). The page says which.</li>
+<li>The last 20 changes are kept in the state database with the time, the values and a short hash of the
+  admin key that made them (not the key).</li>
+</ul>
+<h2 id="security-model">Security model</h2>
+<ul>
+<li><strong>Authentication</strong>: the admin key in a header, for every data endpoint. The static page carries no data.</li>
+<li><strong>Cross-site requests</strong>: there is no cookie to ride on. In addition, state-changing calls must be
+  <code>application/json</code> (a cross-origin form cannot send that without a preflight, which is not answered),
+  and a request the browser labels as cross-site (<code>Sec-Fetch-Site</code>) or with a foreign <code>Origin</code> is refused.</li>
+<li><strong>Content security policy</strong>: <code>default-src 'none'</code>, scripts and styles from the same origin only, no
+  inline script, no <code>eval</code>, no framing, no form submission to anywhere. The script builds the page with
+  text nodes, never by parsing strings as HTML.</li>
+<li><strong>Bounded input</strong>: request bodies are read incrementally and refused at their limit (64 KiB for apply
+  and undo; <code>server.max_request_bytes</code> for a dry run or a preview that carries a sample).</li>
+<li><strong>No secrets out</strong>: see <em>Effective configuration</em>. Validation messages name the location and the rule,
+  not the offending value.</li>
+</ul>
+<h2 id="what-is-checked">What is checked</h2>
+<p><code>tests/test_admin_console.py</code> (server) and <code>tests/test_admin_console_browser.py</code> (Chromium through
+Playwright, with axe-core) cover the statements above; the browser tests run in the <code>console</code> CI job, and
+the installed wheel's console is exercised on Linux, macOS and Windows runners by <code>scripts/wheel_e2e.py</code>
+(page and assets, a settings preview, apply and undo). Not checked: browsers other than Chromium, screen
+readers (axe finds rule violations, it does not replace one), and behaviour behind a reverse proxy that
+rewrites <code>Origin</code> or <code>Host</code>.</p></article>
+</main>
+<footer class="foot">
+  <div class="foot-grid">
+    <div>
+      <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
+      <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/4ba879915d56317530e1396b41c39d8c51908bc1">4ba879915d56</a> on 2026-12-05. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.1.0">v1.1.0</a> (commit a1a541ba6eed), which the installer pins.</p>
+    </div>
+    <ul class="foot-links">
+      <li><a href="/get-started/">Get started</a></li>
+      <li><a href="/docs/">Documentation</a></li>
+      <li><a href="/benchmarks/">Benchmarks and evidence</a></li>
+      <li><a href="/privacy/">Privacy</a></li>
+      <li><a href="https://github.com/gopalasubramanium/modelsaar/issues">Report a problem</a></li>
+      <li><a href="/llms.txt">llms.txt</a></li>
+    </ul>
+  </div>
+</footer>
+<script src="/assets/site.js?v=4ba87991" defer></script>
+</body>
+</html>

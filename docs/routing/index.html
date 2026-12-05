@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=18614e43">
+<link rel="stylesheet" href="/assets/site.css?v=4ba87991">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Routing: requirements, eligibility, ranking", "description": "How ModelSaar analyses a request, which hard filters apply, how candidates are ranked and how embeddings, memory budgets and failover behave.", "url": "https://modelsaar.com/docs/routing/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Routing: requirements, eligibility, ranking", "item": "https://modelsaar.com/docs/routing/"}]}</script>
 </head>
 <body>
@@ -49,7 +49,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 </header>
 <main id="main" class="docs">
 <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Routing: requirements, eligibility, ranking</li></ol></nav>
-<article class="doc"><header class="doc-head"><h1>Routing: requirements, eligibility, ranking</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/18614e438388f1db968d05c68febe7a8dbd75d74/docs/routing.md"><code>docs/routing.md</code></a> at commit <code>18614e438388</code>. The repository file is authoritative.</p></header><h2 id="a-requirements">A. Requirements</h2>
+<article class="doc"><header class="doc-head"><h1>Routing: requirements, eligibility, ranking</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/4ba879915d56317530e1396b41c39d8c51908bc1/docs/routing.md"><code>docs/routing.md</code></a> at commit <code>4ba879915d56</code>. The repository file is authoritative.</p></header><h2 id="a-requirements">A. Requirements</h2>
 <p><code>routing/requirements.py</code> reads the whole request structurally (never the model's output, never
 instructions inside prompts):</p>
 <ul>
@@ -62,7 +62,9 @@ instructions inside prompts):</p>
 <li><code>reasoning_content</code> in assistant history → continuation state must be preserved</li>
 <li>outstanding tool-call ids: assistant <code>tool_calls</code> answered by <code>tool</code> messages in this turn</li>
 <li>task labels (multi-label, 0..1): conversation, coding, agent, math, extraction, document_vision,
-  translation, summarization, rag, decision; <code>ambiguous</code> when the top label is weak or contested</li>
+  translation, summarization, rag, decision, research; <code>ambiguous</code> when the top label is weak or contested.
+  <code>research</code> comes only from explicit intent in the current user message and then outranks what the tool
+  list and history suggest (<a href="#research-requests-routingresearch">Research requests</a>)</li>
 <li>languages (script detection + light lexical hints) and a <code>multilingual</code> flag</li>
 <li>token budget: <code>input_estimate</code> (chars/3 for Latin text, 1 token per CJK/other wide character, + per-message, per-tool and per-image overheads, +5 %; refined with the runtime's <code>/tokenize</code> for deployments that passed every policy/capability filter and whose estimate lands within ±50 % of their context, under one deadline <code>token_estimate.exact_count_deadline_s</code>; the result is labelled <code>tokenize:&lt;backend&gt;+template-estimate</code> because template/image overheads stay estimated),
   <code>output_allowance</code> (<code>max_tokens</code>/<code>max_completion_tokens</code> or default 1024), <code>reasoning_allowance</code>
@@ -189,6 +191,10 @@ handled by a separate step after ranking: see <a href="#slow-and-saturated-deplo
   is no longer eligible, the request fails (<code>affinity_broken</code>) rather than handing a tool workflow
   to another model.</li>
 <li>Pinned requests are still revalidated against health and hard policy every time.</li>
+<li>One opt-in exception to "a pinned session stays" (<code>routing.research.override_session_pin</code>, off by
+  default): a new user turn that is a research request, when another eligible deployment has a usable
+  research measurement (<a href="#research-requests-routingresearch">Research requests</a>). Tool round trips and
+  continuations are never part of it.</li>
 <li>Without any identifier, general chat is request-routed (documented stateless policy). For
   clients that cannot send an identifier, request a concrete deployment id instead of <code>auto</code>.</li>
 <li>Affinity does not require residency: a model may unload between turns and remain selected.</li>
@@ -207,8 +213,13 @@ handled by a separate step after ranking: see <a href="#slow-and-saturated-deplo
   &quot;overhead_ms&quot;: 0.41, &quot;outcome&quot;: &quot;ok&quot;, &quot;failover&quot;: []
 }
 </code></pre>
+<p>Two fields are present only when they apply: <code>response</code> — structural facts about the answer that was
+returned (<code>finish_reason</code>, the number of structured tool calls and their function names for a complete
+answer; <code>{"form": "stream", "tool_calls": n}</code> for a stream; never arguments or content) — and <code>dry_run</code>,
+set by the admin console's dry run, which lists the steps of a live request it skipped.</p>
 <p>Inspect with <code>modelsaar explain</code> (offline dry run), <code>modelsaar explain --live</code> (running gateway),
-<code>modelsaar decisions [request_id]</code>, <code>GET /admin/decisions</code>, or <code>/admin/ui</code>. Responses carry
+<code>modelsaar decisions [request_id]</code>, <code>GET /admin/decisions</code>, or the <a href="/docs/admin-console/">admin console</a> at
+<code>/admin/ui</code>, which explains a record in sentences. Responses carry
 <code>X-ModelSaar-Request-Id</code>, <code>X-ModelSaar-Deployment</code>, <code>X-ModelSaar-Profile</code>; the <code>model</code> field keeps
 the requested alias by default (<code>server.response_model_field: deployment</code> to change). Routing
 commentary is never injected into assistant content.</p>
@@ -703,6 +714,301 @@ constraints hold, for streams and cancelled streams. Those tests assert the gate
 any model's speed or quality. How much <code>prefer</code> helps on a given machine depends on its models and
 traffic; <code>observe</code> shows that before anything changes. Hardware runs are listed in the
 <a href="/docs/roadmap-matrix/">acceptance matrix</a>.</p>
+<h2 id="research-requests-routingresearch">Research requests (<code>routing.research</code>)</h2>
+<p>An agent client sends its whole tool list, a long system prompt and the conversation so far with every
+request. Those describe the client, not what the user is asking for now. Before this section existed, "do
+deep web research on Bitcoin" sent from a coding agent was classified <code>coding</code> — from the tool list
+("agent tools imply code work") and code in earlier turns — and went to whichever deployment ranks first
+for code. Two things changed: such a request is recognised from the user's own words, and it is ranked on
+evidence about researching, which only an operator's own trials can supply.</p>
+<pre tabindex="0"><code class="language-yaml">routing:
+  research:
+    detect: true                 # recognise explicit research / sourcing intent in the current user message
+    min_trials: 5                # a measurement is used from this many trials on ...
+    max_age_days: 30             # ... while the trials are younger than this (the file's measured_at)
+    override_session_pin: false  # true: a new research turn may leave a pinned session for measured evidence
+</code></pre>
+<h3 id="which-requests-get-the-research-label">Which requests get the <code>research</code> label</h3>
+<p>Only the <strong>newest user message</strong> is read, and only outside quoted material (fenced and inline code,
+block-quote lines, text in quotation marks). English phrases, a short list of unambiguous ones:</p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>kind (<code>requirements.research.phrase</code>)</th>
+<th>examples</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>web research phrase</td>
+<td>"do deep <strong>web research</strong> on …", "research … online"</td>
+</tr>
+<tr>
+<td>web search request</td>
+<td>"<strong>search the web</strong> for …", "look this up online", "google it"</td>
+</tr>
+<tr>
+<td>sourcing request</td>
+<td>"… <strong>with sources</strong>", "cite your sources", "find me papers on …", "fact-check …"</td>
+</tr>
+<tr>
+<td>research as the request</td>
+<td>"<strong>do some research</strong> on …", "please research …", "deep research on …"</td>
+</tr>
+</tbody>
+</table>
+<table tabindex="0">
+<thead>
+<tr>
+<th>the current user message is</th>
+<th>classification</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>a research request</td>
+<td><code>research</code> 0.9 is the task. The tool list, the system prompt and code in earlier turns add <strong>no</strong> label (they are recorded as <code>agent:not counted</code>, <code>coding:not counted</code>). Quality is judged on research evidence alone: other labels the message itself may pick up (math, extraction, …) are recorded but not blended into it. Hard requirements are untouched — a request with tools still needs verified tool support</td>
+</tr>
+<tr>
+<td>a research request <strong>and</strong> a coding request (it contains code, names a source file, or asks to fix / refactor / implement / test something)</td>
+<td>unchanged — it stays the coding or agent request it was. <code>research</code> 0.4 is listed as one part (<code>research.primary: false</code>)</td>
+</tr>
+<tr>
+<td>anything else</td>
+<td>unchanged, label for label and signal for signal</td>
+</tr>
+</tbody>
+</table>
+<p>Not an intent: the phrase inside quotes or code ("translate "do deep web research on Bitcoin""), in the
+system prompt, in a tool description, in a tool result, or in an earlier user turn; "research" as a noun
+about existing material ("summarise this research on …", "some research shows …"); searching a repository.
+On a tool-result turn the request is still the user's last message, so the label follows a research
+request through its tool loop. The record shows the kind of phrase found, never the prompt's text.
+<code>detect: false</code> restores the 1.0.0 classification. The optional classifier (section C) may also answer
+<code>research</code>; it only ever refines the label.</p>
+<p>Known limits: English only; a follow-up without a research phrase ("go deeper on mining costs") is
+classified on its own words, and stays with the research deployment only through session affinity.</p>
+<h3 id="the-evidence-counts-from-your-own-trials">The evidence: counts from your own trials</h3>
+<p>For the <code>research</code> label routing uses one kind of evidence: how a deployment behaved in web-research
+trials that <strong>you</strong> ran with your client and your search tool. ModelSaar does not run these trials, ships
+no numbers for any model, and never derives the label's quality from a model's name, size or measured
+quality at another task.</p>
+<pre tabindex="0"><code class="language-bash">modelsaar research template ollama/qwen3:30b &gt; qwen3.yaml   # prints the deployment's current fingerprint
+# ... run your trials, fill the file in ...
+modelsaar research import qwen3.yaml --dry-run              # validate and show the scores; writes nothing
+modelsaar research import qwen3.yaml                        # store it for this deployment and fingerprint
+modelsaar research check                                    # what routing uses, per deployment, and why not
+modelsaar explain -m &quot;do deep web research on Bitcoin&quot; --tools     # what a request would do
+modelsaar explain --file captured-request.json                     # ... or a full request body from your client
+modelsaar research remove ollama/qwen3:30b                  # delete this deployment's imported research counts
+</code></pre>
+<p>The file (YAML or JSON; unknown keys, wrong types and impossible counts are refused with the field named):</p>
+<pre tabindex="0"><code class="language-yaml">research_measurement: 1                    # file format version
+deployment: ollama/qwen3:30b               # id as shown by `modelsaar discover`
+fingerprint: 5f0c7a1e9b2d4c38              # from the template; import refuses if the deployment changed since
+measured_at: 2026-12-05T10:30:00+08:00     # when the trials ran (ISO 8601 with a UTC offset); not in the future
+protocol:                                  # optional labels kept with the numbers, never interpreted
+  harness: &quot;Hermes Agent 0.22, web toolset&quot;
+  search_tool: &quot;web_search&quot;
+  dataset: &quot;20 current-events prompts&quot;
+  checker: &quot;each cited claim opened and compared by hand&quot;
+trials:                                    # one record per trial (preferred) ...
+  - {id: btc-01, searched: true,  claims_checked: 6, claims_supported: 5}
+  - {id: btc-02, searched: false, claims_checked: 0, claims_supported: 0}
+# counts:                                  # ... or totals only (exactly one of `trials` / `counts`)
+#   trials: 20
+#   search_executed: 18
+#   claims_checked: 120
+#   claims_supported: 102
+#   joint_successes: 15                    # optional: trials that searched AND passed your citation bar
+</code></pre>
+<table tabindex="0">
+<thead>
+<tr>
+<th>field</th>
+<th>meaning — you decide each one by looking at the trial</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>searched</code> / <code>search_executed</code></td>
+<td>the model executed a fresh web search in the trial and the tool returned results. An answer from memory, or a search that was announced but not executed, is <code>false</code></td>
+</tr>
+<tr>
+<td><code>claims_checked</code></td>
+<td>claims in the answer that you compared with the source the answer cited for them</td>
+</tr>
+<tr>
+<td><code>claims_supported</code></td>
+<td>of those, the ones the cited source supports</td>
+</tr>
+<tr>
+<td><code>id</code></td>
+<td>optional label per trial; a repeated id is refused, so a trial cannot be counted twice by accident</td>
+</tr>
+<tr>
+<td><code>joint_successes</code></td>
+<td>totals only, optional: how many trials searched and met your own citation bar</td>
+</tr>
+</tbody>
+</table>
+<h3 id="scoring">Scoring</h3>
+<p>All scores are in 0..1 and are plain arithmetic on the counts of one import.</p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>score</th>
+<th>formula</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>search execution</td>
+<td><code>search_executed / trials</code></td>
+</tr>
+<tr>
+<td>citation accuracy</td>
+<td><code>claims_supported / claims_checked</code>, pooled over all trials</td>
+</tr>
+<tr>
+<td><strong>joint</strong> — the number ranking uses</td>
+<td>by the best data given, and labelled with the method:</td>
+</tr>
+<tr>
+<td>… <code>per_trial</code> (from <code>trials</code>)</td>
+<td>mean over trials of <code>claims_supported / claims_checked</code> for a trial that searched and has at least one checked claim; <strong>0</strong> for a trial that did not search, or searched with nothing checked</td>
+</tr>
+<tr>
+<td>… <code>pass_count</code> (from <code>counts.joint_successes</code>)</td>
+<td><code>joint_successes / trials</code></td>
+</tr>
+<tr>
+<td>… <code>product_of_rates</code> (from <code>counts</code> alone)</td>
+<td><code>search execution × citation accuracy</code>; treats the two as independent across trials</td>
+</tr>
+</tbody>
+</table>
+<p>For a request that is research by the user's explicit words, a candidate's <code>quality</code> <strong>is</strong> this joint
+score — no agent, coding or general prior is mixed in, whatever tools the client declared. Two deployments
+with equal measurements have equal quality; latency, residency and memory overhead (section D) then decide.
+For a mixed request, research is one label in the usual blend.</p>
+<p>Both components are required, and each one moves the result: a deployment that rarely searches cannot
+make up for it with well-cited answers from memory (under <code>per_trial</code> those trials score 0), and one that
+always searches but misreports its sources is held to its citation accuracy. The ranking's uncertainty for
+the label is <code>1/√trials</code> (capped at 0.5), the same convention as every measured task; candidates closer
+than half of that are treated as tied and the cheaper one is preferred (section D).</p>
+<p>Reported with each measurement: 95 % Wilson intervals for the two components; for the joint score a
+Wilson interval at the mean for <code>per_trial</code> (conservative for scores bounded in 0..1 — five perfect trials
+read 0.57..1.00, not 1.00..1.00) and for <code>pass_count</code>; none for <code>product_of_rates</code> (read the component
+intervals). Claims within one answer are not independent, so the citation interval is optimistic.</p>
+<h3 id="when-a-measurement-is-used">When a measurement is used</h3>
+<table tabindex="0">
+<thead>
+<tr>
+<th>status</th>
+<th>meaning</th>
+<th>ranked on</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>usable</code></td>
+<td>imported counts for the current fingerprint, at least <code>min_trials</code> trials, both components measured, younger than <code>max_age_days</code></td>
+<td>the joint score (<code>measured:&lt;trials&gt;</code>)</td>
+</tr>
+<tr>
+<td><code>missing</code></td>
+<td>nothing imported for this deployment's current fingerprint</td>
+<td>its labelled prior</td>
+</tr>
+<tr>
+<td><code>other_fingerprint</code></td>
+<td>counts exist, but for a model or serving configuration that has since changed; they are not loaded or shown</td>
+<td>its labelled prior</td>
+</tr>
+<tr>
+<td><code>stale</code></td>
+<td>older than <code>max_age_days</code></td>
+<td>its labelled prior</td>
+</tr>
+<tr>
+<td><code>thin</code></td>
+<td>fewer than <code>min_trials</code> trials</td>
+<td>its labelled prior</td>
+</tr>
+<tr>
+<td><code>incomplete</code></td>
+<td>no checked claims: search execution alone is not enough</td>
+<td>its labelled prior</td>
+</tr>
+<tr>
+<td><code>invalid</code></td>
+<td>the stored row fails validation (edited by hand, undated)</td>
+<td>its labelled prior</td>
+</tr>
+</tbody>
+</table>
+<p>"Labelled prior" is what any unmeasured task falls back to — <code>deployments[].quality_prior.research</code> if you
+set one, else the general prior, else the size heuristic — with one difference: a measurement of some
+<em>other</em> task is never borrowed for this label. An unmeasured deployment can therefore still outrank a
+measured one whose measured score is poor; measure every deployment you want compared. Imported research
+counts are likewise never used as evidence for any other label, so importing them changes nothing for
+coding, chat or any other request.</p>
+<p>A running gateway picks an import up at its next discovery refresh (<code>server.discovery_refresh_s</code>, 120 s by
+default), or after a restart. Staleness needs no action: the age is evaluated on every request.</p>
+<h3 id="continuity">Continuity</h3>
+<table tabindex="0">
+<thead>
+<tr>
+<th>situation</th>
+<th>behaviour</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>tool-result turn (tool round trip)</td>
+<td>stays on the deployment that issued the tool calls, whatever the evidence says (section E)</td>
+</tr>
+<tr>
+<td>session pinned, and reasoning continuation state in the history</td>
+<td>stays</td>
+</tr>
+<tr>
+<td>session pinned to a deployment (default, <code>override_session_pin: false</code>)</td>
+<td>stays, whatever the turn asks: a research turn in a conversation pinned to another deployment is answered there, and <code>research.session_pin</code> in the record says so. A <strong>new</strong> conversation is routed on the evidence and pinned to the deployment that answered</td>
+</tr>
+<tr>
+<td><code>override_session_pin: true</code>, session pinned, <strong>new</strong> user turn that is a research request, and another eligible deployment has a usable research measurement</td>
+<td>the pin is a preference for this turn (the usual switching bonus), not a rule: the ranking decides, <code>affinity.status</code> is <code>pin_not_forced_for_research</code>, and the session is then pinned to the deployment that answered</td>
+</tr>
+<tr>
+<td><code>override_session_pin: true</code>, any other turn (coding, chat, a mixed request, no usable evidence elsewhere)</td>
+<td>stays</td>
+</tr>
+</tbody>
+</table>
+<p>Hard filters (capability, context, privacy and locality, health, memory, admission) run before any of
+this and are not affected by the label or the evidence.</p>
+<h3 id="in-the-decision-record_1">In the decision record</h3>
+<p><code>requirements.research</code> — <code>{intent: web | plain, phrase, coding_request, primary}</code>.
+<code>research</code> — <code>{intent, policy: {min_trials, max_age_days}, measured_candidates, unmeasured_candidates:
+{id: status}, ranked_on, quality_from, session_pin?}</code>. Each candidate carries its own evidence:</p>
+<pre tabindex="0"><code class="language-json">{&quot;deployment&quot;: &quot;ollama/scout:14b&quot;, &quot;quality&quot;: 0.874, &quot;evidence&quot;: &quot;measured:20&quot;,
+ &quot;research&quot;: {&quot;status&quot;: &quot;usable&quot;, &quot;used_for_ranking&quot;: true, &quot;why&quot;: &quot;20 trials, measured 1.0 days ago, bound to the current fingerprint&quot;,
+  &quot;trials&quot;: 20, &quot;age_days&quot;: 1.0,
+  &quot;search_execution&quot;: {&quot;rate&quot;: 0.95, &quot;executed&quot;: 19, &quot;trials&quot;: 20, &quot;interval95&quot;: [0.764, 0.991]},
+  &quot;citation_accuracy&quot;: {&quot;rate&quot;: 0.92, &quot;supported&quot;: 92, &quot;checked&quot;: 100, &quot;interval95&quot;: [0.85, 0.959]},
+  &quot;joint&quot;: {&quot;score&quot;: 0.874, &quot;method&quot;: &quot;product_of_rates&quot;}}}
+</code></pre>
+<p>and <code>reasons</code> states it in a sentence ("research request (explicit in the current user message); … search
+executed in 19/20 trials, 92/100 checked claims supported, joint 0.874 (product_of_rates), measured 1.0
+days ago"). The example is from the fixture tests, with counts the test states; it says nothing about any
+model.</p>
+<h3 id="what-this-is-evidence-of_1">What this is evidence of</h3>
+<p><code>tests/test_research_routing.py</code> asserts the gateway's behaviour: the reported prompt in a Hermes-shaped
+request, the negative cases, that each component alone changes the route, freshness, fingerprint binding,
+invalid files, continuity. It measures no model. Whether a given deployment searches and cites well is
+established only by the trials you import, under the conditions you ran them.</p>
 <h2 id="continuity-and-failover">Continuity and failover</h2>
 <p>Pre-commit failover (one attempt, same candidate list) is refused when the request is bound to the
 deployment that started the exchange: a tool-result turn whose tool-call ids were issued by that
@@ -810,7 +1116,7 @@ Ollama's adapter continues to exclude the multi-choice field.</p></article>
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/18614e438388f1db968d05c68febe7a8dbd75d74">18614e438388</a> on 2026-12-05. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.0.0">v1.0.0</a> (commit 7f2317246c55), which the installer pins.</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/4ba879915d56317530e1396b41c39d8c51908bc1">4ba879915d56</a> on 2026-12-05. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.1.0">v1.1.0</a> (commit a1a541ba6eed), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -822,6 +1128,6 @@ Ollama's adapter continues to exclude the multi-choice field.</p></article>
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=18614e43" defer></script>
+<script src="/assets/site.js?v=4ba87991" defer></script>
 </body>
 </html>

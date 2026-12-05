@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=18614e43">
+<link rel="stylesheet" href="/assets/site.css?v=4ba87991">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Hermes Agent", "description": "Connecting NousResearch Hermes Agent to ModelSaar.", "url": "https://modelsaar.com/docs/clients/hermes/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "clients", "item": "https://modelsaar.com/docs/clients/"}, {"@type": "ListItem", "position": 4, "name": "Hermes Agent", "item": "https://modelsaar.com/docs/clients/hermes/"}]}</script>
 </head>
 <body>
@@ -49,8 +49,8 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 </header>
 <main id="main" class="docs">
 <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Hermes Agent</li></ol></nav>
-<article class="doc"><header class="doc-head"><h1>Hermes Agent</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/18614e438388f1db968d05c68febe7a8dbd75d74/docs/clients/hermes.md"><code>docs/clients/hermes.md</code></a> at commit <code>18614e438388</code>. The repository file is authoritative.</p></header><p>Verified against hermes-agent.nousresearch.com docs and <code>cli-config.yaml.example</code> on 2026-10-11
-(sources in <a href="https://github.com/gopalasubramanium/modelsaar/blob/18614e438388f1db968d05c68febe7a8dbd75d74/docs/research/clients-2026-10-11.md">research/clients-2026-10-11.md</a>, §4). Hermes Agent 0.22.0 on macOS completed a file-read tool round trip on a real GX10 Ollama model. A thinking model may require the <code>continuation</code> probe for the tool-result turn. Hermes can also make secondary requests requiring <code>json_schema</code>. Run <code>modelsaar probe &lt;deployment-id&gt; --which continuation json_schema</code> and read both outcomes. <a href="https://github.com/gopalasubramanium/modelsaar/blob/18614e438388f1db968d05c68febe7a8dbd75d74/docs/live-runs/2026-12-05-agent-clients/README.md">Run record</a></p>
+<article class="doc"><header class="doc-head"><h1>Hermes Agent</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/4ba879915d56317530e1396b41c39d8c51908bc1/docs/clients/hermes.md"><code>docs/clients/hermes.md</code></a> at commit <code>4ba879915d56</code>. The repository file is authoritative.</p></header><p>Verified against hermes-agent.nousresearch.com docs and <code>cli-config.yaml.example</code> on 2026-10-11
+(sources in <a href="https://github.com/gopalasubramanium/modelsaar/blob/4ba879915d56317530e1396b41c39d8c51908bc1/docs/research/clients-2026-10-11.md">research/clients-2026-10-11.md</a>, §4). Hermes Agent 0.22.0 on macOS completed a file-read tool round trip on a real GX10 Ollama model. A thinking model may require the <code>continuation</code> probe for the tool-result turn. Hermes can also make secondary requests requiring <code>json_schema</code>. Run <code>modelsaar probe &lt;deployment-id&gt; --which continuation json_schema</code> and read both outcomes. <a href="https://github.com/gopalasubramanium/modelsaar/blob/4ba879915d56317530e1396b41c39d8c51908bc1/docs/live-runs/2026-12-05-agent-clients/README.md">Run record</a></p>
 <p>Generate the snippet: <code>modelsaar client-config hermes</code> (<code>--apply</code> merges into <code>~/.hermes/config.yaml</code>
 with a backup, preserving unrelated keys).</p>
 <h2 id="key-facts">Key facts</h2>
@@ -95,6 +95,27 @@ model <code>auto</code>, context length, API mode <em>chat completions</em>.</p>
 requests to deployments whose tool support is verified (<code>modelsaar probe</code>). Whether Hermes sends
 <code>tool_choice</code> or parallel calls is not documented; a <code>required</code> tool choice would make Ollama-backed
 deployments ineligible (422 with blocker).</p>
+<h2 id="research-requests">Research requests</h2>
+<p>Hermes sends its whole tool list (terminal, files, web search, …), its system prompt and the conversation
+with every request. A request such as "do deep web research on Bitcoin" is recognised from the user's own
+message and labelled <code>research</code>, whatever the tool list and earlier coding turns suggest; a message that
+also asks for code work stays a coding request (<a href="/docs/routing/#research-requests-routingresearch">routing</a>).</p>
+<p>Which deployment then answers depends on evidence only you can supply: run your research prompts through
+Hermes against each deployment (request the deployment id instead of <code>auto</code> while measuring), record per
+trial whether a web search was actually executed and how many checked claims the cited sources supported,
+and import the counts:</p>
+<pre tabindex="0"><code class="language-bash">modelsaar research template &lt;deployment&gt; &gt; counts.yaml    # fill in your trials
+modelsaar research import counts.yaml
+modelsaar research check
+</code></pre>
+<p>With <code>session_affinity_header</code> set (as above), a Hermes conversation is pinned to one deployment, and by
+default it stays there: a research turn in a conversation that began as coding work is answered by the
+pinned deployment (the decision record says so), while a new conversation is routed on the evidence. To
+let a new research turn leave a pinned conversation when another deployment has a usable research
+measurement, set <code>routing.research.override_session_pin: true</code>; the conversation then stays with the
+deployment that answered, and tool round trips never move. No Hermes
+research run is recorded in this repository; the gateway-side behaviour is covered by fixture tests with a
+Hermes-shaped request.</p>
 <h2 id="model-listing">Model listing</h2>
 <p><code>/model custom</code> queries <code>GET /v1/models</code>; ModelSaar's entries include a <code>modelsaar</code> object with
 <code>context_length</code>/<code>tools</code>/<code>vision</code> metadata. Which field Hermes parses for context length is not
@@ -105,7 +126,7 @@ documented, so set <code>context_length</code> in <code>config.yaml</code> expli
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/18614e438388f1db968d05c68febe7a8dbd75d74">18614e438388</a> on 2026-12-05. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.0.0">v1.0.0</a> (commit 7f2317246c55), which the installer pins.</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/4ba879915d56317530e1396b41c39d8c51908bc1">4ba879915d56</a> on 2026-12-05. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.1.0">v1.1.0</a> (commit a1a541ba6eed), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -117,6 +138,6 @@ documented, so set <code>context_length</code> in <code>config.yaml</code> expli
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=18614e43" defer></script>
+<script src="/assets/site.js?v=4ba87991" defer></script>
 </body>
 </html>
