@@ -832,10 +832,12 @@ async def guardrails_endpoint(request: Request) -> Response:
             router.record(dec)
             return _json(422, error_body(why, code="insufficient_members", modelsaar={"request_id": dec.request_id, "eligible": members}), headers)
         headers["X-ModelSaar-Deployment"] = ",".join(members)
-    for name, chat_body in bodies:
+    for name, criterion in req["criteria"]:
         votes: dict[str, str] = {}
         for member in members:
             dec.chosen = member
+            dep = router.registry.get(member)
+            chat_body = guardrail_chat_body(req, criterion, gcfg, system_criterion=bool(dep.raw_metadata.get("guardian_system_criterion")))
             chat, err = await _role_call(state, router, dec, chat_body)
             if err is not None:
                 state.requests_failed += 1
