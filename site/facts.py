@@ -16,14 +16,14 @@ CREATOR_NAME = "Gopala Subramanium"
 CREATOR_URL = "https://me.sgopala.com"
 PAYPAL_EMAIL = "gopalasubramanium@gmail.com"
 LICENSE = "Apache-2.0"
-STATUS = "public alpha"  # still alpha-classified; the first stable VERSION TAG is STABLE_TAG (the earlier tags RC1_TAG / RC_TAG are GitHub-only pre-releases)
-VERSION_STRING = "0.3.0 (public alpha; version tag v0.3.0)"
-STABLE_TAG = "v0.3.0"
-STABLE_COMMIT = "0a85873ec074bb5eb2c9998f6b602e445d2096ef"
+STATUS = "stable"
+VERSION_STRING = "1.0.0 (stable)"
+STABLE_TAG = "v1.0.0"
+STABLE_COMMIT = "7f2317246c554eea123a7deffe300249bbf5d8b1"
 STABLE_RELEASE_URL = f"{REPO_URL}/releases/tag/{STABLE_TAG}"
-PYPI_VERSION = "0.3.0"
+PYPI_VERSION = "1.0.0"
 PYPI_URL = f"https://pypi.org/project/modelsaar/{PYPI_VERSION}/"
-INSTALL_SHA = "0a85873ec074bb5eb2c9998f6b602e445d2096ef"
+INSTALL_SHA = "7f2317246c554eea123a7deffe300249bbf5d8b1"
 INSTALL_BRANCH = "main"
 
 HOSTING_NOTE = ("The site is published as static files from the project repository through GitHub Pages (GitHub, Inc.), whose "
@@ -103,17 +103,17 @@ SUPPORT = [
     {"kind": "Backend", "item": "Ollama (discovery via `/api/tags`, `/api/show`, `/api/ps`; inference via its OpenAI-compatible layer)", "evidence": "fixture, live", "note": "GX10 tests cover discovery, serving, managed load, lease protection and unload. A private two-slot runtime confirmed per-slot context."},
     {"kind": "Backend", "item": "Generic OpenAI-compatible server (vLLM, llama.cpp server, LM Studio, …) with declared models; runtime tokenizers and served-context detection for vLLM and llama.cpp, llama-swap composition (0.2)", "evidence": "fixture, live", "note": "vLLM and llama.cpp both served chat and matched token counts against actual prompt usage. llama-swap started a model on demand and confirmed unload."},
     {"kind": "Client", "item": "Open WebUI", "evidence": "docs, live", "note": "An operator-run native knowledge search executed in Open WebUI and returned a tool result to the same model during RC testing."},
-    {"kind": "Client", "item": "OpenClaw", "evidence": "docs", "note": "`modelsaar client-config openclaw`; real client workflow not run."},
-    {"kind": "Client", "item": "OpenCode (V1 and V2 config schemas)", "evidence": "docs", "note": "`modelsaar client-config opencode` (V1) or `modelsaar client-config opencode-v2` (V2); real client workflow not run."},
-    {"kind": "Client", "item": "Hermes Agent", "evidence": "docs", "note": "`modelsaar client-config hermes`; real client workflow not run."},
+    {"kind": "Client", "item": "OpenClaw", "evidence": "docs, live", "note": "Read a synthetic file using OpenClaw’s own tool and returned its value."},
+    {"kind": "Client", "item": "OpenCode (V1 and V2 config schemas)", "evidence": "docs, live", "note": "OpenCode V2 completed a real file-tool turn using the generated context and output limits. V1 configuration is documented."},
+    {"kind": "Client", "item": "Hermes Agent", "evidence": "docs, live", "note": "Hermes read a synthetic file after a successful continuation probe on the Ollama deployment."},
     {"kind": "Client", "item": "Odysseus (plain OpenAI endpoint; its `session_id` / `cache_prompt` hints are consumed by the gateway)", "evidence": "fixture, live", "note": "The operator exercised a web-search turn and its reasoning-history follow-up in Odysseus using a scoped continuation declaration on rc.1."},
     {"kind": "Behaviour", "item": "Tool calls and tool-result continuation on the same deployment; session pinning via `X-ModelSaar-Session` / `X-OpenWebUI-Chat-Id`", "evidence": "fixture, live", "note": "Live: direct HTTP checks (`scripts/live_client_checks.py`), not a client's own workflow."},
     {"kind": "Behaviour", "item": "Strict JSON schema, image input and context-size routing; unsupported media rejected before dispatch", "evidence": "fixture, live", "note": ""},
     {"kind": "Behaviour", "item": "Pool memory budgets (incl. assumed residency between polls), uncertain-occupancy holds on stream/probe/embedding timeouts, probes under gateway admission", "evidence": "fixture, live", "note": "A private runtime test observed memory at two contexts. Timeout and uncertain-hold behavior is covered by controlled tests."},
     {"kind": "Behaviour", "item": "Opt-in in 0.2: cascades, bounded voting over closed choices, replica scheduling across backends, learning from feedback with a holdout gate, the LLM-judge pass", "evidence": "fixture, live", "note": "Two-host routing, cascade escalation, a closed-choice vote, a judge and feedback-policy activation and rollback all ran with real models on synthetic inputs. Routing benefit on typical user traffic remains unmeasured."},
     {"kind": "Platform", "item": "macOS (arm64) and Linux (x86_64): source install, gateway, probes, evaluation; Linux (arm64): installer install, upgrade and rollback, gateway", "evidence": "live", "note": "The one-line installer covers Windows through WSL2 only; for native Windows see the next row."},
-    {"kind": "Platform", "item": "Native Linux, macOS and Windows: the installed wheel (init, discover, serve, authenticated chat and streaming, clean stop, upgrade in place from 0.3.0) and the full non-live test suite", "evidence": "fixture", "note": "CI on GitHub-hosted runners for every commit, against the controlled fake backend (`scripts/wheel_e2e.py`, `docs/platforms.md`). No inference runtime runs in those jobs; Windows ACLs and running as a Windows service are not checked."},
-    {"kind": "Behaviour", "item": "Slow and saturated deployments: observed serving latency and expected wait per candidate (`routing.load`, default `observe`), opt-in load-aware selection (`prefer`) and time budgets (`max_wait_ms`, `max_latency_ms`)", "evidence": "fixture", "note": "`tests/test_load_aware_routing.py` asserts the gateway's behaviour with latencies the fixture produces on purpose. Whether `prefer` improves response times on a given machine is not established by it; estimates are not guarantees."},
+    {"kind": "Platform", "item": "Native Linux, macOS and Windows: the installed wheel (init, discover, serve, authenticated chat and streaming, clean stop, upgrade in place from 0.3.0) and the full non-live test suite", "evidence": "fixture, live", "note": "A clean installed wheel and an upgrade from 0.3.0 passed on all three operating systems. A separate native llama.cpp workflow generated and streamed text on Windows x64, macOS arm64 and Linux x64. Windows ACLs and Windows service installation remain operator responsibilities."},
+    {"kind": "Behaviour", "item": "Slow and saturated deployments: observed serving latency and expected wait per candidate (`routing.load`, default `observe`), opt-in load-aware selection (`prefer`) and time budgets (`max_wait_ms`, `max_latency_ms`)", "evidence": "fixture, live", "note": "On one controlled two-host run, 0.3.0 returned 503 while the opt-in policy served the request on a Mac CPU model during GX10 contention. This establishes behavior on that workload. Operators can inspect estimates on their own traffic in the default observation mode."},
     {"kind": "Platform", "item": "Docker Compose (gateway only; models stay with your runtime)", "evidence": "fixture", "note": "Fresh-volume start is checked by `scripts/compose-smoke.sh`, which CI runs on x86_64 and arm64 for every commit against the controlled fake backend."},
 ]
 

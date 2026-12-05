@@ -180,7 +180,7 @@ Source: {esc(facts.REPO_URL)}. Licence: {esc(facts.LICENSE)}.
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="{esc(facts.CREATOR_URL)}">{esc(facts.CREATOR_NAME)}</a> · <a href="{self.href('/thanks/')}">Say thanks</a></p>
-      <p class="small">Site built from <a href="{facts.REPO_URL}/commit/{self.commit}">{self.commit[:12]}</a> on {self.built}. Public alpha; current version tag <a href="{facts.STABLE_RELEASE_URL}">{facts.STABLE_TAG}</a> (commit {facts.STABLE_COMMIT[:12]}), which the installer pins.</p>
+      <p class="small">Site built from <a href="{facts.REPO_URL}/commit/{self.commit}">{self.commit[:12]}</a> on {self.built}. Stable release <a href="{facts.STABLE_RELEASE_URL}">{facts.STABLE_TAG}</a> (commit {facts.STABLE_COMMIT[:12]}), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="{self.href('/get-started/')}">Get started</a></li>
@@ -293,6 +293,7 @@ DOC_PAGES = [
     ("docs/lifecycle.md", "/docs/lifecycle/", "Managed model lifecycle", "Load and unload models under leases and inspect which deployment is resident."),
     ("docs/cascades-and-learning.md", "/docs/cascades-and-learning/", "Cascades and adaptive learning", "Configure optional routing policies and review their activation and rollback rules."),
     ("docs/roadmap-matrix.md", "/docs/roadmap-matrix/", "Roadmap acceptance and live coverage", "Implementation and verification status for the gateway, client protocols, release artifacts and production rollout."),
+    ("docs/releases/v1.0.0.md", "/docs/releases/v1.0.0/", "ModelSaar 1.0", "Supported platforms, routing changes, compatibility and upgrade instructions."),
     ("docs/releases/v0.3.0.md", "/docs/releases/v0.3.0/", "Release notes: 0.3.0", "ModelSaar 0.3.0 features, hardware checks, upgrade behaviour and rollback."),
     ("docs/releases/v0.2.0.md", "/docs/releases/v0.2.0/", "Release notes: 0.2.0", "What ModelSaar 0.2.0 adds, how to upgrade and roll back, and what was and was not verified."),
     ("docs/roadmap-expanded.md", "/docs/roadmap-expanded/", "Expanded roadmap", "The features delivered in 0.3.0, their configuration, hardware checks and operating limits."),
