@@ -1,6 +1,6 @@
 <section class="hero" aria-labelledby="hero-title">
   <div>
-    <p class="status">Public alpha — open source — version {{ facts.STABLE_TAG }}</p>
+    <p class="status">Stable · open source · version {{ facts.STABLE_TAG }}</p>
     <h1 id="hero-title">One address for your local AI.</h1>
     <p class="lede">Connect the AI apps you already use. ModelSaar sends each request to a suitable available model, chosen from the task, verified model capabilities and the limits you set.</p>
     <p>Spend less time switching models and configuring apps. Keep control of where your requests run.</p>
@@ -10,7 +10,7 @@
     </div>
     <p class="small">Needs Python 3.10+ and an inference server you already run (Ollama is detected automatically). The installer pins the released commit (see the roadmap for its review status) and never downloads models.</p>
     {{ cmd(facts.INSTALL_ONE_LINER) }}
-    <p class="small"><a href="{{ href('/docs/releases/v0.3.0/') }}">What’s new in 0.3.0</a> — hosted document and API tools, caller-owned conversations, and recoverable jobs across workers.</p>
+    <p class="small"><a href="{{ href('/docs/releases/v1.0.0/') }}">What’s new in 1.0</a> — routing under load, native Windows support, and verified workflows for agent clients.</p>
     <p class="cmd-note">Prefer to read it first? <a href="{{ href('/get-started/#inspect') }}">Inspect the installer</a> or <a href="{{ href('/get-started/#manual') }}">install by hand</a>.</p>
   </div>
   <div>

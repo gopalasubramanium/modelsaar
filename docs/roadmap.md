@@ -2,7 +2,7 @@
 
 ## Current delivery, 2026-12-05
 
-The [0.3.0 release](https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.3.0) is available through the public installer, PyPI and the container registry. [Release notes](releases/v0.3.0.md) describe upgrade and rollback. The [acceptance matrix](roadmap-matrix.md) records implementation, live checks and remaining hardware coverage for each roadmap item.
+The [1.0.0 release](https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.0.0) is available through the public installer, PyPI and the container registry. [Release notes](releases/v1.0.0.md) describe upgrade and rollback. The [acceptance matrix](roadmap-matrix.md) records implementation, live checks and remaining hardware coverage for each roadmap item.
 
 In version 1.0 (PR #58): latency- and load-aware selection with time budgets
 ([routing](routing.md#slow-and-saturated-deployments-routingload-time-budgets)), native Linux, macOS and
@@ -68,6 +68,6 @@ Stages A–C ran on the GX10. The accepted four-model run routed 30 of 32 held-o
   a cluster scheduler, opt-in model eviction and downloads, routes for video and multimodal embeddings where
   Ollama has no transport. Still excluded by design: background Responses, exploration (bandits) in
   learning, running commands, fetching remote media, silent backend substitution.
-* [PyPI package](https://pypi.org/project/modelsaar/0.3.0/) and public Linux container images for amd64 and arm64.
+* [PyPI package](https://pypi.org/project/modelsaar/1.0.0/) and public Linux container images for amd64 and arm64.
 
 The [paired output-budget study](live-runs/2026-12-05-reasoning-budget/README.md) covers all 19 cases flagged in Stage B Pass 1b.
