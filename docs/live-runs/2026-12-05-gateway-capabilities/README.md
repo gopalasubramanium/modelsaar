@@ -273,7 +273,10 @@ tool grant received HTTP 400 for each declaration. An unknown tool also returned
 could read the four audit records. Each contained the outcome and byte counts, with empty argument and
 result fields when prompt logging was off. With the model-turn limit reduced to one, the gateway
 reported `incomplete` and `max_tool_steps`. The official OpenAI Python SDK 3.63.0 also parsed a streamed
-file search, its completed file-search item and a final answer containing the code.
+file search, its completed file-search item and a final answer containing the code. On the final
+implementation, the MCP server observed distinct sessions for two authorized callers. A five-millisecond
+response budget returned an incomplete response with reason `tool_deadline` in seven milliseconds
+on this Mac. This is one deadline observation, rather than a service latency guarantee.
 
 To repeat the workflow, use the [hosted tools guide](../../hosted-tools.md) to configure a chat deployment,
 a text embeddings alias, a fixed HTTP lookup and a local MCP lookup. Give each test source its own
