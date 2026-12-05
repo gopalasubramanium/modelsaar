@@ -67,6 +67,8 @@ class FakeModel:
     judge_always: str = ""
     # Simulated ballot for POST /v1/vote ("" = the first option; "OUT-OF-SET" = an answer outside the choices).
     votes: str = ""
+    # Projected encoders may have a different internal width from the output vector.
+    embedding_internal_width: int | None = None
 
 
 def _expected_json(text: str) -> dict[str, Any]:
@@ -210,7 +212,8 @@ class FakeBackend:
                 "model_info": {
                     "general.architecture": m.family,
                     f"{m.family}.context_length": m.context_length,
-                    f"{m.family}.embedding_length": m.embedding_dimensions,
+                    f"{m.family}.embedding_length": m.embedding_internal_width or m.embedding_dimensions,
+                    **({f"{m.family}.embedding_length_out": m.embedding_dimensions} if m.embedding_internal_width else {}),
                 },
                 "template": m.template,
                 "parameters": f"num_ctx {m.context_length}" if m.modelfile_num_ctx else "temperature 0.7",

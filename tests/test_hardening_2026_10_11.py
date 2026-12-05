@@ -523,8 +523,10 @@ def test_wrong_output_shape_is_a_contract_error(fake):
     """Finding 4: an 8-d contract returned 200 when the backend produced 4-d vectors."""
     from modelsaar.config import EmbeddingContract
 
+    fake.models["embed:0.6b"].embedding_internal_width = 4
     g = build_gateway(f"http://127.0.0.1:{fake.port}", embeddings=(EmbeddingContract(alias="docs", deployments=("ollama/embed:0.6b",), dimensions=8),))
     try:
+        assert g.router.registry.get("ollama/embed:0.6b").embedding_dimensions == 8
         assert _embed(g, "docs", ["a", "b"]).status_code == 200
         fake.models["embed:0.6b"].embedding_dimensions = 4
         r = _embed(g, "docs", ["a", "b"])
@@ -537,6 +539,7 @@ def test_wrong_output_shape_is_a_contract_error(fake):
     finally:
         fake.models["embed:0.6b"].embedding_dimensions = 8
         fake.models["embed:0.6b"].normalize_embeddings = True
+        fake.models["embed:0.6b"].embedding_internal_width = None
         g.gw.stop()
 
 
