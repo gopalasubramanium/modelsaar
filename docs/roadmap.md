@@ -20,10 +20,11 @@ Done (evidence in `CHANGELOG.md`, `docs/verification-report.md` and the reposito
   conversation on 2026-10-14. Owner-reported use, not a project-recorded workflow; no client version or
   transcript is recorded and tool, vision, streaming and agent workflows through Odysseus were not reported.
 
-Still open (unchanged limitations): the published benchmark used scorer `2026.10.11-2` at an earlier
+At the October baseline, the published benchmark used scorer `2026.10.11-2` at an earlier
 revision; the optional live classifier was disabled; real-model embeddings, vLLM/llama.cpp backends and
-the other client workflows are unverified; the macOS code-evaluation sandbox stays disabled pending
-verification. See `docs/backlog-post-alpha.md`.
+the other client workflows were unverified, and the macOS code-evaluation profile awaited verification.
+See the [current hardware results](live-runs/2026-12-05-gateway-capabilities/README.md) and the
+[operator evaluation guide](evaluation.md) for subsequent checks.
 
 ## Measured Routing Quality, completed October 2026
 

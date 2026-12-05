@@ -33,7 +33,7 @@ Runner = Callable[[str, str, float], tuple[str, str, int, str]]
 
 REMEDIES = {
     "linux": "install bubblewrap (e.g. `sudo apt-get install bubblewrap`), or start Docker and run `docker pull " + sandbox.DOCKER_IMAGE + "` yourself",
-    "darwin": "start Docker Desktop and run `docker pull " + sandbox.DOCKER_IMAGE + "` yourself (the macOS sandbox-exec backend is still unverified and stays disabled)",
+    "darwin": f"if sandbox-exec is installed, run `{sandbox.MACOS_SANDBOX_ENV}=verify modelsaar sandbox check`; alternatively start Docker Desktop and run `docker pull {sandbox.DOCKER_IMAGE}`",
 }
 
 

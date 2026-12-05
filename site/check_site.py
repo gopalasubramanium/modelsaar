@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import html as _html
 import json
+import os
 import re
 import subprocess
 import sys
@@ -207,7 +208,9 @@ if not shown(facts.FIRST_USE, home):
 for c in facts.install_cmds().values():
     if not shown(c, gs):
         err(f"manual install command not shown on get-started: {c}")
-help_out = subprocess.run([sys.executable, "-m", "modelsaar.cli", "--help"], capture_output=True, text=True, cwd=ROOT).stdout
+# CLI help and test discovery must use the source tree being published.
+source_env = {**os.environ, "PYTHONPATH": str(ROOT / "src")}
+help_out = subprocess.run([sys.executable, "-m", "modelsaar.cli", "--help"], capture_output=True, text=True, cwd=ROOT, env=source_env).stdout
 subs = set(re.findall(r"\{([a-z0-9,-]+)\}", help_out)[0].split(",")) if "{" in help_out else set()
 mentioned = set(re.findall(r"modelsaar (init|serve|test|doctor|probe|discover|explain|decisions|status|client-config|keys|config|eval|demo|uninstall)\b", home + gs))
 for m in mentioned - subs:
@@ -256,7 +259,9 @@ if getattr(facts, "STABLE_TAG", "") and getattr(facts, "PYPI_VERSION", ""):
         err("get-started does not show the PyPI install command for the recorded version")
 # test counts quoted on the site must equal what pytest collects at this revision
 collect = subprocess.run([sys.executable, "-m", "pytest", "--collect-only", "-q", "-m", "not live", "-p", "no:cacheprovider", "-o", "addopts="],
-                         capture_output=True, text=True, cwd=ROOT)
+                         capture_output=True, text=True, cwd=ROOT, env=source_env)
+if collect.returncode:
+    err("pytest collection failed:\n" + (collect.stdout + collect.stderr)[-1500:])
 m_total = re.search(r"(\d+) tests? collected", collect.stdout + collect.stderr)
 if not m_total or int(m_total.group(1)) != facts.TEST_COUNTS.total:
     err(f"facts.TEST_COUNTS.total={facts.TEST_COUNTS.total} but pytest collects {m_total.group(1) if m_total else '?'} tests")

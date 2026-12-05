@@ -18,9 +18,9 @@ harness with *its* stdout captured, and writes a result record keyed with a per-
 passes only when that record says the harness completed and the harness output equals the
 expectation — text the model prints, including any "completion marker", is never evidence). `code_exec`
 runs **only** under bubblewrap (Linux; only the Python runtime and system libraries are visible),
-`sandbox-exec` (macOS; deny-by-default profile with runtime read roots — **unsupported in this alpha
-pending verification**: disabled unless `MODELSAAR_MACOS_SANDBOX=verify`, so on macOS `code_exec`
-tasks are skipped and the report says why) or Docker (`--network none --read-only`) with
+the opt-in macOS `sandbox-exec` profile (deny by default with runtime read roots; check it on the
+evaluation host with `MODELSAAR_MACOS_SANDBOX=verify modelsaar sandbox check` and use the same
+environment when running the evaluation) or Docker (`--network none --read-only`) with
 CPU/memory/output/time limits; without one of those the task is skipped and the report says so —
 there is no host-execution fallback. The sandbox is tested for writes, network,
 timeouts and reading a synthetic host file outside the work directory; it does not defend the
