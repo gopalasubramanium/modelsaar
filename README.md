@@ -206,8 +206,9 @@ against real models (owner's GX10 via Tailscale, 2026-10-11); **D** documented f
 
 ## Limitations
 
-What is a limit of the current code, what is a limit of the runtime, and what is only a limit of the
-evidence so far. These notes apply to 0.3.0 unless an earlier version is named.
+These operating limits apply to 1.0. The [stable support contract](docs/releases/v1.0.0.md) lists the tested platforms and backends.
+
+**Latency estimates.** The gateway learns from completed requests on each deployment. Cold models and sparse or old observations increase uncertainty. An admission wait budget bounds time spent waiting for a slot. Generation and network time add to the end-to-end latency.
 
 **Context length.** Ollama does not expose its default context for a model that is not loaded, and that
 default depends on the machine (4k, 32k or 256k by available VRAM). The gateway assumes the smallest
