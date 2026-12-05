@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=e7f95c68">
+<link rel="stylesheet" href="/assets/site.css?v=813abb16">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Installation, upgrade, rollback, uninstall", "description": "Install ModelSaar from source, configure it, run it under Docker Compose, upgrade, roll back and uninstall.", "url": "https://modelsaar.com/docs/installation/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Installation, upgrade, rollback, uninstall", "item": "https://modelsaar.com/docs/installation/"}]}</script>
 </head>
 <body>
@@ -49,15 +49,15 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 </header>
 <main id="main" class="docs">
 <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Installation, upgrade, rollback, uninstall</li></ol></nav>
-<article class="doc"><header class="doc-head"><h1>Installation, upgrade, rollback, uninstall</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/e7f95c6830c3429656b2578f45fa9d3c1becd12b/docs/installation.md"><code>docs/installation.md</code></a> at commit <code>e7f95c6830c3</code>. The repository file is authoritative.</p></header><h2 id="install-version-020">Install version 0.2.0</h2>
-<p>For a first installation or an upgrade of an installer-managed service, follow the <a href="https://modelsaar.com/get-started/">installation guide</a>. The installer pins the commit tagged <code>v0.2.0</code> and preserves existing keys and configuration during upgrades.</p>
-<p>To install the <a href="https://pypi.org/project/modelsaar/0.2.0/">Python distribution</a> inside a virtual environment, run <code>python -m pip install modelsaar==0.2.0</code>. To download the public container for Linux amd64 or arm64, run <code>docker pull ghcr.io/gopalasubramanium/modelsaar:v0.2.0</code>.</p>
+<article class="doc"><header class="doc-head"><h1>Installation, upgrade, rollback, uninstall</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/813abb1662f75b139c3874c7562b48473c66b166/docs/installation.md"><code>docs/installation.md</code></a> at commit <code>813abb1662f7</code>. The repository file is authoritative.</p></header><h2 id="install-version-030">Install version 0.3.0</h2>
+<p>For a first installation or an upgrade of an installer-managed service, follow the <a href="https://modelsaar.com/get-started/">installation guide</a>. The installer pins the commit tagged <code>v0.3.0</code> and preserves existing keys and configuration during upgrades.</p>
+<p>To install the <a href="https://pypi.org/project/modelsaar/0.3.0/">Python distribution</a> inside a virtual environment, run <code>python -m pip install modelsaar==0.3.0</code>. To download the public container for Linux amd64 or arm64, run <code>docker pull ghcr.io/gopalasubramanium/modelsaar:v0.3.0</code>.</p>
 <h2 id="install-from-source">Install from source</h2>
 <p>Prerequisites: Python 3.10+ (<code>python3 --version</code>), <code>git</code>, and a running inference server with at
 least one model (e.g. <code>ollama serve</code> + <code>ollama pull gemma4:e4b</code>). ModelSaar does not download models
 for you: bring them with your runtime's own tools. (After 0.2.0 an administrator can opt in to asking a
 managed runtime for an allow-listed model — <a href="/docs/lifecycle/">lifecycle.md</a>; off by default.)</p>
-<pre tabindex="0"><code class="language-bash">git clone --branch v0.2.0 https://github.com/gopalasubramanium/modelsaar.git &amp;&amp; cd modelsaar
+<pre tabindex="0"><code class="language-bash">git clone --branch v0.3.0 https://github.com/gopalasubramanium/modelsaar.git &amp;&amp; cd modelsaar
 python3 -m venv .venv &amp;&amp; . .venv/bin/activate
 pip install -e .            # editable install from source; `pip install .` for a plain install
 modelsaar init              # discovers Ollama on 127.0.0.1:11434 or pass --endpoint/--type
@@ -78,9 +78,9 @@ to a ModelSaar gateway; an unrelated service on that port is reported as a colli
 ~/.modelsaar/keys/admin_key   generated admin key, mode 600
 ~/.modelsaar/state/modelsaar.db   probe evidence, measurements, decision log (metadata only)
 </code></pre>
-<p>From <code>v0.2.0</code> the release workflow also publishes <code>modelsaar</code> to PyPI (<code>pip install modelsaar==0.2.0</code>) and a
-multi-architecture image (<code>ghcr.io/gopalasubramanium/modelsaar:v0.2.0</code>, linux/amd64 and linux/arm64). Check
-that the version exists there before relying on it; installing from the tag (<code>git checkout v0.2.0 &amp;&amp; pip
+<p>From <code>v0.2.0</code> the release workflow also publishes <code>modelsaar</code> to PyPI (<code>pip install modelsaar==0.3.0</code>) and a
+multi-architecture image (<code>ghcr.io/gopalasubramanium/modelsaar:v0.3.0</code>, linux/amd64 and linux/arm64). Check
+that the version exists there before relying on it; installing from the tag (<code>git checkout v0.3.0 &amp;&amp; pip
 install .</code>) always works and gives the same package.</p>
 <h2 id="configuration-essentials">Configuration essentials</h2>
 <pre tabindex="0"><code class="language-yaml">version: 1
@@ -219,7 +219,7 @@ and runs in CI.</p></article>
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/e7f95c6830c3429656b2578f45fa9d3c1becd12b">e7f95c6830c3</a> on 2026-12-05. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0">v0.2.0</a> (commit 31b8dc68de6a), which the installer pins.</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/813abb1662f75b139c3874c7562b48473c66b166">813abb1662f7</a> on 2026-12-05. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.3.0">v0.3.0</a> (commit 0a85873ec074), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -231,6 +231,6 @@ and runs in CI.</p></article>
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=e7f95c68" defer></script>
+<script src="/assets/site.js?v=813abb16" defer></script>
 </body>
 </html>

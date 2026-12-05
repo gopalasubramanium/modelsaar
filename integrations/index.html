@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=e7f95c68">
+<link rel="stylesheet" href="/assets/site.css?v=813abb16">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Integrations", "description": "Which clients and inference backends ModelSaar supports, and what kind of evidence backs each claim.", "url": "https://modelsaar.com/integrations/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "Integrations", "item": "https://modelsaar.com/integrations/"}]}</script>
 </head>
 <body>
@@ -80,7 +80,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <section aria-labelledby="backends-title">
   <h2 id="backends-title">Inference backends</h2>
   <h3>Ollama</h3>
-  <p>First-class. Discovery uses Ollama's native API (<code>/api/tags</code>, <code>/api/show</code> for capabilities, context and template, <code>/api/ps</code> for what is loaded, <code>/api/version</code>); inference goes through Ollama's OpenAI-compatible layer so its tool-call semantics are preserved exactly. Cloud-forwarded models (<code>remote_model</code>) are detected and excluded under <code>local_only</code>. Known limits of that layer (<code>tool_choice=required/named</code>, remote image URLs, <code>logit_bias</code>, <code>n</code>, <code>logprobs</code>) are rejected with blockers instead of being altered. The served context of an unloaded model is unknown to Ollama's API; ModelSaar assumes 4096 unless the Modelfile, <code>/api/ps</code> or an override says otherwise, and <code>doctor</code> warns about every assumption. Run live with Ollama 0.32.13 (2026-10-11), 0.40.3 and 0.40.5 (October 2026, up to eight generative models) and 0.40.16 (2026-12-05, the v0.2.0 checks). From 0.2, opt-in per backend: managed load/unload under leases, and the served context read from <code>/api/ps</code> — both exercised on real Ollama.</p>
+  <p>First-class. Discovery uses Ollama's native API (<code>/api/tags</code>, <code>/api/show</code> for capabilities, context and template, <code>/api/ps</code> for what is loaded, <code>/api/version</code>); inference goes through Ollama's OpenAI-compatible layer so its tool-call semantics are preserved exactly. Cloud-forwarded models (<code>remote_model</code>) are detected and excluded under <code>local_only</code>. Known limits of that layer (<code>tool_choice=required/named</code>, remote image URLs, <code>logit_bias</code>, <code>n</code>, <code>logprobs</code>) are rejected with blockers instead of being altered. The served context of an unloaded model is unknown to Ollama's API; ModelSaar assumes 4096 unless the Modelfile, <code>/api/ps</code> or an override says otherwise, and <code>doctor</code> warns about every assumption. Run live with Ollama 0.32.13 (2026-10-11), 0.40.3 and 0.40.5 (October 2026, up to eight generative models) and 0.40.16 (2026-12-05, the v0.3.0 checks). From 0.2, opt-in per backend: managed load/unload under leases, and the served context read from <code>/api/ps</code> — both exercised on real Ollama.</p>
   <h3>OpenAI-compatible servers (vLLM, llama.cpp server, LM Studio, …)</h3>
   <p>Supported through a generic adapter: <code>/models</code> for discovery, declared models in the config for what discovery cannot tell (context length, capabilities, tags, memory estimate, identity), token counts from the runtime's own tokenizer when it has one (vLLM <code>/tokenize</code>; llama.cpp <code>/apply-template</code> + <code>/tokenize</code>), served-context detection (vLLM, llama.cpp <code>/props</code>) and llama-swap composition from 0.2. Tested against the fixture implementations only; not yet run against a real vLLM, llama.cpp or llama-swap server. Declare a <code>locality</code> for such a backend consciously — a generic endpoint exposes no evidence of where it runs.</p>
   <h3>Several backends and hosts</h3>
@@ -100,7 +100,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
   <h2 id="notyet-title">Not supported</h2>
   <ul>
     <li>Legacy <code>/v1/completions</code> and background Responses (explicit <code>501</code> / <code>400</code>).</li>
-    <li>In v0.2.0: multimodal embeddings and video through Ollama (its documented embed API is text-only and its OpenAI layer documents no video parts). On <code>main</code>, image and audio embeddings go through Ollama's native embed request at Ollama 0.40.16 or later (<a href="/docs/pipelines/">guide</a>); video stays unsupported; remote media of any kind (never fetched).</li>
+    <li>In v0.3.0: multimodal embeddings and video through Ollama (its documented embed API is text-only and its OpenAI layer documents no video parts). On <code>main</code>, image and audio embeddings go through Ollama's native embed request at Ollama 0.40.16 or later (<a href="/docs/pipelines/">guide</a>); video stays unsupported; remote media of any kind (never fetched).</li>
     <li>Not built yet, and on the <a href="/docs/roadmap-expanded/">expanded roadmap</a>: hosted tools, the Conversations API, a layout model inside the gateway (the OCR layout stage calls a service you run), free-text ensembles, a cluster scheduler, opt-in model eviction and downloads.</li>
     <li>Native Windows (use WSL2).</li>
   </ul>
@@ -113,7 +113,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/e7f95c6830c3429656b2578f45fa9d3c1becd12b">e7f95c6830c3</a> on 2026-12-05. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0">v0.2.0</a> (commit 31b8dc68de6a), which the installer pins.</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/813abb1662f75b139c3874c7562b48473c66b166">813abb1662f7</a> on 2026-12-05. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.3.0">v0.3.0</a> (commit 0a85873ec074), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -125,6 +125,6 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=e7f95c68" defer></script>
+<script src="/assets/site.js?v=813abb16" defer></script>
 </body>
 </html>

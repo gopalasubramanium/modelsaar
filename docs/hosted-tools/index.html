@@ -1,0 +1,515 @@
+<!doctype html>
+<!--
+ModelSaar. Created by Gopala Subramanium: https://me.sgopala.com
+Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
+-->
+<html lang="en" data-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hosted tools (opt-in) · ModelSaar</title>
+<meta name="description" content="The operator-declared tool catalogue on the Responses API: document search, fixed HTTP calls and local MCP servers, with per-key allowlists, limits and an audit.">
+<meta name="author" content="Gopala Subramanium">
+<link rel="canonical" href="https://modelsaar.com/docs/hosted-tools/">
+
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="ModelSaar">
+<meta property="og:title" content="Hosted tools (opt-in) · ModelSaar">
+<meta property="og:description" content="The operator-declared tool catalogue on the Responses API: document search, fixed HTTP calls and local MCP servers, with per-key allowlists, limits and an audit.">
+<meta property="og:url" content="https://modelsaar.com/docs/hosted-tools/">
+<meta property="og:image" content="https://modelsaar.com/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="ModelSaar — one address for your local AI">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Hosted tools (opt-in) · ModelSaar">
+<meta name="twitter:description" content="The operator-declared tool catalogue on the Responses API: document search, fixed HTTP calls and local MCP servers, with per-key allowlists, limits and an audit.">
+<meta name="twitter:image" content="https://modelsaar.com/assets/og.png">
+<meta name="theme-color" content="#0f5c50">
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/assets/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="sitemap" type="application/xml" href="/sitemap.xml">
+<link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/site.css?v=813abb16">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Hosted tools (opt-in)", "description": "The operator-declared tool catalogue on the Responses API: document search, fixed HTTP calls and local MCP servers, with per-key allowlists, limits and an audit.", "url": "https://modelsaar.com/docs/hosted-tools/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Hosted tools (opt-in)", "item": "https://modelsaar.com/docs/hosted-tools/"}]}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <a class="wordmark" href="/" aria-label="ModelSaar home">
+    <svg class="mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" focusable="false"><path d="M3 6h7l4 8-4 8H3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="M14 14h11" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M10 6h5M10 22h5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" opacity=".45"/></svg>
+    <span>ModelSaar</span>
+  </a>
+  <nav class="main-nav" aria-label="Main">
+    <ul id="nav-list"><li><a href="/get-started/">Get started</a></li><li><a href="/how-it-works/">How it works</a></li><li><a href="/integrations/">Integrations</a></li><li><a href="/docs/" aria-current="page">Docs</a></li><li><a href="/benchmarks/">Benchmarks</a></li><li><a href="/privacy/">Privacy</a></li><li><a href="/roadmap/">Roadmap</a></li><li><a href="https://github.com/gopalasubramanium/modelsaar" rel="noopener">Source on GitHub</a></li></ul>
+  </nav>
+</header>
+<main id="main" class="docs">
+<nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Hosted tools (opt-in)</li></ol></nav>
+<article class="doc"><header class="doc-head"><h1>Hosted tools (opt-in)</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/813abb1662f75b139c3874c7562b48473c66b166/docs/hosted-tools.md"><code>docs/hosted-tools.md</code></a> at commit <code>813abb1662f7</code>. The repository file is authoritative.</p></header><p>By default ModelSaar executes no tools: a model's tool call is returned to the caller, who runs it. With
+<code>hosted_tools.enabled</code> the gateway can run <strong>a catalogue the operator declared</strong> on <code>POST /v1/responses</code>
+and loop until the model answers:</p>
+<pre tabindex="0"><code>model turn ──► hosted call(s) the model asked for ──► model turn ──► … ──► answer
+                 (catalogue only, this key only,          (or: a call the caller must run,
+                  bounded, recorded)                        or an explicit `incomplete`)
+</code></pre>
+<p>Three kinds of tool exist. Nothing else does.</p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>kind</th>
+<th>what it is</th>
+<th>what it can reach</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>file_search</code></td>
+<td>similarity search over UTF-8 text the administrator registered, embedded through an existing <code>embeddings[]</code> alias</td>
+<td>the gateway's own state database and the embedding alias; nothing is fetched</td>
+</tr>
+<tr>
+<td><code>http</code></td>
+<td>one <strong>fixed</strong> method (<code>GET</code> or <code>POST</code>) and URL template with declared scalar parameters</td>
+<td>the template's host, which must be on <code>hosted_tools.allowed_hosts</code>; redirects are never followed</td>
+</tr>
+<tr>
+<td><code>mcp</code></td>
+<td>tools of an MCP server (Streamable HTTP transport, MCP 2025-06-18), restricted to an allowlist of tool names</td>
+<td>a <strong>loopback</strong> address (<code>127.0.0.0/8</code>, <code>::1</code>, <code>localhost</code>) on <code>allowed_hosts</code>; no stdio servers — the gateway starts no processes</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Not offered, by design:</strong> a code interpreter, a shell or command runner, computer use, image generation,
+open web search or browsing (a search exists only as an <code>http</code> tool that points at an endpoint you run),
+and any way for a request to supply a URL, a host, a header, a method or a command.</p>
+<h2 id="configuration">Configuration</h2>
+<pre tabindex="0"><code class="language-yaml">embeddings:
+  - alias: text-embed
+    deployments: [ollama/embeddinggemma-2:latest]
+
+hosted_tools:
+  enabled: true                # default false: every hosted tool type is refused, as in 0.2.0
+  # Hard limits on one response
+  max_steps: 4                 # model turns
+  max_calls: 8                 # hosted tool calls
+  deadline_s: 120              # one wall clock for the whole response (see &quot;The deadline&quot;)
+  max_result_bytes: 16384      # one tool result as handed to the model (UTF-8)
+  max_total_result_bytes: 65536
+  audit_max_rows: 10000
+  # Where http and mcp tools may connect (host or host:port). Every tool URL must be on it.
+  allowed_hosts: [&quot;api.internal.example:8443&quot;, &quot;127.0.0.1:8931&quot;]
+  # Who may use what. Nobody by default.
+  default_tools: []            # catalogue names any authenticated key may use
+  access:
+    - caller: &quot;9f2c…64 hex…&quot;   # the key's full SHA-256 — `modelsaar tools callers` prints it
+      tools: [handbook, weather, notes]
+
+  file_search:
+    - name: handbook
+      description: &quot;The team handbook.&quot;
+      embedding_alias: text-embed       # must be an embeddings[] alias that accepts text
+      max_results: 5
+      chunk_chars: 1200
+      chunk_overlap: 150
+      max_documents: 200
+      max_document_bytes: 1048576
+      max_chunks: 5000
+
+  http:
+    - name: weather
+      description: &quot;Current weather for a city.&quot;
+      method: GET                       # GET or POST; fixed
+      url: &quot;https://api.internal.example:8443/v1/weather/{city}?units={units}&quot;
+      parameters:                       # the JSON-schema subset below
+        type: object
+        properties:
+          city:  {type: string, maxLength: 64, description: &quot;City name&quot;}
+          units: {type: string, enum: [metric, imperial]}
+        required: [city]
+      header_env: {Authorization: WEATHER_API_AUTH}   # header value read from this environment variable
+      timeout_s: 10
+      max_response_bytes: 16384
+
+  mcp:
+    - name: notes                       # the `server_label` on the wire
+      url: &quot;http://127.0.0.1:8931/mcp&quot;
+      tools: [search_notes, get_note]   # required: the MCP tool names this server may be asked for
+      header_env: {}
+      timeout_s: 15
+      max_response_bytes: 16384
+</code></pre>
+<p>Rules the loader enforces (a violation is a configuration error, not a runtime surprise):</p>
+<ul>
+<li>Tool names are unique across the three kinds; <code>file_search</code> is reserved.</li>
+<li>An <code>http</code> or <code>mcp</code> URL must be <code>http(s)://host[:port]/…</code> without credentials or fragment, on
+  <code>allowed_hosts</code>. An <code>mcp</code> URL must be a loopback address.</li>
+<li><code>http</code> URL placeholders (<code>{name}</code>) may appear in the <strong>path</strong> and in <strong>query values</strong> only — never in
+  the scheme, host, port or a query name. Every placeholder is a declared parameter; a path placeholder is
+  a required one.</li>
+<li><code>parameters</code> is a flat object of scalars: <code>string</code>, <code>integer</code>, <code>number</code>, <code>boolean</code>, each with optional
+  <code>description</code>, <code>enum</code>, <code>maxLength</code> (strings default to 256), <code>minimum</code>, <code>maximum</code>. No nested objects or
+  arrays; <code>additionalProperties</code> is always false.</li>
+<li><code>header_env</code> names environment variables; a header value never appears in the configuration. <code>Host</code>,
+  <code>Content-Type</code>, <code>Accept</code> and the MCP protocol headers cannot be set.</li>
+<li><code>access[].caller</code> is the full SHA-256 of an API key (64 lower-case hex characters; the 12-character
+  caller id is refused), and every name in <code>access</code>/<code>default_tools</code> is in the catalogue.</li>
+<li><code>file_search[].embedding_alias</code> is an <code>embeddings[]</code> alias whose contract accepts text.</li>
+</ul>
+<h3 id="who-may-use-a-tool">Who may use a tool</h3>
+<p>A key is identified for authorization by the <strong>full SHA-256 of the key</strong> (64 hex characters), so no key
+appears in the configuration. <code>modelsaar tools callers</code> prints it for each key in the key file, without
+printing a key:</p>
+<pre tabindex="0"><code>$ modelsaar tools callers
+API key #1: caller 9f2c41d0…(64 hex)…77ab  (audit id 9f2c41d0a1b2)  tools: handbook, notes, weather
+API key #2: caller 03be9a55…(64 hex)…c410  (audit id 03be9a55d6e7)  tools: (none)
+</code></pre>
+<p>The 12-character <em>audit id</em> is the caller id that decision records and the audit show. It is a display
+prefix of the digest and <strong>authorizes nothing</strong>: an <code>access</code> entry must carry the whole digest, the
+comparison is over the whole digest, and a prefix in the configuration is a load error.</p>
+<p>Tool connections discard cookies from responses and request uncompressed data. A server must return
+identity encoding. These rules keep the byte limit meaningful before decoding.</p>
+<p>A key can use a tool only when <code>default_tools</code> or its own <code>access</code> entry names it. A tool that is not in
+the catalogue and a tool the key may not use are refused with <strong>the same</strong> <code>400 hosted_tool_unavailable</code>,
+so a key cannot find out what exists. The admin key gets no tools by being the admin key.</p>
+<h3 id="registering-documents">Registering documents</h3>
+<p><code>file_search</code> searches text the administrator registered. The text travels in the request; the gateway
+opens no path on its host and fetches nothing.</p>
+<pre tabindex="0"><code>modelsaar tools add-document handbook ./handbook.md     # the CLI reads the file and sends its text
+modelsaar tools documents handbook
+modelsaar tools remove-document handbook file_3f9c…
+</code></pre>
+<p>(<code>POST /admin/hosted-tools/documents {"store", "filename", "text"}</code>, <code>GET …?store=</code>, <code>DELETE {"store",
+"file_id"}</code>; admin key.) The request is bounded by the server-wide <code>server.max_request_bytes</code> like any
+other request, and the document by the set's <code>max_document_bytes</code>. Plain UTF-8 text and Markdown only —
+PDF, Office and HTML are not parsed.
+Registering a filename again replaces it. The text is cut into chunks of <code>chunk_chars</code> characters
+(preferring paragraph and sentence breaks), each chunk is embedded through <code>embedding_alias</code> — an ordinary,
+recorded embeddings request — and stored with its vector in the state database.</p>
+<p>An index belongs to the embedding space it was built in. If the alias is later answered from another model
+or width, searching fails with <code>index_stale</code> and registration is refused with <code>409</code> until the set's
+documents are removed and registered again; vectors from two spaces are never compared.</p>
+<h2 id="wire-format">Wire format</h2>
+<p>Hosted tools are requested on <code>POST /v1/responses</code> next to ordinary <code>function</code> tools:</p>
+<pre tabindex="0"><code class="language-json">{
+  &quot;model&quot;: &quot;auto&quot;,
+  &quot;input&quot;: &quot;What does the handbook say about expenses, and what is the weather in Oslo?&quot;,
+  &quot;tools&quot;: [
+    {&quot;type&quot;: &quot;file_search&quot;, &quot;vector_store_ids&quot;: [&quot;handbook&quot;], &quot;max_num_results&quot;: 3},
+    {&quot;type&quot;: &quot;modelsaar_http&quot;, &quot;name&quot;: &quot;weather&quot;},
+    {&quot;type&quot;: &quot;mcp&quot;, &quot;server_label&quot;: &quot;notes&quot;, &quot;allowed_tools&quot;: [&quot;search_notes&quot;], &quot;require_approval&quot;: &quot;never&quot;},
+    {&quot;type&quot;: &quot;function&quot;, &quot;name&quot;: &quot;lookup_order&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {&quot;id&quot;: {&quot;type&quot;: &quot;string&quot;}}}}
+  ],
+  &quot;max_tool_calls&quot;: 4
+}
+</code></pre>
+<table tabindex="0">
+<thead>
+<tr>
+<th>tool</th>
+<th>fields</th>
+<th>notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>file_search</code></td>
+<td><code>vector_store_ids</code> (1–4 catalogue names), <code>max_num_results</code> (≤ the catalogue's <code>max_results</code>)</td>
+<td><code>filters</code> and <code>ranking_options</code> are refused, not ignored</td>
+</tr>
+<tr>
+<td><code>modelsaar_http</code></td>
+<td><code>name</code> (a catalogue name) — nothing else</td>
+<td>a gateway-specific type: OpenAI's API has no equivalent. A <code>url</code>, <code>method</code> or <code>headers</code> in the request is a <code>400</code></td>
+</tr>
+<tr>
+<td><code>mcp</code></td>
+<td><code>server_label</code> (a catalogue name), optional <code>allowed_tools</code> (a subset of the catalogue's list), <code>require_approval: "never"</code> (required)</td>
+<td><code>server_url</code>, <code>headers</code>, <code>connector_id</code> are refused: the address is the operator's. There is no approval round trip, so the request must say <code>never</code> explicitly rather than have "always" silently ignored</td>
+</tr>
+<tr>
+<td><code>function</code></td>
+<td>as before</td>
+<td>caller-executed; never run by the gateway</td>
+</tr>
+</tbody>
+</table>
+<p>Other request fields: <code>max_tool_calls</code> lowers the per-response call limit (it cannot raise it).
+<code>tool_choice</code> accepts the usual values and <code>{"type": "file_search"}</code>, <code>{"type": "modelsaar_http", "name"}</code>,
+<code>{"type": "mcp", "server_label", "name"}</code>; it applies to the <strong>first</strong> model turn only — later turns are
+free to answer. <code>store</code>, <code>previous_response_id</code> and <code>conversation</code> work as documented in
+<a href="/docs/protocols/">protocols.md</a>.</p>
+<p>Every other tool type (<code>web_search</code>, <code>code_interpreter</code>, <code>computer_use_preview</code>, <code>image_generation</code>,
+<code>shell</code>, …) is <code>400 unsupported_responses_feature</code> whether or not hosted tools are enabled.</p>
+<h3 id="what-the-model-sees">What the model sees</h3>
+<p>Each hosted tool is presented to the model as an ordinary function, through the same chat path as any
+other request (so the deployment needs tool-calling support, as for caller-executed tools):</p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>tool</th>
+<th>function name</th>
+<th>parameters</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>file_search</code></td>
+<td><code>file_search</code></td>
+<td><code>{query: string}</code></td>
+</tr>
+<tr>
+<td><code>modelsaar_http</code></td>
+<td>the catalogue name</td>
+<td>the catalogue's <code>parameters</code></td>
+</tr>
+<tr>
+<td><code>mcp</code></td>
+<td><code>&lt;server_label&gt;__&lt;tool&gt;</code></td>
+<td>the server's <code>inputSchema</code> for that tool (bounded to 8 KiB; larger → not offered)</td>
+</tr>
+</tbody>
+</table>
+<p>For MCP the tool <strong>description and schema are the server's text</strong> (description bounded to 1024
+characters). Only allow-listed tools are shown; a server's <code>instructions</code> and its other tools never reach
+the model.</p>
+<p><strong>MCP sessions are per key.</strong> The upstream session (<code>Mcp-Session-Id</code>), the negotiated protocol version and
+the cached tool listing are kept per <em>(full key identity, catalogue server)</em>. Two keys that may both use
+one server each get their own session with it; one key's session ending, or anything a server ties to a
+session, never carries over to another key.</p>
+<h3 id="output-items">Output items</h3>
+<p>Each hosted call is one item in <code>output</code>, in order, carrying the call and its result:</p>
+<pre tabindex="0"><code class="language-json">{&quot;id&quot;: &quot;fs_…&quot;, &quot;type&quot;: &quot;file_search_call&quot;, &quot;status&quot;: &quot;completed&quot;, &quot;call_id&quot;: &quot;call_1&quot;, &quot;error&quot;: null,
+ &quot;queries&quot;: [&quot;expense report deadline&quot;],
+ &quot;results&quot;: [{&quot;file_id&quot;: &quot;file_…&quot;, &quot;filename&quot;: &quot;handbook.md&quot;, &quot;score&quot;: 0.83, &quot;text&quot;: &quot;Expense reports are due …&quot;}]}
+
+{&quot;id&quot;: &quot;http_…&quot;, &quot;type&quot;: &quot;modelsaar_http_call&quot;, &quot;status&quot;: &quot;completed&quot;, &quot;call_id&quot;: &quot;call_2&quot;, &quot;error&quot;: null,
+ &quot;name&quot;: &quot;weather&quot;, &quot;arguments&quot;: &quot;{\&quot;city\&quot;: \&quot;Oslo\&quot;}&quot;, &quot;output&quot;: &quot;{\&quot;temp_c\&quot;: 4}&quot;}
+
+{&quot;id&quot;: &quot;mcp_…&quot;, &quot;type&quot;: &quot;mcp_call&quot;, &quot;status&quot;: &quot;failed&quot;, &quot;call_id&quot;: &quot;call_3&quot;,
+ &quot;server_label&quot;: &quot;notes&quot;, &quot;name&quot;: &quot;search_notes&quot;, &quot;arguments&quot;: &quot;{\&quot;query\&quot;: \&quot;x\&quot;}&quot;, &quot;output&quot;: null,
+ &quot;error&quot;: {&quot;code&quot;: &quot;tool_error&quot;, &quot;message&quot;: &quot;the notes database is offline&quot;}}
+</code></pre>
+<p><code>status</code> is <code>completed</code> or <code>failed</code>. <code>call_id</code> is the model's tool-call id; <code>results</code> are always included
+(there is no <code>include</code> switch). The response object also carries a trace:</p>
+<pre tabindex="0"><code class="language-json">&quot;modelsaar&quot;: {&quot;hosted_tools&quot;: {&quot;steps&quot;: 2, &quot;calls&quot;: 1, &quot;request_ids&quot;: [&quot;…&quot;, &quot;…&quot;], &quot;deployments&quot;: [&quot;ollama/qwen3.8:latest&quot;, &quot;ollama/qwen3.8:latest&quot;]}}
+</code></pre>
+<p>and the headers <code>X-ModelSaar-Hosted-Steps</code> / <code>X-ModelSaar-Hosted-Calls</code>. Each model turn is an ordinary
+routed request with its own decision record (<code>modelsaar decisions</code>, <code>GET /admin/decisions/{request_id}</code>);
+the turns of one response share an affinity session, so they prefer one deployment while every hard filter
+still applies.</p>
+<h3 id="how-a-response-ends">How a response ends</h3>
+<table tabindex="0">
+<thead>
+<tr>
+<th>situation</th>
+<th>result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>the model answers</td>
+<td><code>status: "completed"</code>; hosted items, then the <code>message</code></td>
+</tr>
+<tr>
+<td>the model calls a caller-executed <code>function</code> tool (alone or next to hosted calls)</td>
+<td><code>completed</code>; the hosted calls of that turn are run and returned as items, the caller's call is returned as a <code>function_call</code> item. The caller runs it and continues</td>
+</tr>
+<tr>
+<td>a hosted tool fails (timeout, HTTP error, redirect, bad arguments, result too large, MCP error, …)</td>
+<td>the item is <code>failed</code> with <code>error {code, message}</code>; the model is given <code>{"error": …}</code> as the tool result and the loop continues within its limits</td>
+</tr>
+<tr>
+<td>the model still asks for tools on its last allowed turn</td>
+<td><code>status: "incomplete"</code>, <code>incomplete_details: {"reason": "max_tool_steps"}</code>; those calls are <strong>not</strong> run (no turn is left to read them)</td>
+</tr>
+<tr>
+<td>more calls than <code>max_calls</code> / <code>max_tool_calls</code></td>
+<td><code>incomplete</code>, <code>max_tool_calls</code>; calls already run are in <code>output</code></td>
+</tr>
+<tr>
+<td>the deadline passes</td>
+<td><code>incomplete</code>, <code>tool_deadline</code>, returned at the deadline; whatever was in flight is cut and nothing further starts (see "The deadline")</td>
+</tr>
+<tr>
+<td>results exceed <code>max_total_result_bytes</code></td>
+<td><code>incomplete</code>, <code>tool_output_bytes</code></td>
+</tr>
+<tr>
+<td>a model turn fails after tools ran</td>
+<td>the turn's error status, with <code>error.modelsaar.hosted_tools</code> listing what did run (it may have had effects)</td>
+</tr>
+</tbody>
+</table>
+<p>Error codes on a failed item: <code>invalid_arguments</code>, <code>timeout</code>, <code>unreachable</code>, <code>http_status</code>,
+<code>redirect_refused</code>, <code>unsupported_content_type</code>, <code>response_too_large</code>, <code>result_too_large</code>,
+<code>tool_misconfigured</code>, <code>mcp_error</code>, <code>tool_error</code>, <code>index_stale</code>, <code>embedding_failed</code>, <code>deadline</code>.</p>
+<p>A result that is too large is refused whole — it is never truncated and passed on as if complete.
+<code>file_search</code> returns fewer whole passages rather than a cut one.</p>
+<h3 id="continuing">Continuing</h3>
+<ul>
+<li><strong>Stateless:</strong> send the previous <code>output</code> items back in <code>input</code> (the usual <code>input += response.output</code>),
+  hosted items included. A hosted item is replayed as the call and the tool result the model saw; it does
+  <strong>not</strong> run the tool again.</li>
+<li><strong><code>previous_response_id</code></strong> (<code>store: true</code>) and <strong><code>conversation</code></strong>: the hosted items are stored with the
+  turn and replayed the same way. In a conversation the stored items keep the ids the response carried;
+  the turn is committed whole or not at all, and the conversation's turn lock is held (and renewed) for
+  the whole loop — a second writer gets <code>409 conversation_locked</code>. A caller cannot add a hosted item of
+  its own to a conversation (neither with the items route nor as <code>input</code> of a turn).</li>
+</ul>
+<h3 id="streaming">Streaming</h3>
+<p>With <code>stream: true</code> the loop is reported <strong>per step</strong>, not per token: <code>response.created</code>, then for each
+hosted call <code>response.output_item.added</code> → <code>response.&lt;type&gt;.in_progress</code> →
+<code>response.&lt;type&gt;.completed</code> | <code>.failed</code> → <code>response.output_item.done</code>, then each model turn's items (a
+turn's text arrives as <strong>one</strong> <code>response.output_text.delta</code> when that turn is complete), then
+<code>response.completed</code>, <code>response.incomplete</code> or <code>response.failed</code>. The <strong>first</strong> model turn decides the
+HTTP status as for any request — a refusal there (no eligible deployment, admission, an upstream failure)
+is an ordinary error response, so the stream's headers arrive when that turn is complete; a failure in a
+later turn is <code>response.failed</code>. A response that could not be stored ends as <code>response.failed</code>, never as
+<code>completed</code>. If the caller disconnects, the loop stops; a model turn
+cut in flight keeps an uncertain slot hold, and nothing is stored.</p>
+<h2 id="safety-properties">Safety properties</h2>
+<table tabindex="0">
+<thead>
+<tr>
+<th>property</th>
+<th>how it is enforced</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>no arbitrary destination</td>
+<td>the scheme, host and port of an <code>http</code> call are the template's. Argument values are validated against the declared schema, then percent-encoded into a single path segment (<code>.</code> and <code>..</code> are refused) or sent as query values / JSON body fields. The built URL is checked against the template's host again before it is used</td>
+</tr>
+<tr>
+<td>no redirects</td>
+<td>the HTTP client never follows one; a <code>3xx</code> is a failed call (<code>redirect_refused</code>) — for <code>http</code> tools and for MCP endpoints</td>
+</tr>
+<tr>
+<td>a direct connection</td>
+<td>proxy variables in the gateway's environment (<code>HTTP_PROXY</code>, <code>HTTPS_PROXY</code>, …) are ignored for tool calls, so "loopback" and "this allow-listed host" mean a connection there and not a hop through something else. A tool behind a proxy needs an endpoint the gateway can reach directly</td>
+</tr>
+<tr>
+<td>no off-list network access</td>
+<td>every tool URL must be on <code>allowed_hosts</code> at load; a request cannot supply addresses; MCP is loopback only</td>
+</tr>
+<tr>
+<td>no code or command execution</td>
+<td>there is no tool kind that runs anything; MCP stdio (which starts a process) is not implemented</td>
+</tr>
+<tr>
+<td>tool text is data</td>
+<td>a tool's output goes to the model as a <code>tool</code> message and into the response item. The gateway never parses it for addresses, commands or instructions and takes no action because of it. An MCP server's requests to the client (sampling, elicitation) are not answered: the gateway declares no client capabilities</td>
+</tr>
+<tr>
+<td>credentials stay where they are</td>
+<td><code>header_env</code> values are read from the environment at call time, sent only to that tool's endpoint, and appear in no response, audit row, decision record, status page or log. The caller's API key is never sent to a tool</td>
+</tr>
+<tr>
+<td>per-key authorization</td>
+<td>checked for every request before any model or tool is contacted</td>
+</tr>
+<tr>
+<td>bounds</td>
+<td>steps, calls, wall clock, per-result and total bytes, per-tool timeout and response cap, argument size (16 KiB)</td>
+</tr>
+</tbody>
+</table>
+<p>What this does <strong>not</strong> protect against: a model that is talked into misusing a tool <em>it is allowed to
+use</em>. Text returned by a tool (or written in a registered document, or in an MCP tool's description) can
+try to steer the model, and the gateway cannot tell persuasion from content. The limits above are what
+contain it: the model can only call this key's tools, with schema-valid arguments, a bounded number of
+times. So give a key only the tools it needs, treat a <code>POST</code> tool as "the model may do this on its own",
+and keep MCP allowlists short. <code>modelsaar doctor</code> lists POST tools, <code>default_tools</code> and unset credentials.</p>
+<h3 id="the-deadline">The deadline</h3>
+<p><code>deadline_s</code> is <strong>one absolute wall clock per response</strong>. It starts when the request has been read and
+authenticated — before an MCP server is asked what it offers — and everything runs against what is left of
+it: catalogue planning, routing, the wait for admission, every model turn (the first one included), the
+query embedding of a <code>file_search</code>, and every HTTP and MCP call.</p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>when it passes</th>
+<th>what happens</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>while an MCP server is being asked for its tools (before any model turn)</td>
+<td><code>502 hosted_tool_unreachable</code> at the deadline, not after the tool's own timeout</td>
+</tr>
+<tr>
+<td>before a model turn or tool call starts, or while a turn waits for admission</td>
+<td>nothing is dispatched; the response is <code>incomplete</code> / <code>tool_deadline</code></td>
+</tr>
+<tr>
+<td>while a model turn is being answered</td>
+<td>the turn is cut. The backend may still be generating, so its slot becomes an <em>uncertain hold</em> that frees after <code>admission.uncertain_hold_s</code>; the turn is not retried on another deployment and the circuit breaker is not charged. The response is <code>incomplete</code> with the items that had finished, and <code>modelsaar.hosted_tools.deadline</code> says which turn was cut</td>
+</tr>
+<tr>
+<td>while a tool is running</td>
+<td>the call is cut: a <code>failed</code> item with <code>timeout</code> (a <code>file_search</code> whose embedding was in flight keeps an uncertain slot the same way); then <code>incomplete</code></td>
+</tr>
+</tbody>
+</table>
+<p>After the deadline nothing further is dispatched for that response — no tool call, no model turn, no
+failover. The caller gets the <code>incomplete</code> response at the deadline, not when a slow backend finishes.
+The decision record of a cut turn has outcome <code>deadline</code>.</p>
+<h2 id="audit">Audit</h2>
+<p>Every hosted call is recorded in the state database (<code>hosted_tools.audit_max_rows</code>, oldest dropped):
+time, the caller's 12-character audit id (never the full digest), response id, the request id of the model turn that asked, step, item id, tool, kind,
+target (HTTP method or MCP tool), duration, argument bytes, result bytes, outcome and error code.
+<strong>Arguments and results are stored only when <code>security.log_prompts</code> is on.</strong> The audit is admin-only:</p>
+<pre tabindex="0"><code>modelsaar tools calls --limit 20
+GET /admin/hosted-tools?calls=20
+GET /admin/hosted-tools?response_id=resp_…
+</code></pre>
+<p><code>GET /admin/hosted-tools</code> / <code>modelsaar tools status</code> show the catalogue (hosts, parameter names, header
+<em>names</em>), who may use what, document counts and what each MCP server currently offers.</p>
+<p>Content at rest that hosted tools add: registered documents and their vectors (until removed); tool
+results inside stored responses and conversations (their TTLs apply); audit rows (metadata; content only
+with prompt logging).</p>
+<h2 id="what-is-and-is-not-verified">What is and is not verified</h2>
+<p>Fixture evidence, <code>tests/test_hosted_tools.py</code> (34 cases): a scripted fixture model drives real loops through the
+gateway against real loopback servers — an HTTP API and an MCP server over Streamable HTTP (JSON and SSE
+answers) — and a document index embedded through the fixture embedding model. Covered: each tool kind end
+to end; per-key authorization and the indistinguishable refusal; refused request fields and tool kinds;
+destination and path encoding; redirects; credentials and redaction; tool text as data; step, call, time
+and byte limits; failed tools; a failing model turn after a tool ran; caller-executed tools in the same
+turn and stateless replay; stored responses; conversations and their lock; streaming, including a caller
+that disconnects; the audit with and without prompt logging; MCP session expiry, protocol mismatch,
+redirecting and unreachable servers; a stale index; the CLI; authorization by the whole key digest (a
+matching 12-character prefix grants nothing); separate MCP sessions for two keys on one server; the single
+deadline across planning, admission, the first and a later model turn, and embedding; the admin request
+bound.</p>
+<p>A <a href="https://github.com/gopalasubramanium/modelsaar/blob/813abb1662f75b139c3874c7562b48473c66b166/docs/live-runs/2026-12-05-gateway-capabilities/README.md#hosted-tools-through-the-responses-api">hardware run</a>
+exercised all three tool types with Qwen2.5-0.5B-Instruct, real document embeddings, and the official
+Python MCP SDK using both JSON and SSE. The official OpenAI Python client also read a streamed file search.
+Every final answer contained the fresh value returned by the corresponding tool. The two-document
+trial measures interoperability. Retrieval quality across a corpus and how accurately another model
+chooses tools require evaluation on that workload.</p>
+<p>Document search uses character-based chunks and a linear scan bounded by <code>max_chunks</code>.</p></article>
+</main>
+<footer class="foot">
+  <div class="foot-grid">
+    <div>
+      <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
+      <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/813abb1662f75b139c3874c7562b48473c66b166">813abb1662f7</a> on 2026-12-05. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.3.0">v0.3.0</a> (commit 0a85873ec074), which the installer pins.</p>
+    </div>
+    <ul class="foot-links">
+      <li><a href="/get-started/">Get started</a></li>
+      <li><a href="/docs/">Documentation</a></li>
+      <li><a href="/benchmarks/">Benchmarks and evidence</a></li>
+      <li><a href="/privacy/">Privacy</a></li>
+      <li><a href="https://github.com/gopalasubramanium/modelsaar/issues">Report a problem</a></li>
+      <li><a href="/llms.txt">llms.txt</a></li>
+    </ul>
+  </div>
+</footer>
+<script src="/assets/site.js?v=813abb16" defer></script>
+</body>
+</html>

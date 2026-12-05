@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=e7f95c68">
+<link rel="stylesheet" href="/assets/site.css?v=813abb16">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Privacy and security of the gateway", "description": "Defaults and guarantees of the gateway: binding, keys, locality, payload handling, logging, code execution.", "url": "https://modelsaar.com/docs/privacy/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Privacy and security of the gateway", "item": "https://modelsaar.com/docs/privacy/"}]}</script>
 </head>
 <body>
@@ -49,7 +49,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 </header>
 <main id="main" class="docs">
 <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Privacy and security of the gateway</li></ol></nav>
-<article class="doc"><header class="doc-head"><h1>Privacy and security of the gateway</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/e7f95c6830c3429656b2578f45fa9d3c1becd12b/docs/privacy.md"><code>docs/privacy.md</code></a> at commit <code>e7f95c6830c3</code>. The repository file is authoritative.</p></header><p>ModelSaar implements security as product behaviour. Defaults, what they guarantee, and what they
+<article class="doc"><header class="doc-head"><h1>Privacy and security of the gateway</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/813abb1662f75b139c3874c7562b48473c66b166/docs/privacy.md"><code>docs/privacy.md</code></a> at commit <code>813abb1662f7</code>. The repository file is authoritative.</p></header><p>ModelSaar implements security as product behaviour. Defaults, what they guarantee, and what they
 cannot.</p>
 <h2 id="defaults">Defaults</h2>
 <table tabindex="0">
@@ -110,6 +110,11 @@ cannot.</p>
 <td>Conversations (after 0.2.0, opt-in)</td>
 <td>Off. With <code>protocols.conversations.enabled: true</code> (which needs the response store), the items of a conversation — prompts, answers, tool arguments and results — are kept in the state database, scoped to the calling key, until <code>ttl_s</code> after the last write or until deleted (<code>DELETE /v1/conversations/{id}</code>). Another key gets <code>404</code> (<code>docs/protocols.md</code>)</td>
 <td><code>protocols.conversations</code></td>
+</tr>
+<tr>
+<td>Hosted tools (after 0.2.0, opt-in)</td>
+<td>Off. With <code>hosted_tools.enabled: true</code> the gateway may, on a model's request, connect to the tool endpoints the operator declared — fixed HTTP calls on <code>hosted_tools.allowed_hosts</code> and MCP servers on loopback addresses — for keys that are allowed that tool, and nowhere else; redirects are not followed and a request cannot supply an address. At rest: documents the administrator registered for <code>file_search</code> and their vectors (until removed); tool results inside stored responses and conversations (their TTLs); an admin-only audit of every call — metadata always, arguments and results only with <code>security.log_prompts</code>. Tool credentials are read from the environment and stored nowhere. Tool output is data: it is passed to the model and never acted on by the gateway (<code>docs/hosted-tools.md</code>)</td>
+<td><code>hosted_tools</code></td>
 </tr>
 <tr>
 <td>Runtime observations (after 0.2.0)</td>
@@ -187,7 +192,7 @@ completes a chat through the gateway.</p>
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/e7f95c6830c3429656b2578f45fa9d3c1becd12b">e7f95c6830c3</a> on 2026-12-05. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0">v0.2.0</a> (commit 31b8dc68de6a), which the installer pins.</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/813abb1662f75b139c3874c7562b48473c66b166">813abb1662f7</a> on 2026-12-05. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.3.0">v0.3.0</a> (commit 0a85873ec074), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -199,6 +204,6 @@ completes a chat through the gateway.</p>
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=e7f95c68" defer></script>
+<script src="/assets/site.js?v=813abb16" defer></script>
 </body>
 </html>

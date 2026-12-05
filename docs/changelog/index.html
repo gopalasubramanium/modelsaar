@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=e7f95c68">
+<link rel="stylesheet" href="/assets/site.css?v=813abb16">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Changelog", "description": "What changed in each ModelSaar revision.", "url": "https://modelsaar.com/docs/changelog/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Changelog", "item": "https://modelsaar.com/docs/changelog/"}]}</script>
 </head>
 <body>
@@ -49,10 +49,8 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 </header>
 <main id="main" class="docs">
 <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Changelog</li></ol></nav>
-<article class="doc"><header class="doc-head"><h1>Changelog</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/e7f95c6830c3429656b2578f45fa9d3c1becd12b/CHANGELOG.md"><code>CHANGELOG.md</code></a> at commit <code>e7f95c6830c3</code>. The repository file is authoritative.</p></header><h2 id="unreleased-after-020">Unreleased (after 0.2.0)</h2>
-<p>Work on the README's limitations and the first step of the expanded roadmap
-(<code>docs/roadmap-expanded.md</code>, issue #32). Defaults that change behaviour are called out; everything else is
-additive. Fixture-tested unless a live check is named.</p>
+<article class="doc"><header class="doc-head"><h1>Changelog</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/813abb1662f75b139c3874c7562b48473c66b166/CHANGELOG.md"><code>CHANGELOG.md</code></a> at commit <code>813abb1662f7</code>. The repository file is authoritative.</p></header><h2 id="030-2026-12-05">0.3.0 — 2026-12-05</h2>
+<p>This release delivers the expanded roadmap in <a href="https://github.com/gopalasubramanium/modelsaar/issues/32">issue #32</a>. The <a href="/docs/releases/v0.3.0/">release notes</a> explain the upgrade and the <a href="/docs/roadmap-matrix/">acceptance matrix</a> identifies the hardware and scope of each verification.</p>
 <ul>
 <li>The authenticated cluster jobs API accepts a caller-scoped idempotency key, records job ownership in SQLite and moves work between verified replicas only while submission can be ruled out.</li>
 <li><code>modelsaar lifecycle place</code> loads verified model weights on a configured worker with available capacity and can hold them under a residency lease.</li>
@@ -121,6 +119,19 @@ additive. Fixture-tested unless a live check is named.</p>
   session hints are refused (<code>400 unsupported_routing_hint</code>). The deadline is wall clock: routing,
   admission waits and each upstream call run against what is left; a call cut in flight keeps an
   uncertain slot hold, and an eviction already started is never cancelled half-way.</li>
+<li><strong>Hosted tools on the Responses API</strong> (expanded roadmap E6; <code>docs/hosted-tools.md</code>): <code>hosted_tools</code>, off
+  by default. The gateway runs a catalogue the operator declares and loops to a final answer: <code>file_search</code>
+  over text the administrator registered (embedded through an <code>embeddings[]</code> alias), <code>modelsaar_http</code> —
+  a fixed method and URL template on an allow-listed host with validated scalar arguments, never following
+  a redirect — and <code>mcp</code> tools of servers on loopback addresses (Streamable HTTP, MCP 2025-06-18) from an
+  explicit allowlist. Per-key allowlists by the key's full SHA-256 (an unknown tool and a tool the key may
+  not use are refused identically); MCP sessions kept per key and server; limits on model turns, calls
+  and result bytes, and one absolute wall clock per response that also cuts a model turn in flight
+  (uncertain slot hold), all ending in an explicit <code>incomplete</code>; a failed tool is reported to the model and in its item; every call audited (metadata;
+  content only with <code>security.log_prompts</code>); credentials from the environment only. Caller-executed
+  <code>function</code> tools work in the same request; hosted items replay in <code>input</code>, stored responses and
+  conversations. <code>modelsaar tools</code> (status, callers, documents, calls). Not offered: code interpreter,
+  shell, computer use, image generation, open web search.</li>
 <li><strong>Opt-in model downloads</strong> (expanded roadmap E3; <code>docs/lifecycle.md</code>): <code>lifecycle.allow_pull</code> with a
   <code>pull_allowlist</code>, off by default. <code>modelsaar lifecycle pull &lt;backend&gt; &lt;model:tag&gt;</code> (admin) asks the
   backend's runtime to download an exact allow-listed name; the gateway never fetches model data and never
@@ -516,7 +527,7 @@ served context, <code>eval --deployments</code> subset filter.</p></article>
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/e7f95c6830c3429656b2578f45fa9d3c1becd12b">e7f95c6830c3</a> on 2026-12-05. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0">v0.2.0</a> (commit 31b8dc68de6a), which the installer pins.</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/813abb1662f75b139c3874c7562b48473c66b166">813abb1662f7</a> on 2026-12-05. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.3.0">v0.3.0</a> (commit 0a85873ec074), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -528,6 +539,6 @@ served context, <code>eval --deployments</code> subset filter.</p></article>
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=e7f95c68" defer></script>
+<script src="/assets/site.js?v=813abb16" defer></script>
 </body>
 </html>

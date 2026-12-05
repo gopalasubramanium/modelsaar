@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=e7f95c68">
+<link rel="stylesheet" href="/assets/site.css?v=813abb16">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Responses and Messages APIs", "description": "Supported request and response fields for the OpenAI and Anthropic clients, including the optional local response store.", "url": "https://modelsaar.com/docs/protocols/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Responses and Messages APIs", "item": "https://modelsaar.com/docs/protocols/"}]}</script>
 </head>
 <body>
@@ -49,7 +49,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 </header>
 <main id="main" class="docs">
 <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Responses and Messages APIs</li></ol></nav>
-<article class="doc"><header class="doc-head"><h1>Responses and Messages APIs</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/e7f95c6830c3429656b2578f45fa9d3c1becd12b/docs/protocols.md"><code>docs/protocols.md</code></a> at commit <code>e7f95c6830c3</code>. The repository file is authoritative.</p></header><p>ModelSaar's native surface is OpenAI Chat Completions (<code>POST /v1/chat/completions</code>). Two further
+<article class="doc"><header class="doc-head"><h1>Responses and Messages APIs</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/813abb1662f75b139c3874c7562b48473c66b166/docs/protocols.md"><code>docs/protocols.md</code></a> at commit <code>813abb1662f7</code>. The repository file is authoritative.</p></header><p>ModelSaar's native surface is OpenAI Chat Completions (<code>POST /v1/chat/completions</code>). Two further
 protocols are accepted as <strong>stateless, fail-closed translations onto that same path</strong>: the request is
 translated, then routed, admitted, dispatched and committed by exactly the code that serves chat
 completions (<code>server.py::_chat_core</code>), and the answer is translated back. No protocol gets a second,
@@ -109,8 +109,16 @@ protocol, and any real agent client (Codex CLI, Claude Code) end to end.</p>
 <td><strong>400 <code>unsupported_stateful_feature</code></strong> (always)</td>
 </tr>
 <tr>
-<td><code>include</code>, <code>truncation: auto</code>, hosted tools (<code>web_search</code>, <code>file_search</code>, <code>code_interpreter</code>, <code>computer_use</code>, <code>mcp</code>, <code>image_generation</code>, …), <code>input_file</code>/audio parts, <code>top_logprobs</code>, <code>max_tool_calls</code>, <code>service_tier</code>, unknown fields</td>
+<td><code>include</code>, <code>truncation: auto</code>, <code>input_file</code>/audio parts, <code>top_logprobs</code>, <code>service_tier</code>, unknown fields</td>
 <td><strong>400 <code>unsupported_responses_feature</code></strong> / <code>unsupported_content_type</code></td>
+</tr>
+<tr>
+<td>hosted tools (<code>file_search</code>, <code>mcp</code>, <code>modelsaar_http</code>), <code>max_tool_calls</code></td>
+<td><strong>400</strong> in 0.2.0 and by default; with the opt-in catalogue (after 0.2.0, <a href="/docs/hosted-tools/">hosted-tools.md</a>) the gateway runs them</td>
+</tr>
+<tr>
+<td><code>web_search</code>, <code>code_interpreter</code>, <code>computer_use</code>, <code>image_generation</code>, any other tool type</td>
+<td><strong>400 <code>unsupported_responses_feature</code></strong> (always)</td>
 </tr>
 <tr>
 <td><code>GET/DELETE /v1/responses/{id}</code></td>
@@ -151,7 +159,8 @@ Chat Completions fields". It is therefore implemented as actual state, and only 
 <li>A failed or truncated stream is never stored. Stored <code>reasoning</code> items are returned on retrieval but are
   <strong>not</strong> replayed into the next turn (recorded as a protocol note on the decision).</li>
 <li>Still not state this gateway has, and still refused: background runs, <code>prompt</code> templates,
-  <code>item_reference</code>, hosted tools, encrypted reasoning, <code>/cancel</code>, <code>/input_items</code>. The Conversations API is
+  <code>item_reference</code>, encrypted reasoning, <code>/cancel</code>, <code>/input_items</code>. Hosted tools are a separate opt-in
+  (<a href="/docs/hosted-tools/">hosted-tools.md</a>). The Conversations API is
   refused in 0.2.0 and exists as a separate opt-in after it (next section).</li>
 </ul>
 <p>Evidence: <code>tests/test_responses_store.py</code> (5); live on the GX10 (owner's check, 2026-12-05): create, GET,
@@ -240,8 +249,10 @@ returns as <code>output</code> — owned by the API key that created it.</p>
 <li><strong>One stored representation.</strong> An item is serialised once, as compact UTF-8 JSON; <code>max_item_bytes</code> is the
   size of exactly those bytes (three-byte characters count as three), and those bytes are what is stored.</li>
 <li><strong>Storable items</strong> are the ones the Responses translation can replay: <code>message</code> (text and inline image
-  parts), <code>function_call</code>, <code>function_call_output</code>. <code>reasoning</code> items, files, audio, <code>item_reference</code> and
-  hosted-tool items are refused at the door (<code>400 unsupported_conversation_item</code>), not at the next turn.
+  parts), <code>function_call</code>, <code>function_call_output</code>, and the hosted-tool items a turn of this gateway
+  produced (<a href="/docs/hosted-tools/">hosted-tools.md</a>; a caller cannot append one of its own). <code>reasoning</code> items,
+  files, audio and <code>item_reference</code> are refused at the door (<code>400 unsupported_conversation_item</code>), not at
+  the next turn.
   Output <code>reasoning</code> items of a turn are returned in that response and not stored.</li>
 <li><strong><code>conversation</code> and <code>previous_response_id</code></strong> are two ways to continue; sending both is <code>400</code>. <code>store: true</code>
   still stores the response object independently.</li>
@@ -250,7 +261,7 @@ returns as <code>output</code> — owned by the API key that created it.</p>
 <li><strong>Content at rest.</strong> Items are prompts, answers and tool data in the gateway's state database, until the
   TTL passes or you delete them (<code>docs/privacy.md</code>).</li>
 </ul>
-<p>Not provided: background runs, hosted tools, items of other types, conversation search or listing across a
+<p>Not provided: background runs, items of other types, conversation search or listing across a
 key. The turn hold lives in the gateway process, which matches one gateway process per state database; two
 processes sharing a database would each grant a turn. Evidence: <code>tests/test_conversations.py</code> (18, fixture
 models); live on the GX10 (owner's check, 2026-12-05): a stored fact recalled in a later turn, ownership
@@ -319,7 +330,7 @@ an exact client, gateway and deployment combination.</p></article>
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/e7f95c6830c3429656b2578f45fa9d3c1becd12b">e7f95c6830c3</a> on 2026-12-05. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0">v0.2.0</a> (commit 31b8dc68de6a), which the installer pins.</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/813abb1662f75b139c3874c7562b48473c66b166">813abb1662f7</a> on 2026-12-05. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.3.0">v0.3.0</a> (commit 0a85873ec074), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -331,6 +342,6 @@ an exact client, gateway and deployment combination.</p></article>
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=e7f95c68" defer></script>
+<script src="/assets/site.js?v=813abb16" defer></script>
 </body>
 </html>
