@@ -37,8 +37,9 @@ import time
 import uuid
 from array import array
 from collections import deque
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
+from http.cookiejar import CookieJar, DefaultCookiePolicy
 from operator import mul
 from typing import Any
 from urllib.parse import quote, urlencode, urlsplit, urlunsplit
@@ -220,6 +221,24 @@ def chunk_text(text: str, size: int, overlap: int) -> list[str]:
     return out
 
 
+class _NoToolCookies(DefaultCookiePolicy):
+    """Only explicitly configured headers carry credentials between tool requests."""
+
+    def set_ok(self, cookie, request):
+        return False
+
+
+async def _bounded_bytes(response: httpx.Response, limit: int) -> AsyncIterator[bytes]:
+    if response.headers.get("content-encoding", "identity").lower() != "identity":
+        raise ToolFailure("unsupported_content_encoding", "the tool must return an uncompressed response")
+    seen = 0
+    async for chunk in response.aiter_raw():
+        seen += len(chunk)
+        if seen > limit:
+            raise ToolFailure("response_too_large", f"the tool response exceeds {limit} bytes")
+        yield chunk
+
+
 def _unit(vec: list[float]) -> array:
     n = math.sqrt(sum(x * x for x in vec))
     if not n or not math.isfinite(n):
@@ -261,7 +280,7 @@ class HostedTools:
             # No redirects, ever: a tool answers from the destination that was configured or not at all.
             # trust_env=False: proxy variables in the gateway's environment are ignored, so "loopback" and
             # "this allow-listed host" mean a direct connection there and not a hop through something else.
-            self._client = httpx.AsyncClient(follow_redirects=False, trust_env=False, headers={"User-Agent": "modelsaar-hosted-tool"}, limits=httpx.Limits(max_connections=16))
+            self._client = httpx.AsyncClient(follow_redirects=False, trust_env=False, headers={"User-Agent": "modelsaar-hosted-tool", "Accept-Encoding": "identity"}, cookies=CookieJar(policy=_NoToolCookies()), limits=httpx.Limits(max_connections=16))
         return self._client
 
     async def aclose(self) -> None:
@@ -470,10 +489,8 @@ class HostedTools:
             if not (ctype == "application/json" or ctype.endswith("+json") or ctype.startswith("text/")):
                 raise ToolFailure("unsupported_content_type", f"the tool's endpoint answered with content type {ctype or 'none'!r} (JSON or text only)")
             data = bytearray()
-            async for chunk in r.aiter_bytes():
+            async for chunk in _bounded_bytes(r, tool.max_response_bytes):
                 data += chunk
-                if len(data) > tool.max_response_bytes:
-                    raise ToolFailure("response_too_large", f"the tool's answer exceeds max_response_bytes={tool.max_response_bytes}")
         return bytes(data).decode("utf-8", "replace")
 
     # --- mcp (Streamable HTTP, MCP 2025-06-18) -------------------------- #
@@ -505,19 +522,15 @@ class HostedTools:
             cap = max(tool.max_response_bytes * 4, 65536)  # JSON-RPC framing and schemas around the bounded result
             data = bytearray()
             if ctype == "application/json":
-                async for chunk in r.aiter_bytes():
+                async for chunk in _bounded_bytes(r, cap):
                     data += chunk
-                    if len(data) > cap:
-                        raise ToolFailure("response_too_large", "the MCP server's answer is too large")
                 return _rpc_result(json.loads(bytes(data)), want)
             if ctype != "text/event-stream":
                 raise ToolFailure("mcp_error", f"the MCP server answered with content type {ctype or 'none'!r}")
             event: list[str] = []
-            seen = 0
-            async for line in r.aiter_lines():
-                seen += len(line) + 1
-                if seen > cap:
-                    raise ToolFailure("response_too_large", "the MCP server's answer is too large")
+            # Apply the byte limit before the line decoder buffers a complete SSE line.
+            bounded = httpx.Response(200, content=_bounded_bytes(r, cap))
+            async for line in bounded.aiter_lines():
                 if line.startswith("data:"):
                     event.append(line[5:].lstrip(" "))
                 elif line == "" and event:

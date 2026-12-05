@@ -630,7 +630,7 @@ _PARAM_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,39}")
 _PLACEHOLDER = re.compile(r"\{([^{}]*)\}")
 _HEADER_NAME = re.compile(r"[A-Za-z][A-Za-z0-9-]{0,63}")
 _ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,127}")
-_FORBIDDEN_TOOL_HEADERS = frozenset({"host", "content-length", "transfer-encoding", "connection", "content-type", "accept", "mcp-session-id", "mcp-protocol-version"})
+_FORBIDDEN_TOOL_HEADERS = frozenset({"host", "content-length", "transfer-encoding", "connection", "content-type", "accept", "accept-encoding", "mcp-session-id", "mcp-protocol-version"})
 RESERVED_TOOL_NAMES = frozenset({"file_search"})
 
 
