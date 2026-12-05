@@ -204,6 +204,13 @@ class BaseAdapter:
     async def embeddings(self, dep: Deployment, body: dict[str, Any], timeout: float | None = None) -> UpstreamResponse:
         raise NotImplementedError
 
+    async def embed_items(self, dep: Deployment, items: list[dict[str, Any]], timeout: float | None = None) -> UpstreamResponse | None:
+        """Embed a whole mixed list (text and media items, as normalised by ``embedding_media_items``) in ONE
+        request, when the backend has a verified form for that. Returns an OpenAI-shaped embeddings response
+        with one row per item in order, or None when this backend has no batched form (the caller then
+        embeds item by item through ``embeddings`` / ``embed_media``)."""
+        return None
+
     async def embed_media(self, dep: Deployment, part: dict[str, Any], timeout: float | None = None) -> UpstreamResponse:
         """Embed ONE inline image or audio content part. Backends without a verified wire contract refuse."""
         raise AdapterError(

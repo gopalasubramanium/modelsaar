@@ -1021,6 +1021,9 @@ async def _embed_items(adapter: Any, dep: Any, items: list[dict[str, Any]], time
     """One vector per item, in order, on ONE deployment (one embedding space): text items through the
     normal embeddings call, media items through the backend's verified multimodal form. Any failing item
     fails the whole request; a partial list is never returned."""
+    batched = await adapter.embed_items(dep, items, timeout=timeout)
+    if batched is not None:
+        return batched  # one request, one vector space, one row per item (validated by the caller)
     data: list[dict[str, Any]] = []
     usage = {"prompt_tokens": 0, "total_tokens": 0}
     t0 = time.monotonic()

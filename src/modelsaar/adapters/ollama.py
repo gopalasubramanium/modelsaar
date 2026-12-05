@@ -52,6 +52,11 @@ PS_MEMORY_SOURCE = "ollama /api/ps"
 # A runtime reporting an older, pre-release or unreadable version is treated as the documentation describes.
 OLLAMA_MEASURED_SINCE: dict[str, tuple[int, int, int]] = {
     "logprobs": (0, 40, 16),  # chat logprobs + top_logprobs, streamed and non-streamed (issue #32, 2026-12-05)
+    # POST /api/embed with `input` items that are maps carrying "image" or "audio" (base64), alone or mixed
+    # with strings. The request type of the v0.40.16 tag says so (api/types.go, EmbedRequest.Input); the public
+    # endpoint page describes text only. Measured by the owner on the GX10 with embeddinggemma-2: two images
+    # and two audio clips each returned distinct 768-dimensional vectors (issue #32, 2026-12-05).
+    "native_media_embed": (0, 40, 16),
 }
 
 # Every chat field the gateway accepts, and what the Ollama path does with it.
@@ -404,15 +409,83 @@ class OllamaAdapter(BaseAdapter):
         fwd["model"] = dep.model
         return await self._post_json("/v1/embeddings", fwd, timeout=timeout)
 
+    # ---- image and audio embeddings: Ollama's native embed request, version-gated ---------------------------
+    def _native_embed_refusal(self, modalities: set[str]) -> AdapterError | None:
+        """Why this runtime cannot embed the given media, or None when it can. Checked before anything is sent."""
+        if "video" in modalities:
+            return AdapterError(
+                "Ollama's native embed request lists text, image and audio inputs (api/types.go EmbedRequest, v0.40.16) and "
+                "its OpenAI-compatible /v1/embeddings accepts text only (docs.ollama.com, checked 2026-12-05): video embeddings "
+                "are not available through an Ollama backend. Serve the model with a runtime that documents video embedding "
+                "input (e.g. vLLM) and declare it as an openai_compatible backend",
+                status=501,
+                kind="unsupported",
+            )
+        if not self.measured("native_media_embed"):
+            since = ".".join(str(x) for x in OLLAMA_MEASURED_SINCE["native_media_embed"])
+            return AdapterError(
+                f"image/audio embeddings through Ollama use the input-map form of its native /api/embed, which was measured on "
+                f"Ollama {since}; this runtime reports {self.runtime_version or 'no readable version'!s}. Its OpenAI-compatible "
+                f"/v1/embeddings accepts text only (docs.ollama.com, checked 2026-12-05), so nothing was sent. Upgrade Ollama to "
+                f"{since} or later, or serve the model with a runtime that documents multimodal embedding input (e.g. vLLM)",
+                status=501,
+                kind="unsupported",
+            )
+        return None
+
+    @staticmethod
+    def _native_embed_input(item: dict[str, Any], index: int) -> Any:
+        """One normalised gateway item -> one element of Ollama's native ``input`` list: a string for text,
+        ``{"image": <base64>}`` or ``{"audio": <base64>}`` for media. Only inline base64 is accepted."""
+        if item["modality"] == "text":
+            return item["text"]
+        part = item["part"]
+        if item["modality"] == "image":
+            url = str((part.get("image_url") or {}).get("url") or "")
+            head, sep, b64 = url.partition(",")
+            if not sep or not head.startswith("data:image/") or not head.endswith(";base64") or not b64:
+                raise AdapterError(f"input[{index}]: an image embedding item must be an inline base64 data:image/... URL", status=400, kind="unsupported_semantics")
+            return {"image": b64}
+        if item["modality"] == "audio":
+            b64 = str((part.get("input_audio") or {}).get("data") or "")
+            if not b64:
+                raise AdapterError(f"input[{index}]: an audio embedding item must carry inline base64 input_audio.data", status=400, kind="unsupported_semantics")
+            return {"audio": b64}
+        raise AdapterError(f"input[{index}]: modality {item['modality']!r} has no Ollama embedding form", status=501, kind="unsupported")
+
+    async def embed_items(self, dep: Deployment, items: list[dict[str, Any]], timeout: float | None = None) -> UpstreamResponse | None:
+        """A list that contains at least one image or audio item, as ONE native ``POST /api/embed`` — text
+        and media in the same request and therefore the same vector space. The answer (``embeddings``: one
+        vector per input, in order) is returned in the OpenAI shape; the caller validates count, width,
+        finiteness and norm against the index contract. Nothing is sent to a runtime below the measured
+        version, and never for video."""
+        refusal = self._native_embed_refusal({it["modality"] for it in items})
+        if refusal:
+            raise refusal
+        native = [self._native_embed_input(it, i) for i, it in enumerate(items)]
+        r = await self._post_json("/api/embed", {"model": dep.model, "input": native}, timeout=timeout)
+        if r.status != 200:
+            return r
+        vectors = r.body.get("embeddings") if isinstance(r.body, dict) else None
+        if not isinstance(vectors, list) or len(vectors) != len(items) or not all(isinstance(v, list) for v in vectors):
+            got = len(vectors) if isinstance(vectors, list) else "no"
+            return UpstreamResponse(
+                status=502,
+                headers={},
+                body={"error": {"message": f"Ollama /api/embed returned {got} vector(s) for {len(items)} input item(s)", "type": "embedding_contract_violation", "code": "embedding_contract_violation"}},
+                elapsed_ms=r.elapsed_ms,
+            )
+        n = r.body.get("prompt_eval_count")
+        n = n if isinstance(n, int) and not isinstance(n, bool) and n >= 0 else 0
+        data = [{"object": "embedding", "index": i, "embedding": v} for i, v in enumerate(vectors)]
+        return UpstreamResponse(status=200, headers={}, body={"object": "list", "data": data, "model": dep.model, "usage": {"prompt_tokens": n, "total_tokens": n}}, elapsed_ms=r.elapsed_ms)
+
     async def embed_media(self, dep: Deployment, part: dict[str, Any], timeout: float | None = None) -> UpstreamResponse:
-        raise AdapterError(
-            "Ollama's documented embedding API (/api/embed, and its OpenAI-compatible /v1/embeddings) accepts text "
-            "input only (docs.ollama.com/openapi.yaml, checked 2026-12-05); image/audio embeddings are not forwarded "
-            "through an Ollama backend. Serve the model with a runtime that documents multimodal embedding input "
-            "(e.g. vLLM) and declare it as an openai_compatible backend",
-            status=501,
-            kind="unsupported",
-        )
+        """One media part (the item-by-item path). Same gates and the same native request as ``embed_items``."""
+        modality = {"image_url": "image", "input_audio": "audio", "video_url": "video"}.get(str(part.get("type")), "unknown")
+        r = await self.embed_items(dep, [{"modality": modality, "part": part}], timeout=timeout)
+        assert r is not None
+        return r
 
     async def decide(
         self,

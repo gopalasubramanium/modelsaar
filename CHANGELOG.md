@@ -32,6 +32,12 @@ additive. Fixture-tested unless a live check is named.
 * **Operator workflows:** `modelsaar sandbox check` (is model-written code really isolated here? benign
   allow/deny checks; no backend → skip with the operator's own command; nothing is installed or pulled) and
   `modelsaar measurements` (which quality evidence routing has per deployment and task, with sample counts).
+* **Image and audio embeddings through Ollama** (expanded roadmap E1; `docs/pipelines.md`): a multimodal
+  `/v1/embeddings` request to an Ollama deployment is sent as one native `POST /api/embed` with input maps
+  (`{"image": …}`, `{"audio": …}`) — at Ollama ≥ 0.40.16 only, the version whose request type lists them and
+  on which the owner measured it; older, pre-release or unreadable versions are refused before anything is
+  sent (`501`). The alias contract's modalities, the deployment's capability, identity, vector width and
+  norm are enforced as for text. Video through Ollama stays refused. Not yet run live through the gateway.
 * **Docs:** README "Limitations" rewritten by kind (code, runtime, evidence, by design);
   `docs/roadmap-expanded.md` puts the formerly out-of-scope features on the roadmap with testable outcomes
   and a dependency order; `docs/roadmap-matrix.md` records the owner's live checks of 2026-12-05 per feature.
