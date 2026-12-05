@@ -53,6 +53,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from .adapters.base import AdapterError
+from .pulls import PullManager
 from .registry import Deployment
 from .routing.admission import AdmissionRejected
 from .security import redact
@@ -86,6 +87,8 @@ class LifecycleManager:
         self._leases: dict[str, Lease] = {}
         self.history: deque[dict[str, Any]] = deque(maxlen=50)
         self._evict_lock = asyncio.Lock()
+        # Opt-in model downloads (lifecycle.allow_pull): their own module, the same history.
+        self.pulls = PullManager(router, self._record)
         if any(a.cfg.lifecycle.auto_evict for a in router.adapters.values()):
             router.admission.eviction_plan = lambda dep: [d.id for d in self._eviction_plan(dep) or []] or None
             router.admission.make_room = self.make_room
@@ -339,14 +342,17 @@ class LifecycleManager:
         backends = {}
         for bid, a in self.router.adapters.items():
             lc = a.cfg.lifecycle
+            ops = a.lifecycle_operations() if lc.managed else frozenset()
+            pull = self.pulls.status(bid)
             backends[bid] = {
                 "managed": lc.managed,
-                "operations": sorted(a.lifecycle_operations()) if lc.managed else [],
+                "operations": sorted(ops if lc.allow_pull else ops - {"pull"}),
                 "keep_alive_s": lc.keep_alive_s,
                 "max_lease_s": lc.max_lease_s,
                 **({"auto_evict": {"max_evictions_per_request": lc.max_evictions_per_request, "evict_min_idle_s": lc.evict_min_idle_s}} if lc.auto_evict else {}),
                 "loaded": sorted(d.id for d in self.router.registry.by_backend(bid) if d.loaded),
                 "in_flight": {d.id: n for d in self.router.registry.by_backend(bid) if (n := self.router.admission.holders(d))},
+                **({"pull": pull} if pull is not None else {}),
             }
         return {
             "backends": backends,

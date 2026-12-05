@@ -8,6 +8,7 @@ by restarting ``modelsaar serve`` (there is no hot reload in 0.1).
 from __future__ import annotations
 
 import os
+import re
 import secrets
 from enum import Enum
 from pathlib import Path
@@ -102,6 +103,39 @@ class ResourcePool(StrictModel):
     memory_evidence: Literal["observed", "estimate"] = "observed"
 
 
+_PULL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,180}:[A-Za-z0-9][A-Za-z0-9._-]{0,60}")
+
+
+def normalise_digest(value: str) -> str:
+    """A model digest as compared by the gateway: lower-case hex without the ``sha256:`` prefix."""
+    v = value.strip().lower()
+    return v[7:] if v.startswith("sha256:") else v
+
+
+class PullAllow(StrictModel):
+    """One model the gateway may ask a backend's runtime to download (docs/lifecycle.md)."""
+
+    # The exact name with its tag, as the runtime lists it afterwards (``gemma3:4b``, not ``gemma3``).
+    model: str
+    # Expected content digest of the model as the runtime lists it (64 hex characters, ``sha256:`` optional).
+    # When set, this name is registered for routing only while the runtime lists it at exactly this digest.
+    digest: str | None = None
+    # Declared size of the download in GB (1e9 bytes). Required when the backend has a store budget;
+    # a transfer that turns out larger is cancelled.
+    size_gb: float | None = Field(default=None, gt=0, le=4000)
+
+    @model_validator(mode="after")
+    def _check(self) -> PullAllow:
+        if not _PULL_NAME.fullmatch(self.model):
+            raise ValueError(
+                f"pull_allowlist model {self.model!r}: write the exact name with an explicit tag (e.g. 'gemma3:4b'); "
+                "letters, digits and . _ / - only"
+            )
+        if self.digest is not None and not re.fullmatch(r"[0-9a-f]{64}", normalise_digest(self.digest)):
+            raise ValueError(f"pull_allowlist digest for {self.model!r} must be a SHA-256 digest (64 hex characters, optional 'sha256:' prefix)")
+        return self
+
+
 class LifecycleConfig(StrictModel):
     """Opt-in managed lifecycle for one backend (docs/lifecycle.md). Off by default: the gateway never
     loads or unloads a model on a backend that does not say ``managed: true``."""
@@ -121,12 +155,44 @@ class LifecycleConfig(StrictModel):
     max_evictions_per_request: int = Field(default=1, ge=1, le=8)
     # A model that completed a request less than this many seconds ago is not evicted (0 = any idle model).
     evict_min_idle_s: float = Field(default=0.0, ge=0, le=24 * 3600)
+    # Opt-in model downloads (docs/lifecycle.md). Off by default, and a separate switch from auto_evict.
+    # When true (and `managed` is true), an administrator may ask this backend's runtime to download a
+    # model that is named on `pull_allowlist` — through `modelsaar lifecycle pull` / the admin API only.
+    # An inference request never starts a download. The runtime connects to its registry; the gateway
+    # never fetches model data and never sets the runtime's `insecure` option.
+    allow_pull: bool = False
+    pull_allowlist: tuple[PullAllow, ...] = ()
+    # Upper bound for the runtime's model store in GB (1e9 bytes): the sizes the runtime lists plus the
+    # declared size of the model to pull must fit, checked before any transfer starts. None = no budget.
+    pull_store_budget_gb: float | None = Field(default=None, gt=0, le=100000)
+    pull_timeout_s: float = Field(default=7200.0, gt=0, le=7 * 24 * 3600)
+    # A pull that reports nothing for this long is cancelled.
+    pull_stall_timeout_s: float = Field(default=300.0, gt=0, le=3600)
+
+    @field_validator("pull_allowlist", mode="before")
+    @classmethod
+    def _names_or_entries(cls, v: Any) -> Any:
+        if isinstance(v, (list, tuple)):
+            return tuple({"model": x} if isinstance(x, str) else x for x in v)
+        return v
 
     @model_validator(mode="after")
     def _evict_needs_managed(self) -> LifecycleConfig:
         if self.auto_evict and not self.managed:
             raise ValueError("lifecycle.auto_evict requires lifecycle.managed: true (eviction is an unload by the gateway)")
+        if self.allow_pull and not self.managed:
+            raise ValueError("lifecycle.allow_pull requires lifecycle.managed: true (a download is started by the gateway)")
+        if self.allow_pull and not self.pull_allowlist:
+            raise ValueError("lifecycle.allow_pull requires a non-empty lifecycle.pull_allowlist (only listed models can be pulled)")
+        names = [e.model for e in self.pull_allowlist]
+        if len(set(names)) != len(names):
+            raise ValueError("lifecycle.pull_allowlist lists a model more than once")
+        if self.pull_store_budget_gb is not None and any(e.size_gb is None for e in self.pull_allowlist):
+            raise ValueError("lifecycle.pull_store_budget_gb needs a size_gb on every pull_allowlist entry (the runtime does not report a size before it downloads)")
         return self
+
+    def pull_entry(self, model: str) -> PullAllow | None:
+        return next((e for e in self.pull_allowlist if e.model == model), None)
 
 
 class BackendConfig(StrictModel):

@@ -338,18 +338,42 @@ def cmd_lifecycle(args: argparse.Namespace) -> None:
                 r = c.post("/admin/lifecycle/load", json=body)
             elif args.action == "unload":
                 r = c.post("/admin/lifecycle/unload", json={"deployment": args.target})
+            elif args.action == "pull":
+                # Opt-in download of an allow-listed model by the backend's runtime (docs/lifecycle.md).
+                if not args.target or not args.model:
+                    sys.exit("usage: modelsaar lifecycle pull <backend-id> <model:tag> [--wait]")
+                r = c.post("/admin/lifecycle/pull", json={"backend": args.target, "model": args.model})
+                if r.status_code == 202 and args.wait:
+                    shown = ""
+                    while True:
+                        time.sleep(2.0)
+                        job = (c.get("/admin/lifecycle").json()["backends"].get(args.target, {}).get("pull") or {}).get("job") or {}
+                        line = f"{job.get('state')}: {job.get('status') or ''} {job.get('bytes_completed', 0) / 1e9:.2f}/{job.get('bytes_total_reported', 0) / 1e9:.2f} GB"
+                        if line != shown:
+                            print(line, file=sys.stderr)
+                            shown = line
+                        if job.get("state") not in ("running", "verifying"):
+                            _out(job, True)
+                            sys.exit(0 if job.get("state") == "ok" else 1)
+            elif args.action == "pull-cancel":
+                r = c.post("/admin/lifecycle/pull-cancel", json={"backend": args.target})
             else:
                 r = c.post("/admin/lifecycle/release", json={"lease": args.target})
     except httpx.HTTPError as e:
         sys.exit(f"gateway not reachable at {cfg.server.host}:{cfg.server.port}: {e} (lifecycle operations go through a running gateway)")
     data = r.json()
-    if r.status_code != 200:
+    if r.status_code not in (200, 202):
         sys.exit(f"refused ({r.status_code} {data.get('error', {}).get('code')}): {data.get('error', {}).get('message')}")
     if args.json or args.action != "status":
         _out(data, True)
         return
     for bid, b in data["backends"].items():
         print(f"{bid:16s} managed={b['managed']} operations={b['operations']} loaded={b['loaded']} in_flight={b['in_flight']}")
+        if b.get("pull"):
+            job = b["pull"]["job"]
+            print(f"  pull: allowlist={[e['model'] for e in b['pull']['allowlist']]} budget_gb={b['pull']['store_budget_gb']} withheld={sorted(b['pull']['withheld'])}")
+            if job:
+                print(f"  pull job {job['id']} {job['model']} -> {job['state']} {job['detail'] or job['status']}")
     for le in data["leases"]:
         print(f"lease {le['id']} {le['deployment']} holder={le['holder']} expires_in={le['expires_in_s']}s")
     for h in data["history"][-10:]:
@@ -805,9 +829,11 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--json", action="store_true")
     s.set_defaults(fn=cmd_status)
 
-    s = sub.add_parser("lifecycle", help="managed model lifecycle on opt-in backends: status, load, unload, release a lease")
-    s.add_argument("action", choices=["status", "load", "unload", "release"])
-    s.add_argument("target", nargs="?", help="deployment id (load/unload) or lease id (release)")
+    s = sub.add_parser("lifecycle", help="managed model lifecycle on opt-in backends: status, load, unload, release a lease; pull an allow-listed model")
+    s.add_argument("action", choices=["status", "load", "unload", "release", "pull", "pull-cancel"])
+    s.add_argument("target", nargs="?", help="deployment id (load/unload), lease id (release) or backend id (pull, pull-cancel)")
+    s.add_argument("model", nargs="?", help="with pull: the exact model name with its tag, from that backend's pull_allowlist")
+    s.add_argument("--wait", action="store_true", help="with pull: wait for the download to end and exit non-zero unless it ended ok")
     s.add_argument("--hold", type=float, default=None, help="with load: keep a lease for this many seconds (blocks unload through the gateway)")
     s.add_argument("--json", action="store_true")
     s.set_defaults(fn=cmd_lifecycle)

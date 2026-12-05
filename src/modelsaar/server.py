@@ -70,6 +70,7 @@ from .protocol.responses import (
     responses_to_chat,
 )
 from .protocol.sse import SSEParser, StreamObserver, rewrite_model_field
+from .pulls import PullError
 from .responses_store import ResponseStore, ResponseStoreError
 from .routing.admission import AdmissionRejected
 from .routing.cascade import acceptance_problem
@@ -1837,7 +1838,17 @@ async def admin_lifecycle(request: Request) -> Response:
             return _json(200, await lm.unload(str(body.get("deployment", ""))))
         if op == "release":
             return _json(200, lm.release(str(body.get("lease", ""))))
-    except LifecycleError as e:
+        if op == "pull":
+            # Opt-in model download: admin only, an allow-listed name on a backend that enabled it.
+            if set(body) - {"backend", "model", "holder"} or not isinstance(body.get("backend"), str) or not isinstance(body.get("model"), str):
+                return _json(400, error_body("pull takes exactly: backend (id), model (an exact name from that backend's pull_allowlist)", code="invalid_request_error"))
+            status, job = await lm.pulls.start(body["backend"], body["model"], holder=str(body.get("holder") or "admin"))
+            return _json(status, job)
+        if op == "pull-cancel":
+            if set(body) - {"backend"} or not isinstance(body.get("backend"), str):
+                return _json(400, error_body("pull-cancel takes exactly: backend (id)", code="invalid_request_error"))
+            return _json(200, await lm.pulls.cancel(body["backend"]))
+    except (LifecycleError, PullError) as e:
         return _json(e.status, error_body(e.message, code=e.code))
     return _json(404, error_body(f"unknown lifecycle operation {op!r}", code="not_found"))
 
