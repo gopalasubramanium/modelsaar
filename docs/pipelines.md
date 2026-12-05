@@ -372,3 +372,18 @@ Evidence: `tests/test_free_text_ensemble.py` (14, fixture models, including a re
 `local_only`, a restricted alias, refused hints and a backend slower than the deadline) and
 `tests/test_auto_evict.py` (a deadline during an eviction). Not run on real models.
 
+
+
+## Sample a short video as still images
+
+Install `modelsaar[video-frames]` and set `pipelines.video_frames.enabled: true`.
+On `POST /v1/chat/completions`, include `"modelsaar": {"video": "frames"}` alongside the model and messages.
+Supply one `video_url` part with an inline base64 MP4. ModelSaar replaces it in place with ordered JPEGs
+and routes to a vision-capable deployment. The default is up to four frames, including the first and
+last. The response header `X-ModelSaar-Video-Frames` and the decision's `compat.video_frames` report
+the actual count. This mode discards audio and can miss motion between frames. Requests without the
+explicit frame mode use native video routing.
+
+Defaults are 8 MiB input, 15 seconds of video, and an 8-second decode deadline. The operator can set
+`frames` (2–12), `max_bytes` (up to 16 MiB), `max_seconds` (up to 30), and `timeout_s` (up to 30).
+One child decoder at a time accepts a self-contained MP4. Output images fit within 512 × 512 pixels.
