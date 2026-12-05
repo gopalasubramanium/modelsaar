@@ -3,10 +3,23 @@
 from __future__ import annotations
 
 import sqlite3
+import uuid
+from itertools import count
+from types import SimpleNamespace
 
+import pytest
 from conftest import build_gateway, chat
 
 from modelsaar.config import LearningConfig
+from modelsaar.routing import decision
+
+
+@pytest.fixture
+def stable_request_ids(monkeypatch):
+    # The real train/holdout split hashes the request id. Reproducible ids keep a small test
+    # population representative across CI runs without substituting the split or its gate.
+    sequence = count()
+    monkeypatch.setattr(decision, "uuid", SimpleNamespace(uuid4=lambda: uuid.uuid5(uuid.NAMESPACE_OID, str(next(sequence)))))
 
 
 def _gw(fake, **kw):
@@ -64,7 +77,7 @@ def test_only_metadata_is_stored_and_http_success_is_not_task_success(fake):
         g.gw.stop()
 
 
-def test_build_holdout_gate_activate_changes_ranking_and_rollback_restores_it(fake):
+def test_build_holdout_gate_activate_changes_ranking_and_rollback_restores_it(fake, stable_request_ids):
     g = _gw(fake)
     try:
         before = chat(g, "auto", "hello there").headers["x-modelsaar-deployment"]
@@ -104,7 +117,7 @@ def test_build_holdout_gate_activate_changes_ranking_and_rollback_restores_it(fa
         g.gw.stop()
 
 
-def test_policy_that_does_not_beat_the_baseline_cannot_be_activated(fake):
+def test_policy_that_does_not_beat_the_baseline_cannot_be_activated(fake, stable_request_ids):
     g = _gw(fake, min_improvement=0.5)  # demand an improvement the data cannot deliver
     try:
         _ask(g, "ollama/small:1b", 30, True)
