@@ -477,6 +477,90 @@ def test_text_can_be_doubled_without_losing_anything(chromium, console):
         ctx.close()
 
 
+# Contrast of an element's text against the first opaque background behind it, as rendered right now
+# (WCAG relative luminance), and whether the element declares a transition.
+CONTRAST_JS = """
+(sel) => {
+  const lum = (c) => { const v = c.map((x) => { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
+  const rgba = (s) => { const m = s.match(/[\\d.]+/g).map(Number); return m.length > 3 ? m : m.concat([1]); };
+  return [...document.querySelectorAll(sel)].filter((e) => e.offsetParent !== null).map((e) => {
+    const cs = getComputedStyle(e);
+    let bg = null;
+    for (let n = e; n && !bg; n = n.parentElement) { const b = rgba(getComputedStyle(n).backgroundColor); if (b[3] === 1) bg = b; else if (b[3] !== 0) return { text: e.textContent.trim().slice(0, 30), ratio: 0, why: 'translucent background' }; }
+    bg = bg || [255, 255, 255, 1];
+    const a = lum(rgba(cs.color)), b = lum(bg);
+    return { text: e.textContent.trim().slice(0, 30), ratio: Math.round(100 * (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)) / 100, filter: cs.filter, moving: cs.transitionDuration.split(',').some((d) => parseFloat(d) > 0) };
+  });
+}
+"""
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_links_and_buttons_keep_their_contrast_in_every_state_and_while_navigating(chromium, console, scheme):
+    """The current-page link swaps text and background colour. Sampled immediately after each navigation
+    (no settling time), hovered and focused, and for visited links, every link and button stays at 4.5:1
+    or better — and nothing in the console animates between states."""
+    g, ids = console
+    ctx = chromium.new_context(viewport={"width": 1280, "height": 900}, color_scheme=scheme)
+    t = Tab(ctx, g.url)
+
+    def low(sel, when):
+        found = t.page.evaluate(CONTRAST_JS, sel)
+        assert found, f"nothing matched {sel} ({when})"
+        bad = [f for f in found if f["ratio"] < 4.5 or f.get("moving")]
+        assert bad == [], f"{scheme}, {when}: {bad}"
+
+    try:
+        page = t.open(g.admin_key)
+        page.wait_for_selector("#dash-body .card")
+        for view in ("requests", "settings", "dashboard", "requests"):
+            # Measured right after the click, with no settling time; "moving" flags any declared transition.
+            page.click(f"#nav a[data-view={view}]")
+            page.wait_for_selector(f"#nav a[data-view={view}][aria-current=page]")
+            low("#nav a, #signout", f"immediately after going to {view}")
+            for other in ("dashboard", "requests", "settings"):
+                page.hover(f"#nav a[data-view={other}]")
+                low(f"#nav a[data-view={other}]", f"{other} hovered while on {view}")
+                page.focus(f"#nav a[data-view={other}]")
+                low(f"#nav a[data-view={other}]", f"{other} focused while on {view}")
+            page.mouse.move(0, 0)
+        # Every nav link has been visited by now; so have request links after opening one.
+        page.wait_for_selector("#req-table tbody tr th a")
+        page.click("#req-table tbody tr th a")
+        page.wait_for_selector("#detail-h")
+        low("#req-detail a.back, #nav a", "on a request (the back link shares the list's address)")
+        page.hover("#req-detail a.back")
+        low("#req-detail a.back", "back link hovered")
+        page.click("#req-detail a.back")
+        page.wait_for_selector("#req-table tbody tr th a")
+        low("#req-table tbody a, #nav a", "list with a visited request link")
+        # Buttons: resting, hovered, and the primary and danger kinds on the settings page.
+        low("#view-requests button:not(:disabled)", "requests buttons")
+        for b in page.locator("#view-requests button:visible:not(:disabled)").all():
+            b.hover()
+            low("#view-requests button:not(:disabled)", "a requests button hovered")
+        t.go("#/settings", "#set-form")
+        page.select_option("[data-key='routing.load.mode']", "prefer")
+        page.click("#set-form button[type=submit]")
+        page.wait_for_selector("#apply")
+        for sel in ("#apply", "#set-form button[type=submit]", "#preview-card button:not(.primary)"):
+            low(sel, f"{sel} resting")
+            page.hover(sel)
+            low(sel, f"{sel} hovered")
+        page.click("#apply")
+        page.wait_for_selector("#undo")
+        low("#undo", "undo (danger) resting")
+        page.hover("#undo")
+        low("#undo", "undo (danger) hovered")
+        page.click("#undo")
+        page.click("#undo-confirm")
+        page.wait_for_selector("#set-message")
+        moving = page.evaluate("() => [...document.querySelectorAll('*')].filter((e) => getComputedStyle(e).transitionDuration.split(',').some((d) => parseFloat(d) > 0) || getComputedStyle(e).animationName !== 'none').map((e) => e.tagName + '.' + e.className).slice(0, 5)")
+        assert moving == [], f"nothing animates between states: {moving}"
+    finally:
+        ctx.close()
+
+
 def _axe_source() -> str | None:
     for p in (os.environ.get("AXE_PATH"), "node_modules/axe-core/axe.min.js", "/tmp/node_modules/axe-core/axe.min.js"):
         if p and Path(p).is_file():

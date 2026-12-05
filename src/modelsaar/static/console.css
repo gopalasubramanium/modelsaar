@@ -159,5 +159,7 @@ fieldset.group > legend { font-weight: 650; padding: 0 6px; font-size: 1.0625rem
   table.stack td::before, table.stack tbody th::before { content: attr(data-label) ": "; color: var(--muted); font-weight: 400; font-size: .8125rem; }
   table.stack td.num { text-align: left; }
 }
-@media (prefers-reduced-motion: no-preference) { nav a, button { transition: background-color .12s ease; } }
+/* No transitions. A state change swaps text and background colours together; fading one of them (as a
+   background transition under an instantly switched text colour did on the current-page link) passes
+   through frames where the two nearly match. */
 @media print { .top nav, .controls, #filters, #lookup, #dry, .foot, button { display: none !important; } body { background: #fff; } }
