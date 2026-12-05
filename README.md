@@ -174,7 +174,9 @@ the same hard checks.
    reasons, candidate breakdown, chosen deployment, evidence level, overhead. No prompt content.
 
 Inspect: `modelsaar explain -m "..." [--tools --image --json-schema]`, `modelsaar decisions`,
-`GET /admin/decisions/<id>`, or the status page at `/admin/ui`. Details: [docs/routing.md](docs/routing.md).
+`GET /admin/decisions/<id>`, or the admin console at `/admin/ui` (Dashboard, Requests & Logs with a
+plain-language explanation of each decision, Settings; [docs/admin-console.md](docs/admin-console.md)).
+Details: [docs/routing.md](docs/routing.md).
 
 ## Tested support matrix
 

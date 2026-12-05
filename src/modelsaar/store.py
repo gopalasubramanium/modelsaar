@@ -213,6 +213,23 @@ class Store:
             ).fetchall()
         return [json.loads(r[0]) for r in rows]
 
+    def scan_decisions(self, before: float | None = None, after: float | None = None, limit: int = 1000) -> list[tuple[str, float, str]]:
+        """Newest-first ``(request_id, created_at, record_json)`` rows in a time range, at most ``limit``.
+        The record stays a string: callers parse only what they need to look at."""
+        q, args = "SELECT request_id, created_at, record FROM decisions WHERE 1=1", []
+        if before is not None:
+            q, args = q + " AND created_at < ?", [*args, before]
+        if after is not None:
+            q, args = q + " AND created_at >= ?", [*args, after]
+        with self._lock:
+            rows = self._conn.execute(q + " ORDER BY created_at DESC LIMIT ?", (*args, int(limit))).fetchall()
+        return [(r[0], float(r[1]), r[2]) for r in rows]
+
+    def count_decisions(self, after: float | None = None) -> int:
+        with self._lock:
+            row = self._conn.execute("SELECT COUNT(*) FROM decisions" + (" WHERE created_at >= ?" if after is not None else ""), (() if after is None else (after,))).fetchone()
+        return int(row[0])
+
     # meta -----------------------------------------------------------------
     def set_meta(self, key: str, value: str) -> None:
         with self._lock:

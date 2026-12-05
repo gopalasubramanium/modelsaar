@@ -150,8 +150,14 @@ handled by a separate step after ranking: see [Slow and saturated deployments](#
 }
 ```
 
+Two fields are present only when they apply: `response` — structural facts about the answer that was
+returned (`finish_reason`, the number of structured tool calls and their function names for a complete
+answer; `{"form": "stream", "tool_calls": n}` for a stream; never arguments or content) — and `dry_run`,
+set by the admin console's dry run, which lists the steps of a live request it skipped.
+
 Inspect with `modelsaar explain` (offline dry run), `modelsaar explain --live` (running gateway),
-`modelsaar decisions [request_id]`, `GET /admin/decisions`, or `/admin/ui`. Responses carry
+`modelsaar decisions [request_id]`, `GET /admin/decisions`, or the [admin console](admin-console.md) at
+`/admin/ui`, which explains a record in sentences. Responses carry
 `X-ModelSaar-Request-Id`, `X-ModelSaar-Deployment`, `X-ModelSaar-Profile`; the `model` field keeps
 the requested alias by default (`server.response_model_field: deployment` to change). Routing
 commentary is never injected into assistant content.

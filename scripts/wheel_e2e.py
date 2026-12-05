@@ -148,8 +148,52 @@ def start_fake(vpy: Path, work: Path, env: dict[str, str], port: int = 0) -> tup
     return proc, int(line.split()[1])
 
 
-def exercise(label: str, exe: Path, vpy: Path, home: Path, work: Path, env: dict[str, str], gw_port: int, fake_port: int, first_run: bool, old_key: str | None = None) -> str | None:
-    """init (first run only) -> discover -> serve -> auth, chat, stream, admin CLI -> stop. Returns the API key."""
+def console_checks(label: str, exe: Path, home: Path, work: Path, env: dict[str, str], base: str, api_key: str, rid: str | None) -> None:
+    """The admin console as installed: static page and assets from the wheel, the admin key required, and
+    one allowlisted setting previewed, written to config.yaml (backup beside it) and undone — the file
+    replacement and its permissions are the operating system's own."""
+    lower = lambda h: {k.lower(): v for k, v in h.items()}  # noqa: E731
+    status, raw, hdrs = http("GET", base + "/admin/ui")
+    csp = lower(hdrs).get("content-security-policy", "")
+    check(f"{label}: /admin/ui serves the console page with a strict policy", status == 200 and b"console.js" in raw and "script-src 'self'" in csp and "default-src 'none'" in csp, f"{status} {csp}")
+    for asset, ctype in (("console.js", "text/javascript"), ("console.css", "text/css")):
+        status, raw, hdrs = http("GET", f"{base}/admin/ui/{asset}")
+        check(f"{label}: /admin/ui/{asset} is in the wheel", status == 200 and len(raw) > 1000 and lower(hdrs).get("content-type", "").startswith(ctype), f"{status} {len(raw)} bytes")
+    admin = (home / "keys" / "admin_key").read_text(encoding="utf-8").split()[0]
+    status, _, _ = http("GET", base + "/admin/console/dashboard", key=api_key)
+    check(f"{label}: the console's data needs the admin key (an API key is refused)", status == 403, str(status))
+    status, raw, _ = http("GET", base + "/admin/console/dashboard", key=admin)
+    dash = json.loads(raw or b"{}")
+    check(f"{label}: console dashboard", status == 200 and dash.get("health", {}).get("status") == "ok" and dash.get("gateway", {}).get("revision", {}).get("version"), raw[:300].decode("utf-8", "replace"))
+    status, raw, _ = http("GET", f"{base}/admin/console/requests/{rid}", key=admin)
+    check(f"{label}: console explains the request just made", status == 200 and bool(json.loads(raw or b"{}").get("why")), raw[:300].decode("utf-8", "replace"))
+    status, raw, _ = http("GET", base + "/admin/console/settings", key=admin)
+    view = json.loads(raw or b"{}")
+    check(f"{label}: console settings can be applied here", status == 200 and view.get("can_apply") is True, str(view.get("blockers")))
+    before = (home / "config.yaml").read_text(encoding="utf-8")
+    current = next((e["value"] for e in view.get("editable", []) if e["key"] == "routing.load.mode"), None)
+    change = {"routing.load.mode": "prefer" if current != "prefer" else "observe"}
+    status, raw, _ = http("POST", base + "/admin/console/settings/preview", {"changes": change, "sample": {"model": "auto", "messages": [{"role": "user", "content": "hello"}]}}, key=admin)
+    prev = json.loads(raw or b"{}")
+    check(f"{label}: console settings preview (with a sample) writes nothing", status == 200 and prev.get("can_apply") is True and prev.get("sample", {}).get("available") is True and (home / "config.yaml").read_text(encoding="utf-8") == before, raw[:400].decode("utf-8", "replace"))
+    status, raw, _ = http("POST", base + "/admin/console/settings/apply", {"changes": change, "base_hash": prev.get("base_hash"), "confirm": True}, key=admin)
+    applied = json.loads(raw or b"{}")
+    backup = home / str(applied.get("backup") or "missing")
+    check(f"{label}: console settings apply rewrites config.yaml and keeps a backup", status == 200 and backup.is_file() and backup.read_text(encoding="utf-8") == before and (home / "config.yaml").read_text(encoding="utf-8") != before, raw[:400].decode("utf-8", "replace"))
+    r = run([str(exe), "config", "validate"], env, work)
+    check(f"{label}: the configuration the console wrote validates", r.returncode == 0, r.stdout[-600:] + r.stderr[-600:])
+    status, raw, _ = http("POST", base + "/admin/console/settings/undo", {"base_hash": applied.get("config_hash"), "confirm": True}, key=admin)
+    status2, raw2, _ = http("GET", base + "/admin/console/settings", key=admin)
+    after = next((e["value"] for e in json.loads(raw2 or b"{}").get("editable", []) if e["key"] == "routing.load.mode"), None)
+    check(f"{label}: console settings undo", status == 200 and after == current, raw[:400].decode("utf-8", "replace"))
+    status, _, _ = http("POST", base + "/v1/chat/completions", {"model": "auto", "messages": [{"role": "user", "content": "still there?"}]}, key=api_key)
+    check(f"{label}: chat still works after the settings round trip", status == 200, str(status))
+
+
+def exercise(label: str, exe: Path, vpy: Path, home: Path, work: Path, env: dict[str, str], gw_port: int, fake_port: int, first_run: bool, old_key: str | None = None, console: bool = False) -> str | None:
+    """init (first run only) -> discover -> serve -> auth, chat, stream, admin CLI -> stop. Returns the API key.
+    ``console``: also the admin console of the wheel under test (not of an older release): its page and
+    assets are in the wheel, and a setting can be previewed, applied to config.yaml and undone on this OS."""
     base = f"http://127.0.0.1:{gw_port}"
     if first_run:
         r = run([str(exe), "init", "--endpoint", f"http://127.0.0.1:{fake_port}", "--type", "ollama", "--port", str(gw_port)], env, work)
@@ -205,6 +249,8 @@ def exercise(label: str, exe: Path, vpy: Path, home: Path, work: Path, env: dict
         check(f"{label}: modelsaar decisions shows the request", seen, r.stdout[-600:] + r.stderr[-600:])
         r = run([str(exe), "test"], env, work)
         check(f"{label}: modelsaar test", r.returncode == 0, r.stdout[-600:] + r.stderr[-600:])
+        if console:
+            console_checks(label, exe, home, work, env, base, key, rid)
     finally:
         code = serve.stop()
         gone = wait_for(lambda: not port_open(gw_port), 15)
@@ -280,7 +326,7 @@ def main() -> int:
         check("the package is imported from the environment, not from a source tree", r.returncode == 0, r.stdout + r.stderr)
         fake, fake_port = start_fake(vpy, work, env, fake_port)
         try:
-            exercise(label, exe, vpy, home, work, env, gw_port, fake_port, first_run=not args.upgrade_from, old_key=old_key)
+            exercise(label, exe, vpy, home, work, env, gw_port, fake_port, first_run=not args.upgrade_from, old_key=old_key, console=True)
             if args.upgrade_from:
                 after = sorted(p.name for p in home.iterdir())
                 check("the upgrade kept every file of the home directory", all(n in after for n in before), f"{before} -> {after}")

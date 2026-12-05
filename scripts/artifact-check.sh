@@ -33,6 +33,6 @@ V="$("$WORK/sd/bin/modelsaar" --version)"; echo "$V"; [ "$V" = "modelsaar $WANT"
 from modelsaar.catalogue import load_catalogue
 from modelsaar.evaluation.harness import load_tasks
 import modelsaar, pathlib
-assert (pathlib.Path(modelsaar.__file__).parent / 'static' / 'status.html').is_file()
+assert all((pathlib.Path(modelsaar.__file__).parent / 'static' / f).is_file() for f in ('status.html', 'console.html', 'console.css', 'console.js'))
 print('catalogue entries:', len(load_catalogue()), ' eval tasks:', len(load_tasks()), ' status page: present')"
 echo "artifact-check: PASS"

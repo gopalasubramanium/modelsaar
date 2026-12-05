@@ -430,8 +430,25 @@ class Router:
             return None, matches[0]
         return None, None
 
-    async def route_chat(self, body: dict[str, Any], headers: dict[str, str], caller_id: str, job: bool = False) -> Decision:
-        """``job``: the request is a cluster job. Its placement is decided afterwards among the job's verified
+    def with_config(self, cfg: Config) -> Router:
+        """A view of this router that decides under ``cfg`` — for a dry run (``route_chat(..., dry=True)``)
+        of a proposed configuration. It shares the registry, admission state and evidence (read only in a
+        dry run) and replaces only what reads the configuration; the running router is not touched."""
+        import copy
+
+        view = copy.copy(self)
+        view.cfg = cfg
+        view.latency = copy.copy(self.latency)
+        view.latency.cfg = cfg.routing.load
+        return view
+
+    async def route_chat(self, body: dict[str, Any], headers: dict[str, str], caller_id: str, job: bool = False, dry: bool = False) -> Decision:
+        """``dry``: decide and explain only. Nothing leaves the gateway and nothing is kept: no tokenizer
+        endpoint is asked (context is checked on the gateway's own estimate), the optional classifier is not
+        consulted, and the decision is not written to the decision log. What was skipped is recorded in the
+        decision (``dry_run``) so the explanation can say how a live request may differ.
+
+        ``job``: the request is a cluster job. Its placement is decided afterwards among the job's verified
         replicas (same weights, configured workers) under a lease, so load-aware selection only records its
         estimates here — it neither moves the job nor names deployments it could spill to — and time
         budgets, which describe a caller waiting on a connection, are not applied (and are recorded as such)."""
@@ -439,6 +456,8 @@ class Router:
         dec = Decision(config_hash=self.cfg.config_hash, registry_version=self.registry.version)
         dec.requested_model = str(body.get("model", ""))
         dec.stream = bool(body.get("stream"))
+        if dry:
+            dec.dry_run = {"dispatched": False, "recorded": False, "skipped": []}
         alias_name, explicit = self.resolve_model(dec.requested_model)
         if alias_name is None and explicit is None:
             dec.outcome = "unknown_model"
@@ -497,7 +516,17 @@ class Router:
             for e in res.exclusions
             if e.deployment_id == d.id and e.reasons and all(r.startswith("effective context ") and "<" in r for r in e.reasons)
         ]
-        exact = await self._exact_counts(body, req, allowed, labels)
+        if dry:
+            # A tokenizer endpoint receives the prompt; a dry run sends nothing anywhere.
+            exact = {}
+            askable = sorted(d.id for d in allowed if self._would_count(d, req))
+            if askable:
+                dec.dry_run["skipped"].append(
+                    "tokenizer counts: a live request would ask the runtime's tokenizer endpoint for " + ", ".join(askable[:8])
+                    + "; this dry run checked context on the gateway's own estimate, so a request close to a context limit may be judged differently"
+                )
+        else:
+            exact = await self._exact_counts(body, req, allowed, labels)
         if exact:
             dec.requirements_note = "tokenizer counts used: " + ", ".join(
                 f"{did}={exact[did]} ({labels.get(did) or 'tokenize:' + did.split('/', 1)[0] + '+template-estimate'})" for did in sorted(exact)
@@ -507,7 +536,12 @@ class Router:
         dec.remedies = sorted({r for e in res.exclusions for r in e.remedies})
 
         # --- optional classifier (only refines the task label) ------------
-        if res.eligible and self.classifier.should_run(req):
+        if dry and res.eligible and self.classifier.should_run(req):
+            dec.classifier = {"used": False, "status": "skipped", "note": "dry run: the classifier receives an excerpt of the message, so it was not asked"}
+            dec.dry_run["skipped"].append(
+                "classifier: the deterministic task label was ambiguous and a live request would ask the configured classifier, which may refine the label; this dry run used the deterministic label"
+            )
+        elif res.eligible and self.classifier.should_run(req):
             cdep, why = self._classifier_deployment()
             if cdep is None:
                 dec.classifier = {"used": False, "status": "unavailable", "note": why}
@@ -869,6 +903,17 @@ class Router:
         if sess:
             self.affinity.set(caller_id, sess[0], dep_id, sess[1])
 
+    def _would_count(self, d: Deployment, req: Requirements) -> bool:
+        """Whether a live request would ask ``d``'s runtime to count this prompt (the conditions of
+        ``_exact_counts``): a tokenizer endpoint exists and the estimate is within +-50% of the limit."""
+        if not req.tokens or not (d.enabled and d.healthy and d.role == "generative" and d.context_length):
+            return False
+        est_total = req.tokens.input_estimate + req.tokens.output_allowance + (req.tokens.reasoning_allowance if d.cap("thinking") == "supported" else 0)
+        adapter = self.adapters.get(d.backend_id)
+        if adapter is None or not (0.5 * d.context_length <= est_total <= 1.5 * d.context_length):
+            return False
+        return adapter.tokenize_chat.__func__ is not BaseAdapter.tokenize_chat or adapter.tokenize.__func__ is not BaseAdapter.tokenize  # type: ignore[attr-defined]
+
     async def _exact_counts(
         self, body: dict[str, Any], req: Requirements, candidates: list[Deployment], labels: dict[str, str] | None = None
     ) -> dict[str, int]:
@@ -1099,6 +1144,8 @@ class Router:
         return r
 
     def _record(self, dec: Decision) -> None:
+        if dec.dry_run:
+            return  # a dry run leaves no record
         if self.store and self.cfg.observability.decision_log:
             try:
                 self.store.save_decision(dec.request_id, dec.as_dict(), self.cfg.observability.retention_days)

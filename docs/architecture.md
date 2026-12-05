@@ -53,7 +53,8 @@ One process, one versioned YAML config, a CLI, optional SQLite state. No externa
 | `routing/admission.py` | Bounded queues, backend/pool concurrency, atomic reservation, uncertain occupancy, circuit breakers |
 | `routing/decision.py` | Decision record |
 | `routing/router.py` | Orchestration, discovery refresh (atomic registry swap), alias contracts, `/v1/models` truth |
-| `server.py` | HTTP surface, auth, commitment rules, failover, streaming relay, admin API, status page |
+| `server.py` | HTTP surface, auth, commitment rules, failover, streaming relay, admin API |
+| `admin_console.py`, `static/` | The [admin console](admin-console.md) at `/admin/ui`: explanations built from decision records, traffic summaries, the settings allowlist with preview, apply and undo |
 | `probes.py` | Capability probes and latency/load measurement |
 | `catalogue/` | Verified starter catalogue + matcher (priors only) |
 | `clientconfig/` | Verified client configuration generators with safe apply |

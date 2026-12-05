@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+* **Admin console at `/admin/ui`** with three views ([docs](docs/admin-console.md)). *Dashboard*: health
+  with its reasons, the running version and — only when the installation proves it — the commit, request,
+  error and latency summaries with their window and coverage, and each deployment's context, residency
+  and queue. *Requests & Logs*: recent requests with filters and lookup by request id, and for each one an
+  explanation in sentences of why that deployment answered, what the alternatives were and why others
+  were not eligible, with every figure labelled as measured, learned, borrowed, a prior, a heuristic or
+  an operational estimate; research trial counts and structured tool calls are stated only where they
+  exist. A dry run explains a request without sending anything anywhere. *Settings*: the effective
+  configuration without secrets, and an allowlist of ten routing settings plus alias profiles that can be
+  previewed (optionally against a sample request, routed under the running and the proposed settings),
+  applied on explicit confirmation and undone. A change applies to new requests at once; it is written to
+  `config.yaml` atomically with a backup beside it (**comments in the file are not preserved**; they stay
+  in the backup), and refused if the configuration changed since the preview or the file was edited by
+  hand. Authentication is the admin key in a header, kept in the browser tab only; there is no cookie.
+  The previous status page is at `/admin/ui/classic`. The console and `/admin/console/*` are not part of
+  the stable contract.
+* Decision records gain `response` for dispatched requests: how the answer ended, how many structured
+  tool calls it carried and their function names (never arguments or content).
+
 * **Fixed: an explicit research request from an agent client was routed as coding work.** Reported from
   production: "do deep web research on Bitcoin", sent by Hermes with its tool list, system prompt and
   earlier coding turns, was classified `coding` and answered by the deployment that ranks first for code.

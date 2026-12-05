@@ -304,7 +304,7 @@ def cmd_serve(args: argparse.Namespace) -> None:
     print(f"ModelSaar {__version__} on {url}/v1  (config {cfg.config_path}, hash {cfg.config_hash})")
     print(f"API key file:   {cfg.resolve(cfg.server.api_keys_file)}")
     print(f"admin key file: {cfg.resolve(cfg.server.admin_key_file)}")
-    print(f"status page:    {url}/admin/ui   (enter the admin key)")
+    print(f"admin console:  {url}/admin/ui   (enter the admin key)")
     uvicorn.run(app, host=cfg.server.host, port=cfg.server.port, log_level="warning")
 
 
