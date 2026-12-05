@@ -96,3 +96,7 @@ a completed run is reviewed.
 
 Changing routing weights from these results, new models, new clients, website changes, a release tag.
 Follow-up items go to `docs/backlog-post-alpha.md`.
+
+## Output-budget follow-up
+
+The [December paired study](../live-runs/2026-12-05-reasoning-budget/README.md) records both output budgets for all 19 previously flagged model/task pairs.

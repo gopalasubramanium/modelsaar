@@ -1,6 +1,6 @@
 # ModelSaar
 
-**[ModelSaar 0.3.0](https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.3.0).** Install the [PyPI package](https://pypi.org/project/modelsaar/0.3.0/), pull the container, or use the [guided installer](https://modelsaar.com/get-started/). The [support matrix](docs/roadmap-matrix.md) lists which capabilities have been exercised on real hardware.
+**[ModelSaar 1.0.0](https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.0.0).** Install the [PyPI package](https://pypi.org/project/modelsaar/1.0.0/), pull the container, or use the [guided installer](https://modelsaar.com/get-started/). The [support matrix](docs/roadmap-matrix.md) lists which capabilities have been exercised on real hardware.
 
 [![ci](https://github.com/gopalasubramanium/modelsaar/actions/workflows/ci.yml/badge.svg)](https://github.com/gopalasubramanium/modelsaar/actions/workflows/ci.yml)
 
@@ -40,18 +40,18 @@ tested against controlled backends, and exercised live against a real Ollama ser
 * **Small.** Five runtime dependencies (Starlette, uvicorn, httpx, pydantic, PyYAML). No Docker,
   Envoy, Redis, Postgres, GPU toolkit or mandatory classifier model.
 
-## Release 0.3.0
+## Release 1.0.0
 
-[Release notes](docs/releases/v0.3.0.md) cover the new opt-in features, the context and memory changes that can affect existing deployments, and rollback. Install from the tagged source, Python package or container:
+[Release notes](docs/releases/v1.0.0.md) cover the public support contract, routing changes, tested platforms and rollback. Install from the tagged source, Python package or container:
 
 ```bash
 # 1. From the tag (always available)
-git clone https://github.com/gopalasubramanium/modelsaar.git && cd modelsaar && git checkout v0.3.0
+git clone https://github.com/gopalasubramanium/modelsaar.git && cd modelsaar && git checkout v1.0.0
 python3 -m venv .venv && . .venv/bin/activate && pip install .
 
 # 2. From PyPI or the public container registry
-pip install modelsaar==0.3.0
-docker run -v modelsaar-data:/data -v ./config.yaml:/data/config.yaml:ro -p 127.0.0.1:8484:8484 ghcr.io/gopalasubramanium/modelsaar:v0.3.0
+pip install modelsaar==1.0.0
+docker run -v modelsaar-data:/data -v ./config.yaml:/data/config.yaml:ro -p 127.0.0.1:8484:8484 ghcr.io/gopalasubramanium/modelsaar:v1.0.0
 ```
 
 The one-line installer on modelsaar.com installs the commit it pins (shown on the site), in its own
@@ -78,7 +78,7 @@ benefit is claimed. The continuation probe establishes protocol acceptance of `r
 assistant history, not semantic continuity; it was run live once from `v0.1.0-rc.2` against `ollama/qwen3.8:latest`
 (Ollama 0.40.5) and reported `supported` (`docs/live-runs/2026-10-29-rc2-continuation-probe/`; one deployment,
 no override, nothing about other models or a real client's follow-up turn). A candidate is GitHub-only: no PyPI package, no container image, and the package
-version stays `0.1.0` (`docs/release.md`, "GitHub-only pre-releases"). The one-line installer now installs version 0.3.0, which includes these features. To try the candidate side by side with a stable install, use the ordinary source install
+version stays `0.1.0` (`docs/release.md`, "GitHub-only pre-releases"). The one-line installer now installs version 1.0.0, which includes these features. To try the candidate side by side with a stable install, use the ordinary source install
 at the tag with its own home:
 
 ```bash
@@ -101,7 +101,7 @@ Prerequisites: Python 3.10+, and a running local inference server with at least 
 
 ```bash
 # 1. install from the release source
-git clone --branch v0.3.0 https://github.com/gopalasubramanium/modelsaar.git && cd modelsaar
+git clone --branch v1.0.0 https://github.com/gopalasubramanium/modelsaar.git && cd modelsaar
 python3 -m venv .venv && . .venv/bin/activate      # or: uv venv && . .venv/bin/activate
 pip install -e .                                   # or: uv pip install -e .
 
@@ -193,7 +193,7 @@ against real models (owner's GX10 via Tailscale, 2026-10-11); **D** documented f
 | Admission limits, queue rejection, uncertain occupancy on disconnect | F |
 | Probes, fingerprint invalidation (endpoint + identity), embedding contracts (verified identity, output validation), local-only policy | F |
 | Privacy before payload operations (no `/tokenize`/classifier traffic to policy-excluded deployments), continuity (no failover inside tool round trips / pinned sessions), timeout holds, pool memory budgets, probes under gateway admission | F (`tests/test_hardening_2026_10_11.py`) |
-| Open WebUI / OpenClaw / OpenCode V1+V2 / Hermes configuration | D for the configuration guides; Open WebUI native tool execution was observed during RC testing. Other clients need their own live checks. |
+| Open WebUI / OpenClaw / OpenCode V1+V2 / Hermes configuration | L for a recorded tool turn in Open WebUI, OpenCode V2, OpenClaw and Hermes. OpenCode V1 is documented. |
 | Several real deployments routed by `auto` (chat → qwen3.6, code/tools → qwen3-coder, vision → qwen3.6, agent → gemma4) | **L** — see [docs/verification-report.md](docs/verification-report.md) |
 | Live evaluation vs fixed/rules/random/oracle baselines (3-deployment subset) | **L** (2026-10-11, pre-hardening evaluator: auto 0.875 vs fixed-strong 0.906, overlapping CIs, 0 capability violations — historical; a rerun with the repaired evaluator is recorded in docs/verification-report.md when complete) |
 | `POST /v1/responses` (stateless subset) and `POST /v1/messages` (Anthropic Messages), fail-closed translations onto the chat path — `docs/protocols.md` | F; **S**: official `openai` and `anthropic` Python SDKs against the installed `modelsaar serve` with simulated models (`scripts/protocol_sdk_check.py`); L: official SDKs and local real-model requests during the 0.2.0 release checks |
@@ -202,14 +202,15 @@ against real models (owner's GX10 via Tailscale, 2026-10-11); **D** documented f
 | `POST /v1/guardrails`, `POST /v1/ocr`, audio input (`audio_in` probe), multimodal embedding items — `docs/pipelines.md` | F; L for GLM-OCR recognition and a gemma4:e2b chat identifying a number from a spoken WAV. Two image inputs and two audio inputs also produced distinct vectors on the native Ollama API. The 0.2.0 gateway restricts that path to text. A separate vLLM video embedding check returned a unit-norm 2,048-D vector. The 0.3.0 gateway also passed real image, audio and mixed-batch embedding tests and four Granite Guardian criterion controls across user and assistant turns. |
 | Exact chat-template token counts and served context for vLLM / llama.cpp; Ollama served-context options — `docs/routing.md` | F; L for llama.cpp per-slot context and exact token counts. L for vLLM: discovered 2,048 tokens and matched completion usage on three English and Chinese prompts. |
 | Managed lifecycle (opt-in), llama-swap composition — `docs/lifecycle.md` | F; L for managed Ollama load, protected unload and release. L for llama-swap v279 startup on the first chat and confirmed per-model unload. |
-| Cascades, adaptive learning (both opt-in) — `docs/cascades-and-learning.md`; LLM judge (separate report) — `docs/evaluation.md` | F; no benefit claim on real traffic |
-| Observed latency and expected wait per candidate; opt-in load-aware selection and time budgets (unreleased) — `docs/routing.md` | F; no benefit claim on real traffic |
-| Installed wheel and full test suite on native Linux, macOS and Windows (unreleased) — `docs/platforms.md` | F / installed entry point in CI; no inference runtime in those jobs |
+| Cascades, adaptive learning (both opt-in) — `docs/cascades-and-learning.md`; LLM judge (separate report) — `docs/evaluation.md` | F and a [two-host hardware run](docs/live-runs/2026-12-05-load-routing/README.md); typical traffic varies |
+| Observed latency and expected wait per candidate; opt-in load-aware selection and time budgets (1.0) — `docs/routing.md` | F and a [two-host hardware run](docs/live-runs/2026-12-05-load-routing/README.md); typical traffic varies |
+| Installed wheel and full test suite on native Linux, macOS and Windows (1.0) — `docs/platforms.md` | Installed wheel lifecycle and a separate real llama.cpp inference job on all three operating systems |
 
 ## Limitations
 
-What is a limit of the current code, what is a limit of the runtime, and what is only a limit of the
-evidence so far. These notes apply to 0.3.0 unless an earlier version is named.
+These operating limits apply to 1.0. The [stable support contract](docs/releases/v1.0.0.md) lists the tested platforms and backends.
+
+**Latency estimates.** The gateway learns from completed requests on each deployment. Cold models and sparse or old observations increase uncertainty. An admission wait budget bounds time spent waiting for a slot. Generation and network time add to the end-to-end latency.
 
 **Context length.** Ollama does not expose its default context for a model that is not loaded, and that
 default depends on the machine (4k, 32k or 256k by available VRAM). The gateway assumes the smallest
@@ -235,7 +236,7 @@ gateway does not know are counted too. Still a budget, not an out-of-memory guar
 model has only its estimate, an observation is up to one refresh interval old, and nothing reads physical
 memory ([docs/routing.md](docs/routing.md#memory-budgets)).
 
-**Slow and saturated deployments (after 0.3.0, unreleased).** The gateway measures how long each
+**Slow and saturated deployments (1.0).** The gateway measures how long each
 deployment actually takes on the requests it dispatches and estimates the wait for a slot, and shows both
 per candidate in every decision record. By default (`routing.load.mode: observe`) that changes no routing.
 With `prefer`, a request moves to a deployment of comparable estimated quality that is estimated to answer

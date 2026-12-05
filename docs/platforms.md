@@ -48,15 +48,19 @@ console output, the CLI — on each system. It is not evidence about any inferen
 | running as a service | `examples/modelsaar.service` (systemd), `examples/com.modelsaar.gateway.plist` (launchd) | no unit is shipped; use Task Scheduler or a service wrapper of your choice with `modelsaar serve` |
 | one-line installer (`install.sh`) | Linux and macOS (CI exercises it on Linux x86_64 and arm64) | inside WSL2 only. Natively, install with `pipx install modelsaar`, `uv tool install modelsaar` or `pip install modelsaar` in a virtual environment |
 | container image | amd64, arm64 | through Docker Desktop (Linux containers) |
-| isolated code execution for `modelsaar eval` code tasks | bubblewrap or Docker on Linux; on macOS `sandbox-exec` stays disabled pending verification | Docker only. Without a verified isolation backend code tasks are reported as skipped, never run unisolated |
+| isolated code execution for `modelsaar eval` code tasks | bubblewrap or Docker on Linux; on macOS use `MODELSAAR_MACOS_SANDBOX=verify modelsaar sandbox check` to verify the opt-in native backend on the local machine | Docker only. Without a verified isolation backend code tasks are reported as skipped, never run unisolated |
 | clock resolution | sub-millisecond | about 16 ms. A timer for a deadline can fire one tick before the clock reads that deadline. A wait is therefore classified by which bound ended it, and the last tick before a deadline counts as the deadline: nothing new is started in it. The tests reproduce this clock on every system (`tests/test_portability.py`) |
 
 Source files are checked out with LF line endings on every system (`.gitattributes`); two evaluator
 files are pinned by checksum and scripts run under bash on Windows as well.
 
+## Real inference on native operating systems
+
+A separate [native inference workflow](../.github/workflows/native-inference.yml) installs the candidate wheel and a checksum-pinned llama.cpp executable on Windows x64, macOS arm64 and Linux x64. A pinned SmolLM2 model answers a local authenticated chat and streamed chat through the gateway.
+
 ## What has not been checked
 
-* **Inference runtimes on macOS and Windows in CI.** No Ollama, llama.cpp or vLLM runs in these jobs.
+* **Other runtime and OS combinations.** The native real-model CI job exercises llama.cpp on each platform. Ollama and vLLM have separate hardware checks.
   Runs against real runtimes and hardware are recorded by date and machine in the
   [acceptance matrix](roadmap-matrix.md) and the [verification report](verification-report.md).
 * **Windows ACLs.** Nothing sets or verifies them (see the table).

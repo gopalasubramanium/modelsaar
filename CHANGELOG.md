@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.0.0
+
+See the [stable release and compatibility contract](docs/releases/v1.0.0.md) for native platform coverage, agent-client verification, routing changes and rollback.
 
 Routing for slow and saturated deployments, native Linux, macOS and Windows checks, and the documents an
 operator needs to depend on a release. Upgrading needs no configuration change:

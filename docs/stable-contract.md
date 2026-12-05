@@ -106,11 +106,11 @@ For what this release adds:
   capacity limits hold, for streams and cancelled streams, and for cluster jobs. The latencies in those
   tests are produced by the fixture on purpose. Whether `prefer` improves response times on your
   machines is not established by them; `observe` is the default so that you can see it first. Live runs
-  are added to the [acceptance matrix](roadmap-matrix.md) by whoever ran them.
+  are listed in the [acceptance matrix](roadmap-matrix.md), including a [two-host comparison](live-runs/2026-12-05-load-routing/README.md).
 * **Estimates** are computed from recent requests through this gateway and the admission state at one
   instant. They are not guarantees, not benchmarks, and reset on restart.
 * **Windows, macOS, Linux:** installed entry point plus the full fixture suite on GitHub-hosted runners
-  ([platforms](platforms.md)). No inference runtime runs in those jobs.
+  ([platforms](platforms.md)). A separate workflow also generates and streams text with real llama.cpp on each operating system.
 
 The [acceptance matrix](roadmap-matrix.md) keeps this per feature, including a comparison of the original
 design with the code as it is.
