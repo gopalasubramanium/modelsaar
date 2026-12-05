@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=8972879e">
+<link rel="stylesheet" href="/assets/site.css?v=b3986818">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Responses and Messages APIs", "description": "Supported request and response fields for the OpenAI and Anthropic clients, including the optional local response store.", "url": "https://modelsaar.com/docs/protocols/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Responses and Messages APIs", "item": "https://modelsaar.com/docs/protocols/"}]}</script>
 </head>
 <body>
@@ -49,7 +49,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 </header>
 <main id="main" class="docs">
 <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Responses and Messages APIs</li></ol></nav>
-<article class="doc"><header class="doc-head"><h1>Responses and Messages APIs</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/8972879e66fc02108513cb5d8c8a9f13c8406812/docs/protocols.md"><code>docs/protocols.md</code></a> at commit <code>8972879e66fc</code>. The repository file is authoritative.</p></header><p>ModelSaar's native surface is OpenAI Chat Completions (<code>POST /v1/chat/completions</code>). Two further
+<article class="doc"><header class="doc-head"><h1>Responses and Messages APIs</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/b3986818fd8788ae1fc09407aee772560f8eec7f/docs/protocols.md"><code>docs/protocols.md</code></a> at commit <code>b3986818fd87</code>. The repository file is authoritative.</p></header><p>ModelSaar's native surface is OpenAI Chat Completions (<code>POST /v1/chat/completions</code>). Two further
 protocols are accepted as <strong>stateless, fail-closed translations onto that same path</strong>: the request is
 translated, then routed, admitted, dispatched and committed by exactly the code that serves chat
 completions (<code>server.py::_chat_core</code>), and the answer is translated back. No protocol gets a second,
@@ -319,7 +319,7 @@ an exact client, gateway and deployment combination.</p></article>
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/8972879e66fc02108513cb5d8c8a9f13c8406812">8972879e66fc</a> on 2026-12-05. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0">v0.2.0</a> (commit 31b8dc68de6a), which the installer pins.</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/b3986818fd8788ae1fc09407aee772560f8eec7f">b3986818fd87</a> on 2026-12-05. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0">v0.2.0</a> (commit 31b8dc68de6a), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -331,6 +331,6 @@ an exact client, gateway and deployment combination.</p></article>
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=8972879e" defer></script>
+<script src="/assets/site.js?v=b3986818" defer></script>
 </body>
 </html>
