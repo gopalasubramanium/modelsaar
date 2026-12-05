@@ -34,6 +34,11 @@ The gateway reports results; it takes no action on them.
   structure IBM documents for Granite Guardian 4.1 (mode instruction, `### Criteria:`, `### Scoring Schema:`
   with "the last user's text" / "the last assistant's text"). The mode-instruction wording
   (`think_instruction`, `no_think_instruction`) is configuration because it is a property of the model.
+* Ollama's published Granite 4.1 Guardian template builds the scoring turn itself. ModelSaar identifies
+  that template by its SHA-256, sends the criterion as the first system message, preserves the judged
+  turn at the end of the conversation and forwards the requested thinking mode. A custom template
+  or mode instruction selects the explicit final-message format described above.
+  [Ollama Granite Guardian model instructions](https://ollama.com/library/granite4.1-guardian)
 * The answer must contain exactly one `<score>yes</score>` or `<score>no</score>` outside any `<think>` block.
   Anything else is `502 guardrail_contract_violation` — a verdict is never guessed.
 

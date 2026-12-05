@@ -187,9 +187,9 @@ against real models (owner's GX10 via Tailscale, 2026-10-11); **D** documented f
 | area | status |
 |---|---|
 | `GET /v1/models`, `POST /v1/chat/completions` (non-stream + SSE), `POST /v1/embeddings`, `/healthz`, `/readyz` | F |
-| `POST /v1/decisions` — typed questions answered by a decision model (Ollama `/v1/systemone`); contract in `docs/routing.md` | F (fixture), **NOT RUN** against a live decision model |
+| `POST /v1/decisions` — typed questions answered by a decision model (Ollama `/v1/systemone`); contract in `docs/routing.md` | F and L: two real decision models answered the [decision preview smoke test](docs/live-runs/2026-10-28-decision-preview-smoke/) |
 | Ollama adapter: `/api/tags`, `/api/show`, `/api/ps`, `/api/version`, OpenAI-compat forwarding, cloud-alias detection | F + **L** (Ollama 0.32.13 on an ASUS GX10, 8 models, 2026-10-11) |
-| Generic OpenAI-compatible adapter (`/models`, `/chat/completions`, `/embeddings`, vLLM `/tokenize`) | F (fixture), **NOT RUN** against vLLM/llama.cpp |
+| Generic OpenAI-compatible adapter (`/models`, `/chat/completions`, `/embeddings`, vLLM `/tokenize`) | F; L for llama.cpp and vLLM discovery, tokenization and chat |
 | Tool round trips, streaming tool deltas, strict schema routing, image routing | F |
 | Failover before commitment / termination after commitment | F |
 | Admission limits, queue rejection, uncertain occupancy on disconnect | F |
@@ -200,9 +200,9 @@ against real models (owner's GX10 via Tailscale, 2026-10-11); **D** documented f
 | Live evaluation vs fixed/rules/random/oracle baselines (3-deployment subset) | **L** (2026-10-11, pre-hardening evaluator: auto 0.875 vs fixed-strong 0.906, overlapping CIs, 0 capability violations — historical; a rerun with the repaired evaluator is recorded in docs/verification-report.md when complete) |
 | `POST /v1/responses` (stateless subset) and `POST /v1/messages` (Anthropic Messages), fail-closed translations onto the chat path — `docs/protocols.md` | F; **S**: official `openai` and `anthropic` Python SDKs against the installed `modelsaar serve` with simulated models (`scripts/protocol_sdk_check.py`); L: official SDKs and local real-model requests during the 0.2.0 release checks |
 | Stateful Responses via the opt-in local response store; `POST /v1/vote` and guardrail ensembles (closed choices); optional OCR layout stage; inline video input; replica scheduling across hosts — `docs/protocols.md`, `docs/pipelines.md`, `docs/cascades-and-learning.md` | F; L for the Responses store, a closed-choice vote and two physical replicas. Layout and video need separate live checks. |
-| `POST /v1/guardrails`, `POST /v1/ocr`, audio input (`audio_in` probe), multimodal embedding items — `docs/pipelines.md` | F; L for GLM-OCR recognition. Two image inputs and two audio inputs also produced distinct vectors on the native Ollama API. The 0.2.0 gateway restricts that path to text. Development builds also passed real image, audio and mixed-batch tests through the gateway. |
-| Exact chat-template token counts and served context for vLLM / llama.cpp; Ollama served-context options — `docs/routing.md` | F; L for llama.cpp per-slot context and exact token counts. Live vLLM validation remains open. |
-| Managed lifecycle (opt-in), llama-swap composition — `docs/lifecycle.md` | F; L for managed Ollama load, protected unload and release. Live llama-swap validation remains open. |
+| `POST /v1/guardrails`, `POST /v1/ocr`, audio input (`audio_in` probe), multimodal embedding items — `docs/pipelines.md` | F; L for GLM-OCR recognition and a gemma4:e2b chat identifying a number from a spoken WAV. Two image inputs and two audio inputs also produced distinct vectors on the native Ollama API. The 0.2.0 gateway restricts that path to text. Development builds also passed real image, audio and mixed-batch embedding tests and four Granite Guardian criterion controls across user and assistant turns. |
+| Exact chat-template token counts and served context for vLLM / llama.cpp; Ollama served-context options — `docs/routing.md` | F; L for llama.cpp per-slot context and exact token counts. L for vLLM: discovered 2,048 tokens and matched completion usage on three English and Chinese prompts. |
+| Managed lifecycle (opt-in), llama-swap composition — `docs/lifecycle.md` | F; L for managed Ollama load, protected unload and release. L for llama-swap v279 startup on the first chat and confirmed per-model unload. |
 | Cascades, adaptive learning (both opt-in) — `docs/cascades-and-learning.md`; LLM judge (separate report) — `docs/evaluation.md` | F; no benefit claim on real traffic |
 
 ## Limitations
@@ -245,12 +245,12 @@ substitute one silently ([table](docs/routing.md#request-fields-on-the-ollama-pa
 
 **Evidence for the 0.2 features.** Per feature, not blanket ([docs/roadmap-matrix.md](docs/roadmap-matrix.md)).
 Run on real models on the owner's hardware (2026-12-05, small synthetic inputs, protocol behaviour only):
-Responses and Messages, stored Responses, a closed-choice vote, a cascade escalation, feedback intake, a
+Responses and Messages, stored Responses, a closed-choice vote, a cascade escalation, a feedback policy build, activation and rollback, a
 judge pass, a small calibration run with isolated code tasks, OCR recognition with a real GLM-OCR model,
-managed load / leased unload on a real Ollama, exact llama.cpp token counts, `tool_choice` required/named
+managed load / leased unload on a real Ollama, llama-swap per-model unload, exact llama.cpp token counts, `tool_choice` required/named
 and `logit_bias` on a real llama.cpp deployment, and least-loaded routing across two physical hosts.
-Fixture-tested only: a guardrail model, the OCR layout stage, audio and video input, multimodal embedding
-items on vLLM, llama-swap, vLLM, learned policies taking effect. None of it establishes answer
+Fixture-tested only: the OCR layout stage, video input and multimodal embedding
+items on vLLM. The guardrail pipeline is under live validation. These checks do not establish answer
 quality, speed or routing benefit.
 
 **Code evaluation.** Model-written code runs only inside bubblewrap or Docker (macOS `sandbox-exec` stays

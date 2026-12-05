@@ -95,7 +95,18 @@ def parse_guardrail_request(body: dict[str, Any], cfg: GuardrailPipelineConfig) 
     return {"model": body["model"], "messages": clean, "target": target, "criteria": criteria, "think": think, "ensemble": ens}
 
 
-def guardrail_chat_body(req: dict[str, Any], criterion_text: str, cfg: GuardrailPipelineConfig) -> dict[str, Any]:
+def guardrail_chat_body(
+    req: dict[str, Any], criterion_text: str, cfg: GuardrailPipelineConfig, *, system_criterion: bool = False,
+) -> dict[str, Any]:
+    budget = cfg.max_output_tokens_think if req["think"] else cfg.max_output_tokens
+    if system_criterion and not cfg.custom_prompt:
+        return {
+            "model": req["model"],
+            "messages": [{"role": "system", "content": criterion_text}, *req["messages"]],
+            "max_tokens": budget,
+            "temperature": 0,
+            "reasoning_effort": "high" if req["think"] else "none",
+        }
     block = cfg.template.format(
         mode=cfg.think_instruction if req["think"] else cfg.no_think_instruction,
         criteria=criterion_text,
@@ -104,7 +115,7 @@ def guardrail_chat_body(req: dict[str, Any], criterion_text: str, cfg: Guardrail
     return {
         "model": req["model"],
         "messages": [*req["messages"], {"role": "user", "content": block}],
-        "max_tokens": cfg.max_output_tokens_think if req["think"] else cfg.max_output_tokens,
+        "max_tokens": budget,
         "temperature": 0,
     }
 

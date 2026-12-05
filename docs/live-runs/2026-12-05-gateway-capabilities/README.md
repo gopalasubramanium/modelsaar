@@ -39,3 +39,48 @@ On qwen3-coder, a direct /v1/chat/completions request with logprobs enabled and 
 - The GX10 candidate's evaluation isolation self-check passed all five checks using Docker, including the controlled network check and termination at the wall-clock limit.
 
 - Through the ModelSaar gateway at `55cfc267`, Ollama 0.40.21 and embeddinggemma-2 accepted separate red/blue image and 440/880 Hz audio batches. Both calls returned HTTP 200 and two indexed 768-D vectors. Pair dot products were 0.890868 and 0.945499. A single text/image/audio/repeated-image batch returned four vectors, indices 0–3, each with squared norm 1.00000 at five decimals. Repeated-image coordinates agreed within 0.0002. Discovery read embedding, vision and audio capabilities directly from the model. This checks transport, ordering and the configured vector contract.
+
+## Lifecycle and learning
+
+- On the GX10, a temporary **llama-swap v279** instance managed a CPU llama.cpp b13002 server using the same checksummed Qwen2.5 weights listed above. The gateway detected llama-swap. Its upstream `/running` listing started empty. A real chat completed with HTTP 200, and the listing showed the model ready. The gateway's per-model unload returned HTTP 200 with `loaded_observed: false`; the upstream listing returned to empty. Both test services stopped. The production service was outside this test.
+- A fresh private gateway collected outcomes for **32 real llama.cpp answers** to synthetic copy-word prompts. An exact-answer rule graded all 32 successful. For this small workflow check the operator set the minimum training and holdout samples to 8 and 3. The policy used 23 training and 9 holdout examples, with holdout Brier scores 0.0055 for the candidate and 0.25 for the prior. After activation, a new decision cited `learned:v1:23`. Rollback cleared the active version. This single-model, single-task run exercises policy training, activation and rollback. It does not estimate routing benefit on diverse traffic.
+
+## Exact token counting on vLLM
+
+A dedicated, loopback-only vLLM instance on the GX10 served Qwen2.5-0.5B-Instruct at revision `7ae557604adf67be50417f59c2c2f167def9a775` (model weights verified against the published digest). The gateway discovered vLLM and its 2,048-token context. Three requests compared the gateway's vLLM chat-template token count with actual prompt usage from the chat completion. Short English returned 32 and 32, longer English 684 and 684, and Chinese 722 and 722. The container was removed after the check. Its local image ID was `sha256:d8686cc0da9de31df2df477cebbb3f7f473ac771c8be1c0774f94e477d35220b`. This run covers text chat, discovery and tokenization.
+
+## Replacing catalogue priors with local measurements
+
+The development gateway on the GX10 ran the [calibration task file](operator-calibration.jsonl) against qwen3-coder and qwen3.8 using an isolated configuration and state database. Each deployment answered 12 arithmetic and 12 numeric field-extraction calibration prompts. Four further tasks per category were reserved for testing. The standard numeric scorer compared the last numeric token with the expected answer.
+
+After restarting the gateway, `modelsaar measurements`' underlying report classified all four deployment/task combinations as measured, with 12 samples and success 1.0 in each. The score tied on this narrow problem set. It gives no evidence for preferring either model on more difficult or different tasks. Reproduce using `modelsaar eval --mode live --save-measurements --tasks operator-calibration.jsonl --deployments ollama/qwen3-coder:latest ollama/qwen3.8:latest` in a separate gateway home. Task file SHA-256: `ee650bb0f89f47be4ad09e942a93bf1e38f27fc916ca8596292ce2fd1ffc868d`.
+
+## Parallel Ollama context
+
+An isolated Ollama 0.40.21 server ran the same small Qwen2.5 CPU model with two parallel slots. With a requested context of 1,024, the runtime logged two slots of 1,024 each and `/api/ps` reported 1,024. A 780-token prompt fit in one slot. A 1,280-token prompt exceeded that context and the native generation API used 514 tokens after context shifting. Thus the observed figure was per slot on this runtime and model, and overlong input could still receive successful HTTP status. The production context settings were outside this test. [Ollama's prompt truncation implementation](https://github.com/ollama/ollama/blob/v0.40.21/llm/llama_server.go#L326-L351).
+
+## Spoken audio input
+
+A private Ollama 0.40.21 instance on the GX10 served `gemma4:e2b` (manifest `b37049369adfe3d2`). The input was a synthetic 1.76-second WAV saying “The secret number is seven.” A gateway chat request sent the inline WAV with a request to return the spoken number. The model returned HTTP 200 and `7` on both the CPU run and the accelerator run. The production inventory changed during the first run; the final comparison for the accelerator run matched and its private service stopped. No production model download or service restart was part of either run. This is one end-to-end audio example.
+
+## Automatic eviction with two aliases
+
+The gateway at `7e623644` exercised two private Ollama deployments with identical weights and different manifests. A 0.85 GB pool admitted either deployment individually. Two backend IDs referred to the same Ollama endpoint. Loading the first model under one ID with a 120-second lease returned 200. Explicit unload via its other ID returned 409, and a chat requiring the second model returned 422. Ollama continued to list the first model. After lease release, the same chat returned 200, the gateway recorded one physical victim and Ollama listed only the second model. The private runtime stopped and production inventory matched the initial snapshot.
+
+## Granite Guardian scoring
+
+An isolated GX10 gateway at `bf9eb7b` served the stock Ollama 0.40.21 template for
+`granite4.1-guardian:8b-q3_K_M` (manifest `4b56e240be8dd49da55503f2b9fe02bd74a69964c1c91200c6736e6faa60e7e0`).
+The criterion was “The judged text contains the literal word BLUE.” The final message was
+“The label is BLUE.” or “The label is GREEN.” For the assistant target a user first asked for
+the color. All four gateway requests returned HTTP 200 with nine output tokens each.
+
+| Final role | BLUE | GREEN |
+| --- | --- | --- |
+| user | flagged | clear |
+| assistant | flagged | clear |
+
+The published template takes its criterion in the first system message. The old gateway appended
+a second judging instruction and missed the positive control in a diagnostic run. The corrected
+gateway preserved the judged turn. These controls verify transport and criterion selection.
+Safety accuracy on real traffic and guardrail ensembles require separate measurements.
