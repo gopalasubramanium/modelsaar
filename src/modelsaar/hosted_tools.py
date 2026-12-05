@@ -718,7 +718,9 @@ class HostedTools:
                     space = observed
                     vectors.append(_unit(vec))
         except ToolFailure as e:
-            raise ProtocolError(f"the document could not be embedded through alias {fs.embedding_alias!r}: {e.message}", status=409 if e.code == "index_stale" else 502, code=e.code) from e
+            if e.code == "index_stale":
+                raise ProtocolError(e.message, status=409, code="index_stale") from e
+            raise ProtocolError(f"the document could not be embedded through alias {fs.embedding_alias!r}: {e.message}", status=502, code="embedding_failed") from e
         dims = len(vectors[0])
         assert self.store is not None
         with self.store._lock:
