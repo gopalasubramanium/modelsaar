@@ -67,6 +67,24 @@ A private Ollama 0.40.21 instance on the GX10 served `gemma4:e2b` (manifest `b37
 
 The gateway at `7e623644` exercised two private Ollama deployments with identical weights and different manifests. A 0.85 GB pool admitted either deployment individually. Two backend IDs referred to the same Ollama endpoint. Loading the first model under one ID with a 120-second lease returned 200. Explicit unload via its other ID returned 409, and a chat requiring the second model returned 422. Ollama continued to list the first model. After lease release, the same chat returned 200, the gateway recorded one physical victim and Ollama listed only the second model. The private runtime stopped and production inventory matched the initial snapshot.
 
+## Granite Guardian scoring
+
+An isolated GX10 gateway at `bf9eb7b` served the stock Ollama 0.40.21 template for
+`granite4.1-guardian:8b-q3_K_M` (manifest `4b56e240be8dd49da55503f2b9fe02bd74a69964c1c91200c6736e6faa60e7e0`).
+The criterion was “The judged text contains the literal word BLUE.” The final message was
+“The label is BLUE.” or “The label is GREEN.” For the assistant target a user first asked for
+the color. All four gateway requests returned HTTP 200 with nine output tokens each.
+
+| Final role | BLUE | GREEN |
+| --- | --- | --- |
+| user | flagged | clear |
+| assistant | flagged | clear |
+
+The published template takes its criterion in the first system message. The old gateway appended
+a second judging instruction and missed the positive control in a diagnostic run. The corrected
+gateway preserved the judged turn. These controls verify transport and criterion selection.
+Safety accuracy on real traffic and guardrail ensembles require separate measurements.
+
 ## Explicit video frame sampling
 
 A private Mac gateway decoded two synthetic two-second MPEG-4 clips, sampled two frames and

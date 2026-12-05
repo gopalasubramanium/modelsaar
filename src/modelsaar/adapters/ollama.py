@@ -282,7 +282,12 @@ class OllamaAdapter(BaseAdapter):
                     dep.embedding_dimensions = width
                     break
         template = str(info.get("template", "") or "")
-        dep.template_hash = hashlib.sha256(template.encode()).hexdigest()[:12] if template else ""
+        template_digest = hashlib.sha256(template.encode()).hexdigest() if template else ""
+        dep.template_hash = template_digest[:12]
+        # The upstream Granite 4.1 Guardian template builds its own final scoring turn.
+        # Detect the actual template, including models installed under a different name.
+        if template_digest == "c1724631173922a8a2cb88eda13d810224955a2edc7fa238413f9a0b4cac60eb":
+            dep.raw_metadata["guardian_system_criterion"] = True
         dep.raw_metadata["license_excerpt"] = str(info.get("license", "") or "")[:200]
         # Role from capabilities. A model that declares "decision" and not "completion" is a System One
         # decision model (Ollama /v1/systemone: per-option probabilities, no generation) and is never
