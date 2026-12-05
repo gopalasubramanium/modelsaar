@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=fca357d7">
+<link rel="stylesheet" href="/assets/site.css?v=8972879e">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Managed model lifecycle", "description": "Load and unload models under leases and inspect which deployment is resident.", "url": "https://modelsaar.com/docs/lifecycle/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Managed model lifecycle", "item": "https://modelsaar.com/docs/lifecycle/"}]}</script>
 </head>
 <body>
@@ -49,7 +49,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 </header>
 <main id="main" class="docs">
 <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Managed model lifecycle</li></ol></nav>
-<article class="doc"><header class="doc-head"><h1>Managed model lifecycle</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/fca357d700b2675867f144b50b85e34e1851720c/docs/lifecycle.md"><code>docs/lifecycle.md</code></a> at commit <code>fca357d700b2</code>. The repository file is authoritative.</p></header><p>By default ModelSaar cooperates with inference servers that the user manages: it observes what is loaded
+<article class="doc"><header class="doc-head"><h1>Managed model lifecycle</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/8972879e66fc02108513cb5d8c8a9f13c8406812/docs/lifecycle.md"><code>docs/lifecycle.md</code></a> at commit <code>8972879e66fc</code>. The repository file is authoritative.</p></header><p>By default ModelSaar cooperates with inference servers that the user manages: it observes what is loaded
 and never loads, unloads or downloads anything. This page describes the <strong>optional</strong> managed mode. It
 exists for operators who want to preload a model before a session, or free memory explicitly, through the
 gateway's own admission rules instead of talking to the runtime behind its back.</p>
@@ -160,7 +160,7 @@ load/unload and llama-swap's <code>/running</code> and unload): unmanaged refusa
 release, active-model protection, draining, memory-budget refusal, serialised concurrent operations, the
 CLI, llama-swap residency and per-model unload. On the GX10, real Ollama protected a leased model
 from unload, and llama-swap v279 started a real llama.cpp model on demand and confirmed its unload.
-<a href="https://github.com/gopalasubramanium/modelsaar/blob/fca357d700b2675867f144b50b85e34e1851720c/docs/live-runs/2026-12-05-gateway-capabilities/README.md">Live evidence</a>.</p>
+<a href="https://github.com/gopalasubramanium/modelsaar/blob/8972879e66fc02108513cb5d8c8a9f13c8406812/docs/live-runs/2026-12-05-gateway-capabilities/README.md">Live evidence</a>.</p>
 <h2 id="opt-in-automatic-eviction-unreleased-after-020">Opt-in automatic eviction (unreleased; after 0.2.0)</h2>
 <p>Off by default, and a second switch on top of <code>managed</code>:</p>
 <pre tabindex="0"><code class="language-yaml">backends:
@@ -221,14 +221,14 @@ models at what the runtime reports, the candidate at its cold figure.</p>
 still a budget), or protection against thrash — two workloads that alternate between models that do not
 fit together will swap on every switch; <code>evict_min_idle_s</code> turns that into refusals instead. The runtime
 may also evict on its own (Ollama's keep-alive); the gateway only sees that at the next residency refresh.</p>
-<p>Hardware validation covered two aliases of one real Ollama deployment. A lease taken under either name protected the resident model. Releasing the lease allowed eviction and dispatch of its replacement. <a href="https://github.com/gopalasubramanium/modelsaar/blob/fca357d700b2675867f144b50b85e34e1851720c/docs/live-runs/2026-12-05-gateway-capabilities/README.md">Live evidence</a>.</p></article>
+<p>Hardware validation covered two aliases of one real Ollama deployment. A lease taken under either name protected the resident model. Releasing the lease allowed eviction and dispatch of its replacement. <a href="https://github.com/gopalasubramanium/modelsaar/blob/8972879e66fc02108513cb5d8c8a9f13c8406812/docs/live-runs/2026-12-05-gateway-capabilities/README.md">Live evidence</a>.</p></article>
 </main>
 <footer class="foot">
   <div class="foot-grid">
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/fca357d700b2675867f144b50b85e34e1851720c">fca357d700b2</a> on 2026-12-05. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0">v0.2.0</a> (commit 31b8dc68de6a), which the installer pins.</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/8972879e66fc02108513cb5d8c8a9f13c8406812">8972879e66fc</a> on 2026-12-05. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0">v0.2.0</a> (commit 31b8dc68de6a), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -240,6 +240,6 @@ may also evict on its own (Ollama's keep-alive); the gateway only sees that at t
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=fca357d7" defer></script>
+<script src="/assets/site.js?v=8972879e" defer></script>
 </body>
 </html>

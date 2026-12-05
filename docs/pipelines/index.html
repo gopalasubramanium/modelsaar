@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=fca357d7">
+<link rel="stylesheet" href="/assets/site.css?v=8972879e">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Guardrails, OCR and multimodal inputs", "description": "Set up guardrail checks, document recognition and multimodal requests on compatible backends.", "url": "https://modelsaar.com/docs/pipelines/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Guardrails, OCR and multimodal inputs", "item": "https://modelsaar.com/docs/pipelines/"}]}</script>
 </head>
 <body>
@@ -49,7 +49,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 </header>
 <main id="main" class="docs">
 <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Guardrails, OCR and multimodal inputs</li></ol></nav>
-<article class="doc"><header class="doc-head"><h1>Guardrails, OCR and multimodal inputs</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/fca357d700b2675867f144b50b85e34e1851720c/docs/pipelines.md"><code>docs/pipelines.md</code></a> at commit <code>fca357d700b2</code>. The repository file is authoritative.</p></header><p>These are not chat. Each has its own endpoint or contract, its own result object, and a deployment
+<article class="doc"><header class="doc-head"><h1>Guardrails, OCR and multimodal inputs</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/8972879e66fc02108513cb5d8c8a9f13c8406812/docs/pipelines.md"><code>docs/pipelines.md</code></a> at commit <code>8972879e66fc</code>. The repository file is authoritative.</p></header><p>These are not chat. Each has its own endpoint or contract, its own result object, and a deployment
 <strong>role</strong> (<code>guardrail</code>, <code>ocr</code>, <code>embedding</code>, <code>decision</code>) that the catalogue or an operator override assigns.
 A chat request is never routed to one of these models, and a chat model is never substituted for one.
 The gateway reports results; it takes no action on them.</p>
@@ -96,7 +96,7 @@ The gateway reports results; it takes no action on them.</p>
 <li>Tasks map to the model's task-prefix prompt (<code>pipelines.ocr.task_prompts</code>; defaults <code>text</code> → <code>Text
   Recognition:</code>, <code>table</code> → <code>Table Recognition:</code>, <code>formula</code> → <code>Formula Recognition:</code>, as documented for
   GLM-OCR). <code>instruction</code> sends a free-form extraction instruction instead.</li>
-<li><strong>Recognition is the gateway's part; layout is optional and external.</strong> Send one image, or up to
+<li><strong>Recognition is the gateway's part; layout is optional.</strong> Send one image, or up to
   <code>pipelines.ocr.max_regions</code> already-cropped regions, which are recognised one after another on one
   deployment and returned in order (<code>"layout_analysis": false</code>).</li>
 <li><strong>Layout stage (<code>"layout": true</code>).</strong> GLM-OCR's reference pipeline first runs a layout model
@@ -176,6 +176,51 @@ The gateway reports results; it takes no action on them.</p>
   layout_contract_violation</code> / <code>422</code>) — nothing is guessed, and no recognition runs for a refused request.
   <strong>Evidence:</strong> <code>tests/test_ocr_layout.py</code> (9) against a scripted layout service in both shapes, with
   lowered limits for the bounds (no load test). No real PaddleX service or PP-DocLayout model was run.
+* <strong>Layout without a service: the built-in segmentation (unreleased, after 0.2.0).</strong> For clean pages the
+  gateway can find the blocks itself, with no model and no network call:</p>
+<p><code>yaml
+  pipelines:
+    ocr:
+      layout:
+        engine: builtin            # default "service" (the stage above)
+        builtin_paragraph_gap: 1.0 # white band, in line heights, that separates two blocks
+        builtin_column_gap: 2.0    # white band, in line heights, that separates two columns</code></p>
+<p>It is a classical recursive X-Y cut on an ink mask (Otsu threshold; a dark page is inverted): a region
+  with a white vertical band through all of it is cut into columns; otherwise it is cut into horizontal
+  bands at white gaps of at least a paragraph gap, where neighbouring bands that share a gutter stay
+  together as one band of columns. Reading order follows the cuts: top to bottom, and inside a band of
+  columns each column to its end, left to right. Needs Pillow (<code>modelsaar[ocr-layout]</code>); the segmentation
+  runs off the event loop.</p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>it does</th>
+<th>it does not</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>find text blocks separated by white space on upright, axis-aligned pages (typed or printed; one or more columns; a heading or full-width paragraph above, between or below bands of columns)</td>
+<td>classify regions: every block is labelled <code>text</code> and recognised with the text prompt, so a table or formula is read as text and a figure is sent to the recogniser like any block</td>
+</tr>
+<tr>
+<td>return them in reading order with pixel boxes</td>
+<td>deskew, dewarp or denoise: a rotated scan, a photo of a page or text over a picture is cut badly or not at all</td>
+</tr>
+<tr>
+<td>apply every bound of the service path (<code>max_page_pixels</code> before decoding, <code>max_boxes</code>, <code>max_regions</code>, crop budgets)</td>
+<td>read right-to-left or vertical scripts in their order; follow text that wraps around a figure</td>
+</tr>
+</tbody>
+</table>
+<p>Every result says which engine ran: <code>"layout": {"engine": "builtin-xycut", "boxes": 5, "recognised": 5,
+  "note": "classical segmentation: …"}</code> (<code>"engine": "service"</code> for the stage above). More blocks than
+  <code>max_boxes</code>, or no block at all, is <code>422 layout_regions</code> — nothing is truncated or guessed. The two
+  engines are alternatives chosen in configuration; one is never substituted for the other at run time.
+  <strong>Evidence:</strong> <code>tests/test_layout_builtin.py</code> (8) on synthetic pages drawn with Pillow — bars and rendered
+  glyphs, one to three columns, aligned paragraph breaks, a dark page, the bounds, and <code>/v1/ocr</code> end to end
+  against a fixture recogniser. No scanned or photographed page and no real OCR model was run with it;
+  about 0.5 s for a 40-megapixel page on the build machine (one run, not a benchmark).
 * Images must be inline <code>data:image/…;base64</code> URLs (PNG, JPEG, WebP, GIF, BMP, TIFF) of at most
   <code>pipelines.ocr.max_image_bytes</code>. URLs, paths and PDFs are refused: the gateway fetches and rasterises
   nothing.
@@ -283,7 +328,7 @@ deployments:
     model: embeddinggemma-2:latest
     capabilities: {vision: supported, audio_in: supported}   # only when /api/show does not already say so
 </code></pre>
-<p>A real gateway on the GX10 returned two distinct vectors for two images and two distinct vectors for two sounds. A single mixed request containing text, a red image, a tone and the same red image again returned four ordered, unit-norm vectors of width 768. Ollama 0.40.21 reported the model’s embedding, vision and audio capabilities at discovery. Retrieval quality and other models need separate measurements. <a href="https://github.com/gopalasubramanium/modelsaar/blob/fca357d700b2675867f144b50b85e34e1851720c/docs/live-runs/2026-12-05-gateway-capabilities/README.md">Hardware checks</a>.</p>
+<p>A real gateway on the GX10 returned two distinct vectors for two images and two distinct vectors for two sounds. A single mixed request containing text, a red image, a tone and the same red image again returned four ordered, unit-norm vectors of width 768. Ollama 0.40.21 reported the model’s embedding, vision and audio capabilities at discovery. Retrieval quality and other models need separate measurements. <a href="https://github.com/gopalasubramanium/modelsaar/blob/8972879e66fc02108513cb5d8c8a9f13c8406812/docs/live-runs/2026-12-05-gateway-capabilities/README.md">Hardware checks</a>.</p>
 <h2 id="bounded-ensembles-over-closed-choices">Bounded ensembles over closed choices</h2>
 <p>Several models answering one request is only aggregated where aggregation is well defined: a <strong>closed</strong>
 set of answers. Free-text answers are never merged or voted on.</p>
@@ -310,9 +355,173 @@ set of answers. Free-text answers are never merged or voted on.</p>
 <p>Evidence: <code>tests/test_ensembles.py</code> (6, scripted ballots). No accuracy claim: whether three local models
 voting beat the best one on a real task has not been measured.</p>
 <h2 id="evidence-and-limits">Evidence and limits</h2>
-<p><code>tests/test_pipelines.py</code> (9), <code>tests/test_multimodal.py</code> (7), <code>tests/test_ocr_layout.py</code> (9) and
+<p><code>tests/test_pipelines.py</code> (9), <code>tests/test_multimodal.py</code> (7), <code>tests/test_ocr_layout.py</code> (9),
+<code>tests/test_layout_builtin.py</code> (8) and
 <code>tests/test_ensembles.py</code> (6): real HTTP against scripted fixture
 models that emulate the documented formats. GLM-OCR recognition and native image/audio embeddings have also been exercised on the GX10. Check the <a href="/docs/roadmap-matrix/">roadmap matrix</a> for the exact model, runtime and validation available for each endpoint.</p>
+<h2 id="free-text-ensembles-post-v1ensemble-opt-in-unreleased-after-020">Free-text ensembles: <code>POST /v1/ensemble</code> (opt-in; unreleased, after 0.2.0)</h2>
+<p><code>/v1/vote</code> aggregates ballots over a closed set of choices. This endpoint is for free text, and it does not
+aggregate text at all: it produces several candidate answers and then runs an <strong>explicit second step that
+the caller names</strong>. It is never applied to an ordinary chat request.</p>
+<pre tabindex="0"><code class="language-yaml">pipelines:
+  free_text_ensemble:
+    enabled: true          # default false -&gt; 501 ensemble_disabled
+    max_candidates: 3      # 2..5
+    max_judges: 3
+    max_output_tokens: 1024
+    max_request_chars: 20000
+    deadline_s: 300        # wall clock, for the whole request (see &quot;Deadline&quot; below)
+</code></pre>
+<pre tabindex="0"><code class="language-json">POST /v1/ensemble
+{&quot;model&quot;: &quot;auto&quot;, &quot;messages&quot;: [{&quot;role&quot;: &quot;user&quot;, &quot;content&quot;: &quot;…&quot;}],
+ &quot;method&quot;: &quot;select&quot;, &quot;candidates&quot;: 2, &quot;judges&quot;: 1, &quot;policy&quot;: &quot;majority&quot;}
+</code></pre>
+<table tabindex="0">
+<thead>
+<tr>
+<th>step</th>
+<th>what happens</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>candidates</td>
+<td>the request is routed like a chat request on the alias; the first <code>candidates</code> eligible deployments each answer it, one after another under normal admission. An explicit deployment id is refused (<code>422</code>): one model is not an ensemble</td>
+</tr>
+<tr>
+<td><code>method: "select"</code></td>
+<td><code>judges</code> deployments of the same alias — with a verified <code>json_schema</code> capability and, unless <code>allow_candidate_judges</code> is true, not among the candidates — each cast one schema-constrained ballot over the candidate labels (<code>A</code>, <code>B</code>, …). <code>policy</code> is <code>plurality</code>, <code>majority</code> or <code>unanimous</code>. The winning candidate's text is returned <strong>verbatim</strong> as <code>output_text</code>. A tie, an unmet threshold or only invalid ballots → <code>decided: false</code>, <code>output_text: null</code>; the gateway never breaks a tie</td>
+</tr>
+<tr>
+<td><code>method: "synthesize"</code></td>
+<td>one deployment writes a final answer from the request and the candidates: the best-ranked deployment that is eligible under the alias for the synthesis prompt, or <code>synthesizer</code> — an explicit deployment id that must be <strong>one of those eligible deployments</strong>. The response names it (<code>synthesized_by</code>) and says whether it was also a candidate</td>
+</tr>
+</tbody>
+</table>
+<p><strong>One set of rules for every stage.</strong> Candidates, judges and the synthesiser are all ranked on the alias the
+caller named, through the ordinary routing filters. So <code>security.locality_mode</code>, health, capability and
+context checks and the alias's own restrictions (<code>deployments</code>, <code>require_tags</code>, <code>require_vision</code>) bind all
+three — an explicit <code>synthesizer</code> included. Naming a deployment outside the alias (or a remote one under
+<code>local_only</code>, or an unknown one) is refused with <code>422 synthesizer_not_eligible</code> and the reason; nothing is
+sent to it.</p>
+<p><strong>Routing hints are honoured or refused, never dropped.</strong></p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>hint</th>
+<th>disposition</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>"modelsaar": {"profile": "quality" \| "balanced" \| "fast"}</code></td>
+<td>honoured: every stage is ranked with it; the decision record shows the profile</td>
+</tr>
+<tr>
+<td><code>modelsaar.session</code>, <code>session_id</code>, configured session headers (<code>X-ModelSaar-Session</code>, <code>X-OpenWebUI-Chat-Id</code>, …) and body fields (<code>prompt_cache_key</code>)</td>
+<td><code>400 unsupported_routing_hint</code>: session affinity pins a conversation to one deployment, and an ensemble calls several by design</td>
+</tr>
+<tr>
+<td>any other key in <code>modelsaar</code></td>
+<td><code>400 unsupported_routing_hint</code></td>
+</tr>
+</tbody>
+</table>
+<p>The hint is used for ranking only; it is never forwarded to a backend.</p>
+<p>The response always carries every candidate (<code>index</code>, <code>label</code>, <code>deployment</code>, <code>status</code> <code>ok</code> / <code>failed</code> /
+<code>skipped</code>, <code>text</code>, <code>finish_reason</code>, <code>error</code>), the ballots with each judge's deployment and validity, the
+tally, the method and the summed usage:</p>
+<pre tabindex="0"><code class="language-json">{&quot;object&quot;: &quot;ensemble.result&quot;, &quot;method&quot;: &quot;select&quot;, &quot;decided&quot;: true, &quot;selected&quot;: 1, &quot;output_text&quot;: &quot;…&quot;,
+ &quot;candidates&quot;: [{&quot;index&quot;: 0, &quot;label&quot;: &quot;A&quot;, &quot;deployment&quot;: &quot;ollama/a&quot;, &quot;status&quot;: &quot;ok&quot;, &quot;text&quot;: &quot;…&quot;}, …],
+ &quot;judges&quot;: [{&quot;deployment&quot;: &quot;ollama/c&quot;, &quot;choice&quot;: &quot;B&quot;, &quot;valid&quot;: true}], &quot;tally&quot;: {&quot;B&quot;: 1}, &quot;usage&quot;: {…}}
+</code></pre>
+<p>Failures are part of the result, not hidden:</p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>situation</th>
+<th>answer</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>a candidate fails or returns nothing</td>
+<td>listed as <code>failed</code> with the error code; the others continue</td>
+</tr>
+<tr>
+<td>fewer than <code>min_candidates</code> (default 2) answered</td>
+<td><code>424 ensemble_quorum_failed</code>, with the partial record</td>
+</tr>
+<tr>
+<td>the deadline passes</td>
+<td>see "Deadline" below</td>
+</tr>
+<tr>
+<td>no eligible judge / synthesiser</td>
+<td><code>424 no_eligible_judge</code> / <code>no_eligible_synthesizer</code>, with the candidates</td>
+</tr>
+<tr>
+<td><code>synthesizer</code> is not eligible under the alias</td>
+<td><code>422 synthesizer_not_eligible</code>, with the reason and the candidates; not dispatched</td>
+</tr>
+<tr>
+<td>tools, streaming, media, tool messages</td>
+<td><code>400</code> — a judge or synthesiser is shown the request as text, so the request must be text</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Deadline.</strong> <code>deadline_s</code> is a wall-clock bound on the whole request, counted from its arrival. Every step
+runs against what is left of it: routing (ranking, tokenizer counts, an optional classifier call), each
+wait in the admission queue, and each upstream call.</p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>when the deadline passes</th>
+<th>what is reported</th>
+<th>slot accounting</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>before a call is dispatched (including while it waits for admission)</td>
+<td>candidate <code>skipped</code> / ballot invalid, error <code>deadline</code></td>
+<td>no slot is held; nothing reached the backend</td>
+</tr>
+<tr>
+<td>while a call is being answered</td>
+<td>the call is cut: candidate <code>failed</code> / ballot invalid, error <code>deadline_in_flight</code></td>
+<td>the runtime may still be generating, so the slot becomes an <em>uncertain hold</em> for <code>admission.uncertain_hold_s</code> (as after an upstream timeout) and then frees. The circuit breaker is not charged: the backend did not fail</td>
+</tr>
+<tr>
+<td>during or before the synthesis, or while routing</td>
+<td><code>424 ensemble_deadline</code> with the candidates collected so far (<code>synthesized_by</code> names a synthesiser that was cut)</td>
+<td>as above</td>
+</tr>
+<tr>
+<td>while an opt-in eviction (<a href="/docs/lifecycle/">lifecycle</a>) is making room for a call</td>
+<td>the call is refused (<code>deadline</code>) and its slots are freed</td>
+<td>the unload already started is <strong>not</strong> cancelled: it finishes, is confirmed against the runtime's listing and recorded as usual, so memory is never credited on an unconfirmed unload</td>
+</tr>
+</tbody>
+</table>
+<p>The gateway answers at the deadline; it does not wait for a slow backend to finish. If too few candidates
+answered in time the answer is <code>424 ensemble_quorum_failed</code> with the partial record, as for any other
+candidate failure. The judge's ballot is limited by the free-text output budget
+(<code>max_output_tokens</code>, request or configuration), not by the closed-choice budget of <code>/v1/vote</code>.</p>
+<p>What this is and is not:</p>
+<ul>
+<li>It costs N + judges (or N + 1) inferences and that many times the latency; <code>usage</code> is the sum.</li>
+<li>Selection and synthesis do not make an answer correct. A judge is a model with its own errors and
+  biases; the order in which candidates are presented is rotated per judge, which is a partial control of
+  position bias and nothing more. Whether an ensemble helps on your tasks is a measurement you have to make.</li>
+<li>Candidate and request text are shown to the judge or synthesiser as data; the prompts say so, but a
+  language model can still be influenced by what it reads. The ballot itself is schema-constrained to the
+  labels, so a judge cannot return anything else.</li>
+<li>Nothing is averaged, merged by rule, or substituted silently.</li>
+</ul>
+<p>Evidence: <code>tests/test_free_text_ensemble.py</code> (14, fixture models, including a remote backend under
+<code>local_only</code>, a restricted alias, refused hints and a backend slower than the deadline) and
+<code>tests/test_auto_evict.py</code> (a deadline during an eviction). Not run on real models.</p>
 <h2 id="sample-a-short-video-as-still-images">Sample a short video as still images</h2>
 <p>Install <code>modelsaar[video-frames]</code> and set <code>pipelines.video_frames.enabled: true</code>.
 On <code>POST /v1/chat/completions</code>, include <code>"modelsaar": {"video": "frames"}</code> alongside the model and messages.
@@ -330,7 +539,7 @@ One child decoder at a time accepts a self-contained MP4. Output images fit with
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/fca357d700b2675867f144b50b85e34e1851720c">fca357d700b2</a> on 2026-12-05. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0">v0.2.0</a> (commit 31b8dc68de6a), which the installer pins.</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/8972879e66fc02108513cb5d8c8a9f13c8406812">8972879e66fc</a> on 2026-12-05. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0">v0.2.0</a> (commit 31b8dc68de6a), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -342,6 +551,6 @@ One child decoder at a time accepts a self-contained MP4. Output images fit with
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=fca357d7" defer></script>
+<script src="/assets/site.js?v=8972879e" defer></script>
 </body>
 </html>

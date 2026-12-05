@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=fca357d7">
+<link rel="stylesheet" href="/assets/site.css?v=8972879e">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Changelog", "description": "What changed in each ModelSaar revision.", "url": "https://modelsaar.com/docs/changelog/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Changelog", "item": "https://modelsaar.com/docs/changelog/"}]}</script>
 </head>
 <body>
@@ -49,7 +49,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 </header>
 <main id="main" class="docs">
 <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Changelog</li></ol></nav>
-<article class="doc"><header class="doc-head"><h1>Changelog</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/fca357d700b2675867f144b50b85e34e1851720c/CHANGELOG.md"><code>CHANGELOG.md</code></a> at commit <code>fca357d700b2</code>. The repository file is authoritative.</p></header><h2 id="unreleased-after-020">Unreleased (after 0.2.0)</h2>
+<article class="doc"><header class="doc-head"><h1>Changelog</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/8972879e66fc02108513cb5d8c8a9f13c8406812/CHANGELOG.md"><code>CHANGELOG.md</code></a> at commit <code>8972879e66fc</code>. The repository file is authoritative.</p></header><h2 id="unreleased-after-020">Unreleased (after 0.2.0)</h2>
 <p>Work on the README's limitations and the first step of the expanded roadmap
 (<code>docs/roadmap-expanded.md</code>, issue #32). Defaults that change behaviour are called out; everything else is
 additive. Fixture-tested unless a live check is named.</p>
@@ -103,7 +103,26 @@ additive. Fixture-tested unless a live check is named.</p>
   (<code>409 conversation_locked</code> for a second response, an append or a delete during a turn), history replayed in
   order and unmodified. A turn is committed in one transaction and only by the request that still owns it;
   a turn overtaken after <code>turn_timeout_s</code> without a sign of life is not stored and says so
-  (<code>409 conversation_turn_lost</code>, or a terminal <code>response.failed</code> on a stream). Content at rest.</li>
+  (<code>409 conversation_turn_lost</code>, or a terminal <code>response.failed</code> on a stream). Content at rest. Output items keep the
+  ids the response carried; an answer that cannot be replayed (a refusal part) is not stored
+  (<code>422 conversation_output_not_replayable</code>) instead of breaking every later turn.</li>
+<li><strong>Free-text ensembles</strong> (expanded roadmap E5; <code>docs/pipelines.md</code>): <code>POST /v1/ensemble</code>, off by default
+  (<code>pipelines.free_text_ensemble.enabled</code>). Candidates from distinct deployments of a chat alias, then an
+  explicit <code>select</code> (schema-constrained ballots by judges that are not candidates unless allowed; the
+  winner's text verbatim; a tie is undecided) or <code>synthesize</code> (one named or best-ranked deployment). Bounded
+  candidates, judges, tokens, request size and a deadline; every candidate, ballot and failure is returned;
+  a missed quorum is <code>424</code> with the partial record. Text is never averaged. Every stage is ranked on the
+  caller's alias, so the alias's restrictions and the locality policy bind candidates, judges and an
+  explicit synthesiser alike (<code>422 synthesizer_not_eligible</code> otherwise); the <code>profile</code> hint is honoured,
+  session hints are refused (<code>400 unsupported_routing_hint</code>). The deadline is wall clock: routing,
+  admission waits and each upstream call run against what is left; a call cut in flight keeps an
+  uncertain slot hold, and an eviction already started is never cancelled half-way.</li>
+<li><strong>Built-in page segmentation for the OCR layout stage</strong> (expanded roadmap E7, step 1;
+  <code>docs/pipelines.md</code>): <code>pipelines.ocr.layout.engine: builtin</code> finds text blocks and their reading order
+  on clean, upright pages with a classical recursive X-Y cut — no layout service, no model, no network
+  call. Every block is labelled <code>text</code> (regions are not classified) and the result says
+  <code>engine: builtin-xycut</code>. The decoded-page, box, region and crop bounds of the service path apply.
+  The default stays <code>service</code>; one engine is never substituted for the other.</li>
 <li><strong>Docs:</strong> README "Limitations" rewritten by kind (code, runtime, evidence, by design);
   <code>docs/roadmap-expanded.md</code> puts the formerly out-of-scope features on the roadmap with testable outcomes
   and a dependency order; <code>docs/roadmap-matrix.md</code> records the owner's live checks of 2026-12-05 per feature.</li>
@@ -487,7 +506,7 @@ served context, <code>eval --deployments</code> subset filter.</p></article>
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/fca357d700b2675867f144b50b85e34e1851720c">fca357d700b2</a> on 2026-12-05. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0">v0.2.0</a> (commit 31b8dc68de6a), which the installer pins.</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/8972879e66fc02108513cb5d8c8a9f13c8406812">8972879e66fc</a> on 2026-12-05. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0">v0.2.0</a> (commit 31b8dc68de6a), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -499,6 +518,6 @@ served context, <code>eval --deployments</code> subset filter.</p></article>
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=fca357d7" defer></script>
+<script src="/assets/site.js?v=8972879e" defer></script>
 </body>
 </html>
