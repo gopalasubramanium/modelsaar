@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0
+
+See the [stable release and compatibility contract](docs/releases/v1.0.0.md) for native platform coverage, agent-client verification, routing changes and rollback.
+
 ## 0.3.0 — 2026-12-05
 
 This release delivers the expanded roadmap in [issue #32](https://github.com/gopalasubramanium/modelsaar/issues/32). The [release notes](docs/releases/v0.3.0.md) explain the upgrade and the [acceptance matrix](docs/roadmap-matrix.md) identifies the hardware and scope of each verification.

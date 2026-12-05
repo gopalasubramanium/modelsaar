@@ -1,6 +1,6 @@
 # ModelSaar
 
-**[ModelSaar 0.3.0](https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.3.0).** Install the [PyPI package](https://pypi.org/project/modelsaar/0.3.0/), pull the container, or use the [guided installer](https://modelsaar.com/get-started/). The [support matrix](docs/roadmap-matrix.md) lists which capabilities have been exercised on real hardware.
+**[ModelSaar 1.0.0](https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.0.0).** Install the [PyPI package](https://pypi.org/project/modelsaar/1.0.0/), pull the container, or use the [guided installer](https://modelsaar.com/get-started/). The [support matrix](docs/roadmap-matrix.md) lists which capabilities have been exercised on real hardware.
 
 [![ci](https://github.com/gopalasubramanium/modelsaar/actions/workflows/ci.yml/badge.svg)](https://github.com/gopalasubramanium/modelsaar/actions/workflows/ci.yml)
 
@@ -40,18 +40,18 @@ tested against controlled backends, and exercised live against a real Ollama ser
 * **Small.** Five runtime dependencies (Starlette, uvicorn, httpx, pydantic, PyYAML). No Docker,
   Envoy, Redis, Postgres, GPU toolkit or mandatory classifier model.
 
-## Release 0.3.0
+## Release 1.0.0
 
-[Release notes](docs/releases/v0.3.0.md) cover the new opt-in features, the context and memory changes that can affect existing deployments, and rollback. Install from the tagged source, Python package or container:
+[Release notes](docs/releases/v1.0.0.md) cover the public support contract, routing changes, tested platforms and rollback. Install from the tagged source, Python package or container:
 
 ```bash
 # 1. From the tag (always available)
-git clone https://github.com/gopalasubramanium/modelsaar.git && cd modelsaar && git checkout v0.3.0
+git clone https://github.com/gopalasubramanium/modelsaar.git && cd modelsaar && git checkout v1.0.0
 python3 -m venv .venv && . .venv/bin/activate && pip install .
 
 # 2. From PyPI or the public container registry
-pip install modelsaar==0.3.0
-docker run -v modelsaar-data:/data -v ./config.yaml:/data/config.yaml:ro -p 127.0.0.1:8484:8484 ghcr.io/gopalasubramanium/modelsaar:v0.3.0
+pip install modelsaar==1.0.0
+docker run -v modelsaar-data:/data -v ./config.yaml:/data/config.yaml:ro -p 127.0.0.1:8484:8484 ghcr.io/gopalasubramanium/modelsaar:v1.0.0
 ```
 
 The one-line installer on modelsaar.com installs the commit it pins (shown on the site), in its own
@@ -78,7 +78,7 @@ benefit is claimed. The continuation probe establishes protocol acceptance of `r
 assistant history, not semantic continuity; it was run live once from `v0.1.0-rc.2` against `ollama/qwen3.8:latest`
 (Ollama 0.40.5) and reported `supported` (`docs/live-runs/2026-10-29-rc2-continuation-probe/`; one deployment,
 no override, nothing about other models or a real client's follow-up turn). A candidate is GitHub-only: no PyPI package, no container image, and the package
-version stays `0.1.0` (`docs/release.md`, "GitHub-only pre-releases"). The one-line installer now installs version 0.3.0, which includes these features. To try the candidate side by side with a stable install, use the ordinary source install
+version stays `0.1.0` (`docs/release.md`, "GitHub-only pre-releases"). The one-line installer now installs version 1.0.0, which includes these features. To try the candidate side by side with a stable install, use the ordinary source install
 at the tag with its own home:
 
 ```bash
@@ -101,7 +101,7 @@ Prerequisites: Python 3.10+, and a running local inference server with at least 
 
 ```bash
 # 1. install from the release source
-git clone --branch v0.3.0 https://github.com/gopalasubramanium/modelsaar.git && cd modelsaar
+git clone --branch v1.0.0 https://github.com/gopalasubramanium/modelsaar.git && cd modelsaar
 python3 -m venv .venv && . .venv/bin/activate      # or: uv venv && . .venv/bin/activate
 pip install -e .                                   # or: uv pip install -e .
 
@@ -193,7 +193,7 @@ against real models (owner's GX10 via Tailscale, 2026-10-11); **D** documented f
 | Admission limits, queue rejection, uncertain occupancy on disconnect | F |
 | Probes, fingerprint invalidation (endpoint + identity), embedding contracts (verified identity, output validation), local-only policy | F |
 | Privacy before payload operations (no `/tokenize`/classifier traffic to policy-excluded deployments), continuity (no failover inside tool round trips / pinned sessions), timeout holds, pool memory budgets, probes under gateway admission | F (`tests/test_hardening_2026_10_11.py`) |
-| Open WebUI / OpenClaw / OpenCode V1+V2 / Hermes configuration | D for the configuration guides; Open WebUI native tool execution was observed during RC testing. Other clients need their own live checks. |
+| Open WebUI / OpenClaw / OpenCode V1+V2 / Hermes configuration | L for a recorded tool turn in Open WebUI, OpenCode V2, OpenClaw and Hermes. OpenCode V1 is documented. |
 | Several real deployments routed by `auto` (chat → qwen3.6, code/tools → qwen3-coder, vision → qwen3.6, agent → gemma4) | **L** — see [docs/verification-report.md](docs/verification-report.md) |
 | Live evaluation vs fixed/rules/random/oracle baselines (3-deployment subset) | **L** (2026-10-11, pre-hardening evaluator: auto 0.875 vs fixed-strong 0.906, overlapping CIs, 0 capability violations — historical; a rerun with the repaired evaluator is recorded in docs/verification-report.md when complete) |
 | `POST /v1/responses` (stateless subset) and `POST /v1/messages` (Anthropic Messages), fail-closed translations onto the chat path — `docs/protocols.md` | F; **S**: official `openai` and `anthropic` Python SDKs against the installed `modelsaar serve` with simulated models (`scripts/protocol_sdk_check.py`); L: official SDKs and local real-model requests during the 0.2.0 release checks |

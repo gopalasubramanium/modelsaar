@@ -1,0 +1,126 @@
+{
+  "released": [
+    {
+      "name": "direct",
+      "status": 200,
+      "deployment": "cpu/smol-local",
+      "ms": 37,
+      "rid": "req_0410c27295e0411e",
+      "error": null,
+      "text": "\"Violet\"",
+      "finish": "stop"
+    },
+    {
+      "name": "direct",
+      "status": 200,
+      "deployment": "gx/qwen3.6-fast:latest",
+      "ms": 2134,
+      "rid": "req_7e64231202f64433",
+      "error": null,
+      "text": "Red",
+      "finish": "stop"
+    },
+    {
+      "name": "idle",
+      "status": 200,
+      "deployment": "gx/qwen3.6-fast:latest",
+      "ms": 2122,
+      "rid": "req_65b2591d799d4951",
+      "error": null,
+      "text": "Red",
+      "finish": "stop"
+    },
+    {
+      "name": "under-load",
+      "status": 503,
+      "deployment": null,
+      "ms": 1004,
+      "rid": "req_9274cb1542f74fd2",
+      "error": "admission_rejected",
+      "text": "",
+      "finish": null
+    },
+    {
+      "name": "background",
+      "status": 200,
+      "deployment": "gx/qwen3.6-fast:latest",
+      "ms": 5142,
+      "rid": "req_feb00148554a4cac",
+      "error": null,
+      "text": "",
+      "finish": "length"
+    }
+  ],
+  "candidate": [
+    {
+      "name": "direct",
+      "status": 200,
+      "deployment": "cpu/smol-local",
+      "ms": 38,
+      "rid": "req_3060a13a43b74896",
+      "error": null,
+      "text": "\"Violet\"",
+      "finish": "stop"
+    },
+    {
+      "name": "direct",
+      "status": 200,
+      "deployment": "gx/qwen3.6-fast:latest",
+      "ms": 2160,
+      "rid": "req_35497ae70b4441ca",
+      "error": null,
+      "text": "Red",
+      "finish": "stop"
+    },
+    {
+      "name": "idle",
+      "status": 200,
+      "deployment": "gx/qwen3.6-fast:latest",
+      "ms": 2236,
+      "rid": "req_c4ca0d5f5c304627",
+      "error": null,
+      "text": "Red",
+      "finish": "stop"
+    },
+    {
+      "name": "explicit-max-wait",
+      "status": 503,
+      "deployment": null,
+      "ms": 64,
+      "rid": "req_d4c1ecd5589c4be1",
+      "error": "wait_budget_exceeded",
+      "text": "",
+      "finish": null
+    },
+    {
+      "name": "under-load",
+      "status": 200,
+      "deployment": "cpu/smol-local",
+      "ms": 17,
+      "rid": "req_a20473099d0640a0",
+      "error": null,
+      "text": "\"Violet\"",
+      "finish": "stop"
+    },
+    {
+      "name": "background",
+      "status": 200,
+      "deployment": "gx/qwen3.6-fast:latest",
+      "ms": 5281,
+      "rid": "req_3b49172e513743b3",
+      "error": null,
+      "text": "",
+      "finish": "length"
+    },
+    {
+      "name": "refuse-impossible",
+      "status": 503,
+      "deployment": null,
+      "ms": 1,
+      "rid": "req_deb4eae578a94f62",
+      "error": "latency_budget_unmeetable",
+      "text": "",
+      "finish": null
+    }
+  ]
+}
