@@ -682,34 +682,47 @@ class HostedTools:
             raise ProtocolError(f"the document is {len(raw)} bytes; hosted_tools.file_search[{store}].max_document_bytes={fs.max_document_bytes}", status=413, code="document_too_large")
         chunks = chunk_text(text, fs.chunk_chars, fs.chunk_overlap)
         file_id = "file_" + hashlib.sha256(f"{store}\0{filename}".encode()).hexdigest()[:24]
-        docs, total = self._q("SELECT COUNT(*), COALESCE(SUM(chunks), 0) FROM hosted_docs WHERE store=? AND file_id<>?", (store, file_id))[0]
-        if docs + 1 > fs.max_documents or total + len(chunks) > fs.max_chunks:
-            raise ProtocolError(f"document set {store!r} would exceed max_documents={fs.max_documents} or max_chunks={fs.max_chunks}", status=413, code="document_set_full")
+        usage_query = "SELECT COUNT(*), COALESCE(SUM(chunks), 0) FROM hosted_docs WHERE store=? AND file_id<>?"
+
+        def check_capacity(docs: int, total: int) -> None:
+            if docs + 1 > fs.max_documents or total + len(chunks) > fs.max_chunks:
+                raise ProtocolError(f"document set {store!r} would exceed max_documents={fs.max_documents} or max_chunks={fs.max_chunks}", status=413, code="document_set_full")
+
+        check_capacity(*self._q(usage_query, (store, file_id))[0])
         vectors: list[array] = []
         dep = identity = ""
+        space: tuple[str, int] | None = None
         try:
             for i in range(0, len(chunks), EMBED_BATCH):
-                vecs, dep, identity = await self._embed(caller, fs.embedding_alias, chunks[i : i + EMBED_BATCH], None)
-                vectors.extend(_unit(v) for v in vecs)
+                batch = chunks[i : i + EMBED_BATCH]
+                vecs, dep, identity = await self._embed(caller, fs.embedding_alias, batch, None)
+                if len(vecs) != len(batch) or not vecs:
+                    raise ToolFailure("embedding_failed", "the embedding batch returned an unexpected number of vectors")
+                for vec in vecs:
+                    observed = (identity or dep, len(vec))
+                    if space is not None and space != observed:
+                        raise ToolFailure("index_stale", "the embedding identity or vector width changed during registration")
+                    space = observed
+                    vectors.append(_unit(vec))
         except ToolFailure as e:
-            raise ProtocolError(f"the document could not be embedded through alias {fs.embedding_alias!r}: {e.message}", status=502, code="embedding_failed") from e
+            raise ProtocolError(f"the document could not be embedded through alias {fs.embedding_alias!r}: {e.message}", status=409 if e.code == "index_stale" else 502, code=e.code) from e
         dims = len(vectors[0])
-        meta = self._index_meta(store)
-        key = identity or dep
-        if docs and meta and (meta.get("dimensions") != dims or (meta.get("identity") or meta.get("deployment")) != key):
-            raise ProtocolError(
-                f"document set {store!r} was indexed with another embedding model ({meta.get('identity') or meta.get('deployment')}, {meta.get('dimensions')}-d); "
-                "remove its documents before registering with the current one",
-                status=409, code="index_stale",
-            )  # fmt: skip
         assert self.store is not None
         with self.store._lock:
             conn = self.store._conn
             try:
                 conn.execute("BEGIN IMMEDIATE")
+                # Other registrations can finish while the model embeds this document.
+                docs, total = conn.execute(usage_query, (store, file_id)).fetchone()
+                check_capacity(docs, total)
+                if docs:
+                    row = conn.execute("SELECT value FROM meta WHERE key=?", (f"hosted_index:{store}",)).fetchone()
+                    meta = json.loads(row[0]) if row else {}
+                    if (meta.get("identity") or meta.get("deployment"), meta.get("dimensions")) != space:
+                        raise ProtocolError(f"document set {store!r} uses a different embedding space; remove its documents before registering with the current model", status=409, code="index_stale")
                 conn.execute("DELETE FROM hosted_chunks WHERE store=? AND file_id=?", (store, file_id))
                 conn.execute("INSERT OR REPLACE INTO hosted_docs VALUES (?,?,?,?,?,?,?)", (store, file_id, filename, hashlib.sha256(raw).hexdigest(), len(raw), len(chunks), time.time()))
-                conn.executemany("INSERT INTO hosted_chunks VALUES (?,?,?,?,?)", [(store, file_id, i, c, v.tobytes()) for i, (c, v) in enumerate(zip(chunks, vectors, strict=False))])
+                conn.executemany("INSERT INTO hosted_chunks VALUES (?,?,?,?,?)", [(store, file_id, i, c, v.tobytes()) for i, (c, v) in enumerate(zip(chunks, vectors, strict=True))])
                 conn.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", (f"hosted_index:{store}", json.dumps({"identity": identity, "deployment": dep, "dimensions": dims})))
                 conn.commit()
             except BaseException:
@@ -721,9 +734,10 @@ class HostedTools:
     def remove_document(self, store: str, file_id: str) -> bool:
         if store not in self.fs:
             raise ProtocolError(f"document set {store!r} is not in hosted_tools.file_search", status=404, code="not_found")
-        found = bool(self._q("SELECT 1 FROM hosted_docs WHERE store=? AND file_id=?", (store, file_id)))
-        self._q("DELETE FROM hosted_chunks WHERE store=? AND file_id=?", (store, file_id))
-        self._q("DELETE FROM hosted_docs WHERE store=? AND file_id=?", (store, file_id))
+        assert self.store is not None
+        with self.store._lock, self.store._conn as conn:
+            conn.execute("DELETE FROM hosted_chunks WHERE store=? AND file_id=?", (store, file_id))
+            found = conn.execute("DELETE FROM hosted_docs WHERE store=? AND file_id=?", (store, file_id)).rowcount > 0
         self._index_version[store] = self._index_version.get(store, 0) + 1
         return found
 
