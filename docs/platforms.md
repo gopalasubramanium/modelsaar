@@ -47,7 +47,7 @@ console output, the CLI — on each system. It is not evidence about any inferen
 | running as a service | `examples/modelsaar.service` (systemd), `examples/com.modelsaar.gateway.plist` (launchd) | no unit is shipped; use Task Scheduler or a service wrapper of your choice with `modelsaar serve` |
 | one-line installer (`install.sh`) | Linux and macOS (CI exercises it on Linux x86_64 and arm64) | inside WSL2 only. Natively, install with `pipx install modelsaar`, `uv tool install modelsaar` or `pip install modelsaar` in a virtual environment |
 | container image | amd64, arm64 | through Docker Desktop (Linux containers) |
-| isolated code execution for `modelsaar eval` code tasks | bubblewrap or Docker on Linux; on macOS `sandbox-exec` stays disabled pending verification | Docker only. Without a verified isolation backend code tasks are reported as skipped, never run unisolated |
+| isolated code execution for `modelsaar eval` code tasks | bubblewrap or Docker on Linux; on macOS use `MODELSAAR_MACOS_SANDBOX=verify modelsaar sandbox check` to verify the opt-in native backend on the local machine | Docker only. Without a verified isolation backend code tasks are reported as skipped, never run unisolated |
 | clock resolution | sub-millisecond | about 16 ms. Deadlines and wait budgets are classified by which bound ended the wait, not by re-reading the clock, so a request that ran out of its deadline is reported as that on every system |
 
 Source files are checked out with LF line endings on every system (`.gitattributes`); two evaluator
