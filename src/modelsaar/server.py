@@ -30,6 +30,7 @@ from starlette.routing import Route
 
 from . import __version__, ensemble_text
 from .adapters.base import AdapterError, UpstreamResponse, UpstreamStream
+from .clock import expired, time_left
 from .cluster_jobs import ClusterJobs, Job
 from .config import Config
 from .conversations import REPLAYABLE, ConversationError, ConversationStore
@@ -358,7 +359,7 @@ async def _chat_core(
         if deadline is None:
             dec = await router.route_chat(body, req_headers, caller, job=cluster_job is not None)
         else:
-            left = deadline - time.monotonic()
+            left = time_left(deadline)
             if left <= 0:
                 return _late(None, "deadline", "the deadline passed before this model turn was routed; nothing was dispatched")
             dec = await asyncio.wait_for(router.route_chat(body, req_headers, caller, job=cluster_job is not None), left)
@@ -461,9 +462,9 @@ async def _chat_core(
         except AdmissionRejected as e:
             # ``e.deadline``: the bound given to acquire() ended the wait. Which of the two bounds that was
             # is decided by comparing them, not by re-reading the clock (a timer may fire a tick early).
-            if deadline is not None and (time.monotonic() >= deadline or (e.deadline and (wait_until is None or deadline <= wait_until))):
+            if deadline is not None and (expired(deadline) or (e.deadline and (wait_until is None or deadline <= wait_until))):
                 return _late(dec, "deadline", f"the deadline passed while waiting for admission to {dep_id} ({e.message}); nothing was dispatched", base_headers)
-            over_budget = wait_until is not None and (e.deadline or time.monotonic() >= wait_until)
+            over_budget = wait_until is not None and (e.deadline or expired(wait_until))
             # Scheduling across hosts: a verified replica of the same model on another backend may take the
             # request (nothing has been dispatched). Never for a pinned or continuity-bound request.
             spill = next((r for r in dec.scheduling.get("replicas", []) if r not in tried), None) if dec.failover_allowed else None
@@ -554,7 +555,7 @@ async def _chat_core(
                     if deadline is None:
                         resp: UpstreamResponse = await call
                     else:
-                        left = deadline - time.monotonic()
+                        left = time_left(deadline)
                         if left <= 0:
                             call.close()
                             await reservation.release(submitted=False)
@@ -904,7 +905,7 @@ async def _embed_core(
     try:
         reservation = await router.admission.acquire(dep, deadline=deadline)
     except AdmissionRejected as e:
-        late = deadline is not None and (e.deadline or time.monotonic() >= deadline)
+        late = deadline is not None and (e.deadline or expired(deadline))
         dec.outcome = "deadline" if late else "admission_rejected"
         router.record(dec)
         return _json(504 if late else e.status, error_body(e.message, code="deadline" if late else "admission_rejected"), headers)
@@ -917,7 +918,7 @@ async def _embed_core(
         if deadline is None:
             resp = await call
         else:
-            left = deadline - time.monotonic()
+            left = time_left(deadline)
             if left <= 0:
                 call.close()
                 await reservation.release(submitted=False)
@@ -1097,12 +1098,12 @@ async def _role_call(
         dec.outcome, dec.outcome_detail = "deadline", why
         return None, _json(504, error_body(why, code=code, modelsaar=diag), headers)
 
-    if deadline is not None and time.monotonic() >= deadline:
+    if expired(deadline):
         return late("deadline", "the deadline passed before this call was dispatched")
     try:
         reservation = await router.admission.acquire(dep, deadline=deadline)
     except AdmissionRejected as e:
-        if deadline is not None and (e.deadline or time.monotonic() >= deadline):
+        if deadline is not None and (e.deadline or expired(deadline)):
             return late("deadline", f"the deadline passed while waiting for admission ({e.message}); nothing was dispatched")
         dec.outcome, dec.outcome_detail = "admission_rejected", e.message
         return None, _json(e.status, error_body(e.message, code="admission_rejected", modelsaar=diag), {**headers, "Retry-After": "2"})
@@ -1112,7 +1113,7 @@ async def _role_call(
         if deadline is None:
             resp = await call
         else:
-            left = deadline - time.monotonic()
+            left = time_left(deadline)
             if left <= 0:
                 call.close()
                 await reservation.release(submitted=False)
@@ -1344,7 +1345,7 @@ async def ensemble_endpoint(request: Request) -> Response:
 
     async def route(chat_body: dict[str, Any]) -> Decision:
         """Rank ``chat_body`` on the caller's alias within what is left of the deadline."""
-        left = t_end - time.monotonic()
+        left = time_left(t_end)
         if left <= 0:
             raise _EnsembleDeadline
         try:
@@ -2039,7 +2040,7 @@ async def _hosted_loop(
         return ("error", status, payload, keep)
 
     while True:
-        if time.monotonic() >= t_end:
+        if expired(t_end):
             reason = "tool_deadline"  # nothing new starts after the deadline: no tool call and no model turn
             break
         steps += 1
@@ -2104,7 +2105,7 @@ async def _hosted_loop(
                 yield ("item", it)
                 continue
             budget = min(hc.max_result_bytes, hc.max_total_result_bytes - bytes_used)
-            reason = "max_tool_calls" if calls >= max_calls else "tool_deadline" if time.monotonic() >= t_end else "tool_output_bytes" if budget < 256 else None
+            reason = "max_tool_calls" if calls >= max_calls else "tool_deadline" if expired(t_end) else "tool_output_bytes" if budget < 256 else None
             if reason:
                 break
             b = plan.bindings[it["name"]]

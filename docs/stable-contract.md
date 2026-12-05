@@ -75,10 +75,10 @@ What is different after the upgrade, without touching the configuration:
 | `429` / `503 admission_rejected` on chat | fixed `Retry-After: 2` | same status and code; `Retry-After` is the estimated wait (1–60 s) and the body adds `estimated_wait_ms`, `queue`, `tried` |
 | `"modelsaar": {"budget": …}` on a request | not a known key | validated and applied; malformed is `400`; on `POST /v1/cluster/jobs` it is `400 budget_not_supported` |
 | CLI when `server.host` is `0.0.0.0` or `::` | used that address as the destination (fails on Windows) | talks to the gateway over loopback; `serve` prints and `client-config` writes the loopback URL. A specific address is used as it is |
-| Offline `probe`, live `eval`: "is a gateway on the configured port?" | an HTTP request with a 2 s timeout | the port is free only if an exclusive bind succeeds or the connection is refused; anything ambiguous stops the command (override: `--allow-concurrent`). On Windows these commands no longer stop for a port that is simply closed |
+| Offline `probe`, live `eval`: "is a gateway on the configured port?" | an HTTP request with a 2 s timeout; a refused connection meant "free" | the port is free only if the system lets ModelSaar bind it exclusively; while another socket holds it, a connection that times out or is refused stops the command (override: `--allow-concurrent`). On Windows these commands no longer stop for a port that is simply closed. On Windows and macOS they may stop for up to a minute after a gateway on that port was stopped ([platforms](platforms.md)) |
 | CLI output on a console that is not UTF-8 | could end with `UnicodeEncodeError` | prints `?` for characters the console cannot show |
 | `doctor` on Windows | warned that key files are "readable by other users (chmod 600)" | reports where the key files are and warns only when they are outside the user profile |
-| A hosted-tools or ensemble deadline that ends during the admission wait, on Windows | could be reported as `503` queue timeout | reported as the deadline (as on Linux and macOS) |
+| A hosted-tools or ensemble deadline on Windows | one that ended during the admission wait could be reported as a `503` queue timeout; after a call was cut at the deadline the next one could still be dispatched and cut at once | reported as the deadline, and nothing is dispatched in the last clock tick before it (as on Linux and macOS) |
 
 To use the new routing: read `modelsaar decisions` for `would_move` entries, then set
 `routing.load.mode: prefer` and, if you want bounded waiting, `aliases.<name>.budget`
