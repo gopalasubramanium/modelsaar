@@ -2,7 +2,7 @@
 
 ## Current delivery, 2026-12-05
 
-The [0.2.0 release](https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0) is available through the public installer, PyPI and the container registry. The production GX10 is running the tagged revision. The [acceptance matrix](roadmap-matrix.md) records implementation, live checks and remaining hardware coverage for each roadmap item.
+The [0.3.0 release](https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.3.0) is available through the public installer, PyPI and the container registry. [Release notes](releases/v0.3.0.md) describe upgrade and rollback. The [acceptance matrix](roadmap-matrix.md) records implementation, live checks and remaining hardware coverage for each roadmap item.
 
 ## October 2026 baseline
 
@@ -63,4 +63,4 @@ Stages A–C ran on the GX10. The accepted four-model run routed 30 of 32 held-o
   a cluster scheduler, opt-in model eviction and downloads, routes for video and multimodal embeddings where
   Ollama has no transport. Still excluded by design: background Responses, exploration (bandits) in
   learning, running commands, fetching remote media, silent backend substitution.
-* [PyPI package](https://pypi.org/project/modelsaar/0.2.0/) and public Linux container images for amd64 and arm64.
+* [PyPI package](https://pypi.org/project/modelsaar/0.3.0/) and public Linux container images for amd64 and arm64.

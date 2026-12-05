@@ -1,10 +1,10 @@
 # Installation, upgrade, rollback, uninstall
 
-## Install version 0.2.0
+## Install version 0.3.0
 
-For a first installation or an upgrade of an installer-managed service, follow the [installation guide](https://modelsaar.com/get-started/). The installer pins the commit tagged `v0.2.0` and preserves existing keys and configuration during upgrades.
+For a first installation or an upgrade of an installer-managed service, follow the [installation guide](https://modelsaar.com/get-started/). The installer pins the commit tagged `v0.3.0` and preserves existing keys and configuration during upgrades.
 
-To install the [Python distribution](https://pypi.org/project/modelsaar/0.2.0/) inside a virtual environment, run `python -m pip install modelsaar==0.2.0`. To download the public container for Linux amd64 or arm64, run `docker pull ghcr.io/gopalasubramanium/modelsaar:v0.2.0`.
+To install the [Python distribution](https://pypi.org/project/modelsaar/0.3.0/) inside a virtual environment, run `python -m pip install modelsaar==0.3.0`. To download the public container for Linux amd64 or arm64, run `docker pull ghcr.io/gopalasubramanium/modelsaar:v0.3.0`.
 
 ## Install from source
 
@@ -14,7 +14,7 @@ for you: bring them with your runtime's own tools. (After 0.2.0 an administrator
 managed runtime for an allow-listed model — [lifecycle.md](lifecycle.md); off by default.)
 
 ```bash
-git clone --branch v0.2.0 https://github.com/gopalasubramanium/modelsaar.git && cd modelsaar
+git clone --branch v0.3.0 https://github.com/gopalasubramanium/modelsaar.git && cd modelsaar
 python3 -m venv .venv && . .venv/bin/activate
 pip install -e .            # editable install from source; `pip install .` for a plain install
 modelsaar init              # discovers Ollama on 127.0.0.1:11434 or pass --endpoint/--type
@@ -41,9 +41,9 @@ Files created by `init` (default `~/.modelsaar`, override with `MODELSAAR_HOME` 
 ~/.modelsaar/state/modelsaar.db   probe evidence, measurements, decision log (metadata only)
 ```
 
-From `v0.2.0` the release workflow also publishes `modelsaar` to PyPI (`pip install modelsaar==0.2.0`) and a
-multi-architecture image (`ghcr.io/gopalasubramanium/modelsaar:v0.2.0`, linux/amd64 and linux/arm64). Check
-that the version exists there before relying on it; installing from the tag (`git checkout v0.2.0 && pip
+From `v0.2.0` the release workflow also publishes `modelsaar` to PyPI (`pip install modelsaar==0.3.0`) and a
+multi-architecture image (`ghcr.io/gopalasubramanium/modelsaar:v0.3.0`, linux/amd64 and linux/arm64). Check
+that the version exists there before relying on it; installing from the tag (`git checkout v0.3.0 && pip
 install .`) always works and gives the same package.
 
 ## Configuration essentials
