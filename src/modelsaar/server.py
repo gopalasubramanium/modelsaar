@@ -255,6 +255,9 @@ async def _chat_core(
                 error_body(e.message, code="admission_rejected", modelsaar={"request_id": dec.request_id, "deployment": dep_id}),
                 {**base_headers, "Retry-After": "2"},
             )
+        if reservation.evicted:
+            dec.evictions.extend(reservation.evicted)
+            dec.reasons.append(f"memory: unloaded idle {', '.join(reservation.evicted)} to make room for {dep_id} (lifecycle.auto_evict)")
         headers = {**base_headers, "X-ModelSaar-Deployment": dep_id, "X-ModelSaar-Profile": dec.profile}
         circuit = router.admission.circuit(dep.backend_id)
         try:

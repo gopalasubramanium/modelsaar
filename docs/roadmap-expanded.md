@@ -92,13 +92,17 @@ Ollama's OpenAI-compatible `/v1/embeddings` remains text-only.
 
 ## E2 — Opt-in automatic eviction
 
+**Status: in review** (fixture-tested; `tests/test_auto_evict.py`). Operator guide:
+[lifecycle.md](lifecycle.md), "Opt-in automatic eviction".
+
 * **Depends on:** managed lifecycle (0.2), F1.
 * **Default:** off (`backends[].lifecycle.auto_evict: false`). Without it a load or dispatch that does not
   fit the pool is refused, as today.
-* **Rules:** only on a managed backend; only models with no in-flight request, no uncertain hold and no
-  explicit lease; never a model another request is queued for; least-recently-used first; at most
-  `max_evictions_per_request`; each eviction is an unload confirmed by the runtime's residency listing
-  before the memory is treated as free; the decision record lists what was evicted and why.
+* **Rules:** only on a managed backend that also set `auto_evict`, and only victims on such a backend;
+  only models with no in-flight request, no uncertain hold, no explicit lease and no lifecycle operation
+  in progress; least-recently-used first; at most `max_evictions_per_request`, and nothing at all if that
+  cannot free enough; each eviction is an unload confirmed by the runtime's residency listing before the
+  memory is treated as free; the decision record lists what was evicted.
 * **Outcome:** with a 2-model budget and three models, a request for the third unloads the idle
   least-recently-used one and is served; a leased or busy model is never evicted and the request is
   refused instead; a failed unload leaves accounting unchanged.

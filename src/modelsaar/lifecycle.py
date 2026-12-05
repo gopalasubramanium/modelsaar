@@ -3,7 +3,9 @@
 Default behaviour is unchanged: the gateway cooperates with user-managed inference servers and
 never loads or unloads anything. Only a backend that declares ``lifecycle.managed: true`` can be
 asked — by an administrator, through ``/admin/lifecycle/*`` or ``modelsaar lifecycle`` — to load or
-unload one of its models. There is no automatic eviction and no model download.
+unload one of its models. There is no model download. Automatic eviction exists only as a second
+opt-in (``lifecycle.auto_evict``): to make room in a pool's memory budget for a request about to be
+dispatched, idle models are unloaded through the same guarded ``unload`` an administrator would call.
 
 Safety rules:
 
@@ -16,7 +18,14 @@ Safety rules:
   the admission layer admits no new request for it, so a dispatch cannot slip in between the busy
   check and the runtime call.
 * **Budgets.** A load goes through the same atomic admission (slots and pool memory budget) as an
-  inference request; a load that does not fit is refused, it never evicts another model.
+  inference request; a load that does not fit is refused — unless the backend opted into
+  ``auto_evict``, in which case idle models may be unloaded first (below).
+* **Eviction (opt-in).** Victims are chosen among models that are resident in the same pool, belong
+  to a backend that itself opted in, have no in-flight or uncertain reservation, no explicit lease and
+  no lifecycle operation in progress, and have been idle for ``evict_min_idle_s``; least recently
+  used first; at most ``max_evictions_per_request``; only if the plan frees enough. Each eviction is
+  the ordinary ``unload`` (same refusals), confirmed by the runtime's residency listing before the
+  memory counts as free. Resident models the registry does not know are never touched.
 
 What a lease is not: it cannot stop the runtime's own keep-alive expiry, another client talking to
 the runtime directly, or the operating system. The backend stays authoritative for what is loaded;
@@ -65,6 +74,10 @@ class LifecycleManager:
         self._locks: dict[str, asyncio.Lock] = {}
         self._leases: dict[str, Lease] = {}
         self.history: deque[dict[str, Any]] = deque(maxlen=50)
+        self._evict_lock = asyncio.Lock()
+        if any(a.cfg.lifecycle.auto_evict for a in router.adapters.values()):
+            router.admission.eviction_plan = lambda dep: [d.id for d in self._eviction_plan(dep) or []] or None
+            router.admission.make_room = self.make_room
 
     # ------------------------------------------------------------------ #
     def _cfg(self, dep: Deployment):  # type: ignore[no-untyped-def]
@@ -182,6 +195,77 @@ class LifecycleManager:
             now = self.router.registry.get(dep_id)
             return {**self._record("unload", dep_id, "ok"), "loaded_observed": bool(now and now.loaded)}
 
+    # ------------------------------------------------------------------ #
+    # Opt-in automatic eviction
+    # ------------------------------------------------------------------ #
+    def _evictable(self, d: Deployment, now: float) -> bool:
+        a = self.router.adapters.get(d.backend_id)
+        if a is None or not a.cfg.lifecycle.managed or not a.cfg.lifecycle.auto_evict or "unload" not in a.lifecycle_operations():
+            return False  # the victim's own backend must have opted in
+        adm = self.router.admission
+        if adm.holders(d) or d.id in adm.draining or self._live_leases(d.id):
+            return False
+        lock = self._locks.get(d.id)
+        if lock is not None and lock.locked():
+            return False  # a load or unload of it is in progress
+        last = adm.last_used.get(d.id)
+        return last is None or now - last >= a.cfg.lifecycle.evict_min_idle_s
+
+    def _eviction_plan(self, dep: Deployment) -> list[Deployment] | None:
+        """The idle models to unload so that ``dep`` fits its pool's memory budget: least recently used
+        first, as few as needed, at most ``max_evictions_per_request``. ``[]`` when it already fits; None
+        when eviction is not enabled for ``dep``'s backend or no admissible set frees enough (an unknown
+        figure under ``unknown_memory_policy: reject`` is not something eviction can fix)."""
+        a = self.router.adapters.get(dep.backend_id)
+        if a is None or not a.cfg.lifecycle.managed or not a.cfg.lifecycle.auto_evict:
+            return None
+        adm = self.router.admission
+        view = adm.memory_view(dep)
+        if view is None or view["fits"]:
+            return []
+        if view["unknown"] and view["policy_unknown"] == "reject":
+            return None
+        need = view["estimated_gb"] + view["margin_gb"] - view["memory_gb"]
+        now = time.monotonic()
+        members = {d.id: d for d in adm.pool_members(dep.resource_pool or "")}
+        cands = []
+        for did, src in view["sources"].items():
+            d = members.get(did)
+            if d is None or did == dep.id or not src.get("gb") or not self._evictable(d, now):
+                continue
+            if (d.endpoint or d.backend_id, d.model) == (dep.endpoint or dep.backend_id, dep.model):
+                continue  # the same physical model as the candidate
+            cands.append((adm.last_used.get(did, 0.0), did, d, float(src["gb"])))
+        plan: list[Deployment] = []
+        freed = 0.0
+        for _, _, d, gb in sorted(cands, key=lambda c: (c[0], c[1])):
+            if freed >= need - 1e-9 or len(plan) >= a.cfg.lifecycle.max_evictions_per_request:
+                break
+            plan.append(d)
+            freed += gb
+        return plan if freed >= need - 1e-9 else None
+
+    async def make_room(self, dep: Deployment) -> list[str]:
+        """Unload the planned victims for ``dep`` (called by admission while ``dep``'s slots are held).
+        Returns the ids actually unloaded; stops at the first victim that cannot be unloaded or that the
+        runtime still reports loaded. Never raises: admission re-checks the budget and refuses if it
+        still does not fit."""
+        evicted: list[str] = []
+        async with self._evict_lock:  # one plan at a time: two requests never count on the same victim
+            plan = self._eviction_plan(dep)
+            for victim in plan or []:
+                try:
+                    res = await self.unload(victim.id)
+                except LifecycleError as e:
+                    self._record("evict", victim.id, "refused", f"for {dep.id}: {e.message}")
+                    break
+                if res.get("loaded_observed"):
+                    self._record("evict", victim.id, "failed", f"for {dep.id}: the runtime still reports it loaded")
+                    break
+                evicted.append(victim.id)
+                self._record("evict", victim.id, "ok", f"to make room for {dep.id}")
+        return evicted
+
     def release(self, lease_id: str) -> dict[str, Any]:
         lease = self._leases.pop(lease_id, None)
         if lease is None:
@@ -197,6 +281,7 @@ class LifecycleManager:
                 "operations": sorted(a.lifecycle_operations()) if lc.managed else [],
                 "keep_alive_s": lc.keep_alive_s,
                 "max_lease_s": lc.max_lease_s,
+                **({"auto_evict": {"max_evictions_per_request": lc.max_evictions_per_request, "evict_min_idle_s": lc.evict_min_idle_s}} if lc.auto_evict else {}),
                 "loaded": sorted(d.id for d in self.router.registry.by_backend(bid) if d.loaded),
                 "in_flight": {d.id: n for d in self.router.registry.by_backend(bid) if (n := self.router.admission.holders(d))},
             }

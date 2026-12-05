@@ -38,6 +38,12 @@ additive. Fixture-tested unless a live check is named.
   on which the owner measured it; older, pre-release or unreadable versions are refused before anything is
   sent (`501`). The alias contract's modalities, the deployment's capability, identity, vector width and
   norm are enforced as for text. Video through Ollama stays refused. Not yet run live through the gateway.
+* **Opt-in automatic eviction** (expanded roadmap E2; `docs/lifecycle.md`): `backends[].lifecycle.auto_evict`
+  (default off, requires `managed`). A request or admin load that does not fit the pool's memory budget may
+  unload idle models — least recently used first, at most `max_evictions_per_request`, never a busy, leased
+  or foreign model, never a model of a backend that did not opt in, and nothing at all if that cannot free
+  enough — through the ordinary guarded unload, confirmed by the runtime's residency listing. The decision
+  record lists `evictions`. Not yet run on a real runtime.
 * **Docs:** README "Limitations" rewritten by kind (code, runtime, evidence, by design);
   `docs/roadmap-expanded.md` puts the formerly out-of-scope features on the roadmap with testable outcomes
   and a dependency order; `docs/roadmap-matrix.md` records the owner's live checks of 2026-12-05 per feature.

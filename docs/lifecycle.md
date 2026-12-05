@@ -38,7 +38,7 @@ is an explicit administrator action on an explicitly managed backend.
 | implicit leases | a deployment with an in-flight **or uncertain** reservation is never unloaded → `409 deployment_busy`. There is no force option |
 | explicit leases | `load … --hold N` records a lease (bounded by `max_lease_s`) and sends `keep_alive ≥ N`; while it is live, unload → `409 deployment_leased`; `release` or expiry ends it |
 | no race with dispatch | during an unload the deployment is *draining*: admission admits no new request for it (the request is refused with the reason, not queued behind the unload) |
-| budgets | a load passes the same atomic admission as an inference request (slots, pool `memory_gb`); a load that does not fit → `503 admission_rejected`. It never evicts another model |
+| budgets | a load passes the same atomic admission as an inference request (slots, pool `memory_gb`); a load that does not fit → `503 admission_rejected`. It never evicts another model unless the backend opted into `auto_evict` (below; unreleased) |
 | observation | residency is re-read from the runtime after every operation; the answer reports `loaded_observed` |
 
 What a lease does **not** do: it cannot stop the runtime's own keep-alive expiry, an `ollama stop` typed by
@@ -67,3 +67,39 @@ load/unload and llama-swap's `/running` and unload): unmanaged refusal, load/unl
 release, active-model protection, draining, memory-budget refusal, serialised concurrent operations, the
 CLI, llama-swap residency and per-model unload. **Not run:** a real Ollama or llama-swap instance — in
 particular the owner's GX10 production gateway is not managed and is untouched by this feature.
+
+## Opt-in automatic eviction (unreleased; after 0.2.0)
+
+Off by default, and a second switch on top of `managed`:
+
+```yaml
+backends:
+  - id: ollama
+    lifecycle:
+      managed: true
+      auto_evict: true               # default false
+      max_evictions_per_request: 1   # 1..8
+      evict_min_idle_s: 0            # a model used more recently than this is not evicted
+```
+
+Without it nothing changes: a request or an admin load that does not fit the pool's `memory_gb` is refused.
+With it, when the candidate does not fit, the gateway may unload idle models to make room and then serve
+the request. The figures are the pool's memory accounting (`docs/routing.md`, "Memory budgets"): resident
+models at what the runtime reports, the candidate at its cold figure.
+
+| rule | detail |
+|---|---|
+| who can be evicted | a registry deployment that is resident in the same pool, on a backend that itself set `managed` and `auto_evict` and can unload |
+| never evicted | a model with an in-flight or uncertain request; one held by an explicit lease; one with a load or unload in progress; one used less than `evict_min_idle_s` ago; the candidate itself; a resident model the registry does not know (it is counted, not touched) |
+| order and amount | least recently used first (a model never used through this gateway counts as oldest); as few as needed; at most `max_evictions_per_request`; if the admissible set cannot free enough, **nothing** is unloaded and the request is refused |
+| how | the ordinary guarded `unload` (same `409` rules, the deployment drains first); the runtime's residency listing must confirm the unload before the memory counts as free |
+| failure | an unload the runtime refuses, or a model it still reports loaded, stops the eviction; the request is refused and the accounting is unchanged |
+| audit | the decision record lists `evictions`; `/admin/lifecycle` history has an `evict` entry per victim with the request's deployment |
+
+What it is not: a scheduler (it reacts to one request), a guarantee against out-of-memory (the budget is
+still a budget), or protection against thrash — two workloads that alternate between models that do not
+fit together will swap on every switch; `evict_min_idle_s` turns that into refusals instead. The runtime
+may also evict on its own (Ollama's keep-alive); the gateway only sees that at the next residency refresh.
+
+Fixture-tested (`tests/test_auto_evict.py`); not run on a real runtime yet.
+
