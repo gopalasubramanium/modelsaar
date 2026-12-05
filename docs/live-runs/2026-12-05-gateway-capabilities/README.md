@@ -84,3 +84,13 @@ The published template takes its criterion in the first system message. The old 
 a second judging instruction and missed the positive control in a diagnostic run. The corrected
 gateway preserved the judged turn. These controls verify transport and criterion selection.
 Safety accuracy on real traffic and guardrail ensembles require separate measurements.
+
+## Explicit video frame sampling
+
+A private Mac gateway decoded two synthetic two-second MPEG-4 clips, sampled two frames and
+sent the images in order to the GX10 `qwen3.8:latest` through Ollama 0.40.21 (model digest
+`aaee06c39dcf2437cde036998d960e1fc1494b8191be7cc9657d01e509097813`). Red then blue returned
+“red, blue”; reversing the colors returned “blue, red”. Both gateway requests returned HTTP 200
+and `X-ModelSaar-Video-Frames: 2`. The native request to the same Ollama deployment returned 422.
+These checks establish ordered still-image sampling for this configuration. Audio and motion between
+the sampled frames are outside this mode. Production model tags and digests matched before and after.
