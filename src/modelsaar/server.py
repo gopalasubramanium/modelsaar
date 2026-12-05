@@ -29,7 +29,7 @@ from starlette.routing import Route
 from . import __version__
 from .adapters.base import AdapterError, UpstreamResponse, UpstreamStream
 from .config import Config
-from .learning import LearningError
+from .learning import LearningError, feedback_binding
 from .lifecycle import LifecycleError
 from .pipelines import (
     crop_regions,
@@ -216,6 +216,9 @@ async def _chat_core(
             dec.outcome = "internal_error"
             router.record(dec)
             return _json(500, error_body("selected deployment vanished", code="internal_error"), base_headers)
+        if router.cfg.learning.enabled:
+            dec.feedback_binding = feedback_binding(caller, dec.request_id)
+            dec.served_fingerprint = dep.fingerprint
         adapter = router.adapters[dep.backend_id]
         attempts += 1
         tried.append(dep_id)
@@ -1438,11 +1441,11 @@ async def feedback_endpoint(request: Request) -> Response:
     Stores one boolean against the request id; never any content."""
     state: GatewayState = request.app.state.gw
     try:
-        _require_caller(state, request)
+        caller = _require_caller(state, request)
         body = await _read_json(request, 4096)
         if set(body) - {"request_id", "success"} or not isinstance(body.get("request_id"), str) or not isinstance(body.get("success"), bool):
             raise ProtocolError("feedback takes exactly {request_id: string, success: boolean}; free text is not accepted or stored")
-        return _json(200, state.router.learning.feedback(state.router, body["request_id"], body["success"]))
+        return _json(200, state.router.learning.feedback(state.router, body["request_id"], body["success"], caller))
     except ProtocolError as e:
         return _json(e.status, e.body())
     except LearningError as e:

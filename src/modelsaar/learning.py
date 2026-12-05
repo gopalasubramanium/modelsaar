@@ -23,6 +23,7 @@ request to a deployment in order to learn about it.
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import time
 from typing import TYPE_CHECKING, Any
@@ -52,6 +53,11 @@ class LearningError(Exception):
     def __init__(self, message: str, status: int = 409, code: str = "learning_refused") -> None:
         super().__init__(message)
         self.message, self.status, self.code = message, status, code
+
+
+def feedback_binding(caller: str, request_id: str) -> str:
+    """A caller proof scoped to a single decision, so stored proofs cannot link different requests."""
+    return hmac.new(caller.encode(), request_id.encode(), hashlib.sha256).hexdigest()
 
 
 def _holdout(request_id: str, fraction: float) -> bool:
@@ -87,32 +93,33 @@ class Learning:
             raise LearningError("learning is disabled (learning.enabled: false); nothing is recorded and no policy can be built", 409, "learning_disabled")
 
     # ------------------------------------------------------------------ recording
-    def record(self, request_id: str, dep: Deployment, task: str, success: bool, source: str) -> None:
+    def record(self, request_id: str, deployment_id: str, fingerprint: str, task: str, success: bool, source: str) -> None:
         if self.store is None or not self.cfg.enabled:
             return
         now = time.time()
         self._q(
             "INSERT OR REPLACE INTO outcomes VALUES (?,?,?,?,?,?,?)",
-            (request_id, dep.id, dep.fingerprint, task or "conversation", 1 if success else 0, source, now),
+            (request_id, deployment_id, fingerprint, task or "conversation", 1 if success else 0, source, now),
         )
         self._q("DELETE FROM outcomes WHERE created_at < ?", (now - self.cfg.retention_days * 86400,))
 
-    def feedback(self, router: Router, request_id: str, success: bool) -> dict[str, Any]:
+    def feedback(self, router: Router, request_id: str, success: bool, caller: str) -> dict[str, Any]:
         self._need()
         dec = self.store.get_decision(request_id)  # type: ignore[union-attr]
-        if not dec or dec.get("endpoint") not in ("chat", "responses", "messages") or dec.get("outcome") != "ok" or not dec.get("chosen"):
+        if (
+            not dec or dec.get("endpoint") not in ("chat", "responses", "messages") or dec.get("outcome") != "ok"
+            or not dec.get("chosen") or not dec.get("served_fingerprint")
+            or not hmac.compare_digest(dec.get("feedback_binding", ""), feedback_binding(caller, request_id))
+        ):
             raise LearningError(
                 f"request {request_id!r} is not a completed chat request in the decision log (retention {router.cfg.observability.retention_days} days); "
                 "feedback is accepted only for requests the gateway answered",
                 404,
                 "unknown_request",
             )
-        dep = router.registry.get(dec["chosen"])
-        if dep is None:
-            raise LearningError(f"deployment {dec['chosen']} is no longer registered", 404, "unknown_deployment")
         task = str((dec.get("requirements") or {}).get("primary_task") or "conversation")
-        self.record(request_id, dep, task, success, "feedback")
-        return {"recorded": True, "request_id": request_id, "deployment": dep.id, "task": task, "success": bool(success)}
+        self.record(request_id, dec["chosen"], dec["served_fingerprint"], task, success, "feedback")
+        return {"recorded": True, "request_id": request_id, "deployment": dec["chosen"], "task": task, "success": bool(success)}
 
     # ------------------------------------------------------------------ policies
     def build(self, router: Router) -> dict[str, Any]:
