@@ -50,6 +50,7 @@
   <p>Read the <a href="{{ href('/docs/protocols/') }}">protocol guide</a>, <a href="{{ href('/docs/pipelines/') }}">guardrail and OCR guide</a>, <a href="{{ href('/docs/lifecycle/') }}">model lifecycle guide</a> and <a href="{{ href('/docs/cascades-and-learning/') }}">routing policy guide</a> for configuration and examples. The <a href="{{ href('/docs/roadmap-matrix/') }}">acceptance matrix</a> records production verification of the pinned installer, authenticated chat and both client protocols on the GX10.</p>
   <h2 id="dev-title">In development after {{ facts.STABLE_TAG }} — on <code>main</code>, in no release</h2>
   <ul>
+    <li>Automatic eviction in an opted-in pool. A lease held under another name for the same model protects it from eviction.</li>
     <li>Native image and audio embeddings on supported Ollama models. A single text, image and audio batch ran on the GX10.</li>
     <li>Pool memory budgets that count a resident model at what the runtime reports (Ollama <code>/api/ps</code>) instead of a weights-file estimate, with conservative fallbacks for models that are not loaded.</li>
     <li>Ollama request fields decided by documentation or by a measurement tied to a version: <code>logprobs</code> on Ollama 0.40.16 and later, refused on older or unknown versions.</li>
@@ -58,7 +59,7 @@
   </ul>
   <p>All of it is fixture-tested; the live checks are listed in the <a href="{{ href('/docs/roadmap-matrix/') }}">matrix</a>. {{ facts.STABLE_TAG }}, the installer and production are unchanged.</p>
   <h2 id="planned-title">Expanded roadmap</h2>
-  <p>The features that 0.2.0 listed as out of scope are now on the roadmap, each off by default and inside the same trust model (no command execution, no unrestricted network fetch, no silent backend substitution): opt-in eviction, opt-in downloads, a Conversations API, free-text ensembles, hosted tools from an operator-declared catalogue, gateway-side document layout, a cluster scheduler, and routes for video where Ollama has no transport. <a href="{{ href('/docs/roadmap-expanded/') }}">The expanded roadmap</a> gives each a testable outcome and its place in the dependency order. None of them exists in a released version.</p>
+  <p>The features that 0.2.0 listed as out of scope are now on the roadmap, each off by default and inside the same trust model (no command execution, no unrestricted network fetch, no silent backend substitution): opt-in downloads, a Conversations API, free-text ensembles, hosted tools from an operator-declared catalogue, gateway-side document layout, a cluster scheduler, and routes for video where Ollama has no transport. <a href="{{ href('/docs/roadmap-expanded/') }}">The expanded roadmap</a> gives each a testable outcome and its place in the dependency order. None of them exists in a released version.</p>
   <ul>
     <li>Still blocked by the runtime: video through Ollama (its OpenAI layer documents no video parts and its native embedding request lists text, image and audio only).</li>
   </ul>

@@ -62,3 +62,7 @@ An isolated Ollama 0.40.21 server ran the same small Qwen2.5 CPU model with two 
 ## Spoken audio input
 
 A private Ollama 0.40.21 instance on the GX10 served `gemma4:e2b` (manifest `b37049369adfe3d2`). The input was a synthetic 1.76-second WAV saying “The secret number is seven.” A gateway chat request sent the inline WAV with a request to return the spoken number. The model returned HTTP 200 and `7` on both the CPU run and the accelerator run. The production inventory changed during the first run; the final comparison for the accelerator run matched and its private service stopped. No production model download or service restart was part of either run. This is one end-to-end audio example.
+
+## Automatic eviction with two aliases
+
+The gateway at `7e623644` exercised two private Ollama deployments with identical weights and different manifests. A 0.85 GB pool admitted either deployment individually. Two backend IDs referred to the same Ollama endpoint. Loading the first model under one ID with a 120-second lease returned 200. Explicit unload via its other ID returned 409, and a chat requiring the second model returned 422. Ollama continued to list the first model. After lease release, the same chat returned 200, the gateway recorded one physical victim and Ollama listed only the second model. The private runtime stopped and production inventory matched the initial snapshot.

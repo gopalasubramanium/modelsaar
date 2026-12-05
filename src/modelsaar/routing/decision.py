@@ -48,6 +48,8 @@ class Decision:
     cascade: dict[str, Any] = field(default_factory=dict)
     # Replica scheduling across hosts (routing.replica_scheduling): {"replicas": [ids by occupancy], "occupancy": {...}}.
     scheduling: dict[str, Any] = field(default_factory=dict)
+    # Deployments unloaded to make room for this request (opt-in lifecycle.auto_evict). Empty otherwise.
+    evictions: list[str] = field(default_factory=list)
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -82,6 +84,7 @@ class Decision:
             "compat": self.compat,
             "cascade": self.cascade,
             "scheduling": self.scheduling,
+            "evictions": self.evictions,
         }
 
     def summary_line(self) -> str:

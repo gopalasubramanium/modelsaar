@@ -192,6 +192,9 @@ class BaseAdapter:
     reports_resident_memory: bool = False
     # The most recent successful residency listing ({name: info}); None until one succeeded.
     last_loaded: dict[str, dict[str, Any]] | None = None
+    # Monotonic time of the most recent *successful* residency query (None: never). An unload is confirmed
+    # only by a listing taken after it.
+    last_residency_observed_at: float | None = None
 
     async def loaded_models(self) -> dict[str, dict[str, Any]] | None:
         """Return {model_name: info} for models currently resident in memory when the runtime exposes

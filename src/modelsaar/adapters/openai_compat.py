@@ -189,7 +189,11 @@ class OpenAICompatAdapter(BaseAdapter):
             return None
         running = await self._swap_query()
         self.last_residency_observation_ok = running is not None
-        return None if running is None else {m: {} for m in running}
+        if running is None:
+            return None
+        self.last_loaded = {m: {} for m in running}
+        self.last_residency_observed_at = time.monotonic()
+        return self.last_loaded
 
     def lifecycle_operations(self) -> frozenset[str]:
         # llama-swap loads a model on its first request (no separate load call is documented).

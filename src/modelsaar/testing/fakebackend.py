@@ -290,7 +290,8 @@ class FakeBackend:
         if m.behaviour == "slow":
             await asyncio.sleep(0.6)
         if body.get("keep_alive") == 0:
-            m.loaded = False
+            if m.behaviour != "unload_noop":  # "unload_noop": answers 200 but the model stays resident
+                m.loaded = False
             return JSONResponse({"model": m.name, "done": True, "done_reason": "unload"})
         m.loaded = True
         return JSONResponse({"model": m.name, "done": True, "done_reason": "load"})
