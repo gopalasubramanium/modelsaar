@@ -126,6 +126,9 @@ Ollama's OpenAI-compatible `/v1/embeddings` remains text-only.
 
 ## E4 — Conversations API
 
+**Status: in review** (fixture-tested; `tests/test_conversations.py`). Reference:
+[protocols.md](protocols.md), "Conversations API".
+
 * **Depends on:** the response store (0.2).
 * **Default:** off (`protocols.conversations.enabled`, requires the response store).
 * **Surface:** `POST /v1/conversations`, `GET`/`DELETE /v1/conversations/{id}`,

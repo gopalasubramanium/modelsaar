@@ -28,7 +28,8 @@ protocol, and any real agent client (Codex CLI, Claude Code) end to end.
 | `max_output_tokens`, `temperature`, `top_p`, `reasoning.effort`, `metadata`, `user`, `stream` | translated |
 | `store` omitted or `false` | accepted; the response object says `"store": false` |
 | `store: true`, `previous_response_id` | **default: 400 `unsupported_stateful_feature`**; with the opt-in local response store (below) they are real state |
-| `conversation`, `background`, `prompt`, `item_reference` items, encrypted `reasoning` items | **400 `unsupported_stateful_feature`** (always) |
+| `conversation` | **400 `unsupported_stateful_feature`** in 0.2.0 and by default; accepted with the opt-in Conversations API (after 0.2.0, below) |
+| `background`, `prompt`, `item_reference` items, encrypted `reasoning` items | **400 `unsupported_stateful_feature`** (always) |
 | `include`, `truncation: auto`, hosted tools (`web_search`, `file_search`, `code_interpreter`, `computer_use`, `mcp`, `image_generation`, …), `input_file`/audio parts, `top_logprobs`, `max_tool_calls`, `service_tier`, unknown fields | **400 `unsupported_responses_feature`** / `unsupported_content_type` |
 | `GET/DELETE /v1/responses/{id}` | **501** by default; served from the opt-in local response store when enabled |
 | `/v1/responses/{id}/cancel`, `/input_items` | **501 `unsupported_protocol`** (always) |
@@ -65,10 +66,81 @@ protocols:
 * `GET /v1/responses/{id}` returns the stored object; `DELETE` removes it (and breaks continuation from it).
 * A failed or truncated stream is never stored. Stored `reasoning` items are returned on retrieval but are
   **not** replayed into the next turn (recorded as a protocol note on the decision).
-* Still not state this gateway has, and still refused: the Conversations API (`conversation`), background
-  runs, `prompt` templates, `item_reference`, hosted tools, encrypted reasoning, `/cancel`, `/input_items`.
+* Still not state this gateway has, and still refused: background runs, `prompt` templates,
+  `item_reference`, hosted tools, encrypted reasoning, `/cancel`, `/input_items`. The Conversations API is
+  refused in 0.2.0 and exists as a separate opt-in after it (next section).
 
-Evidence: `tests/test_responses_store.py` (5). Not run with a real client that relies on stored state.
+Evidence: `tests/test_responses_store.py` (5); live on the GX10 (owner's check, 2026-12-05): create, GET,
+`previous_response_id` recalled a synthetic word, DELETE → 404.
+
+### Conversations API (opt-in; unreleased, after 0.2.0)
+
+```yaml
+protocols:
+  responses_store: {enabled: true}       # required: conversations are stored state
+  conversations:
+    enabled: true                        # default false -> every /v1/conversations route is 501, `conversation` is 400
+    ttl_s: 604800                        # since the last write; expiry removes the conversation and its items
+    max_items: 500                       # per conversation
+    max_item_bytes: 200000               # UTF-8 bytes of the item as it is stored
+    max_conversations_per_key: 1000
+    turn_timeout_s: 600                  # a response's hold on its conversation, counted from its last sign of life
+```
+
+A conversation is an ordered list of items — the item shapes `POST /v1/responses` takes as `input` and
+returns as `output` — owned by the API key that created it.
+
+| route | behaviour |
+|---|---|
+| `POST /v1/conversations` `{items?, metadata?}` | creates it; returns `{id: "conv_…", object: "conversation", created_at, metadata}` |
+| `GET` / `POST` / `DELETE /v1/conversations/{id}` | retrieve; update `metadata`; delete with all items |
+| `POST /v1/conversations/{id}/items` `{items: [...]}` (≤ 20 per call) | appends; returns the stored items with their ids |
+| `GET /v1/conversations/{id}/items?limit=&order=&after=` | cursor pagination (`limit` 1–100, default 20; `order` `desc` by default; `after` = an item id); `{object: "list", data, first_id, last_id, has_more}` |
+| `GET` / `DELETE /v1/conversations/{id}/items/{item_id}` | one item |
+| `POST /v1/responses` with `conversation: "conv_…"` (or `{"id": …}`) | replays the stored items as history in front of `input`, then appends this turn's input items and output items; the response carries `conversation: {id}` |
+
+Rules:
+
+* **Caller isolation.** Every route is scoped to the calling key; a conversation of another key is `404`
+  ("not found for this API key") on read, write, delete and use — its existence is not revealed.
+* **History is replayed as stored.** In order and unmodified: no summarising, no truncation. A history that
+  no longer fits a deployment's context is an ordinary routing refusal (`422`); a conversation at
+  `max_items` refuses the next turn with `400 conversation_full` before anything is dispatched.
+* **One writer at a time.** A response holds its conversation's *turn* from before the history is read
+  until its items are committed. A second response, an append, an item delete or the conversation's delete
+  during that time is `409 conversation_locked` — nothing can change the history a running response was
+  given. The hold is released when the turn ends, however it ends.
+* **Long streams keep their turn; dead requests do not block.** Every stream frame renews the hold; it
+  expires `turn_timeout_s` after the last sign of life. A conversation does not expire (TTL) under a turn in
+  progress.
+* **Atomic, owner-only commit.** A turn's input and output items are inserted in one transaction together
+  with the bound check and the TTL renewal — all of them or none. Before that the gateway checks that this
+  request still owns the turn. If its hold ran out *and* another writer used the conversation meanwhile,
+  the history it was given is no longer the stored one: the turn is **not** stored and the caller is told —
+  `409 conversation_turn_lost` for a non-streamed response, a terminal `response.failed` with that code
+  for a stream (never `response.completed`). A hold that ran out without anyone else using the conversation
+  still commits. A turn is never interleaved with another and never dropped silently.
+* **A turn joins the conversation only if it produced a response.** A refused or failed turn adds nothing; a
+  response cut by the output limit (`status: incomplete`) is stored as it was returned. Instructions
+  (`instructions`) are per request and are not stored.
+* **One stored representation.** An item is serialised once, as compact UTF-8 JSON; `max_item_bytes` is the
+  size of exactly those bytes (three-byte characters count as three), and those bytes are what is stored.
+* **Storable items** are the ones the Responses translation can replay: `message` (text and inline image
+  parts), `function_call`, `function_call_output`. `reasoning` items, files, audio, `item_reference` and
+  hosted-tool items are refused at the door (`400 unsupported_conversation_item`), not at the next turn.
+  Output `reasoning` items of a turn are returned in that response and not stored.
+* **`conversation` and `previous_response_id`** are two ways to continue; sending both is `400`. `store: true`
+  still stores the response object independently.
+* **Affinity.** One conversation is one affinity session, so later turns prefer the deployment that
+  answered before; hard filters still apply.
+* **Content at rest.** Items are prompts, answers and tool data in the gateway's state database, until the
+  TTL passes or you delete them (`docs/privacy.md`).
+
+Not provided: background runs, hosted tools, items of other types, conversation search or listing across a
+key. The turn hold lives in the gateway process, which matches one gateway process per state database; two
+processes sharing a database would each grant a turn. Evidence: `tests/test_conversations.py` (16, fixture
+models); live on the GX10 (owner's check, 2026-12-05): a stored fact recalled in a later turn, ownership
+(`404` for another key), stable pagination, delete → `404`.
 
 ## `POST /v1/messages` — Anthropic Messages
 

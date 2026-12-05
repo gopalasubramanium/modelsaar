@@ -127,7 +127,14 @@ def _tool_choice_to_chat(tc: Any) -> Any:
     raise _bad("tool_choice must be auto, none, required or {type: function, name}; hosted tool choices are not supported", "tool_choice")
 
 
-def responses_to_chat(body: dict[str, Any], stateful: bool = False) -> tuple[dict[str, Any], dict[str, Any]]:
+def input_as_items(inp: Any) -> list[dict[str, Any]]:
+    """A request's ``input`` in item form (what a conversation stores): a bare string is one user message."""
+    if isinstance(inp, str):
+        return [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": inp}]}]
+    return [dict(x) if isinstance(x, dict) else x for x in (inp or [])]
+
+
+def responses_to_chat(body: dict[str, Any], stateful: bool = False, conversations: bool = False) -> tuple[dict[str, Any], dict[str, Any]]:
     """Translate a Responses request into a chat-completions body. Raises ProtocolError (400) for
     anything outside the stateless contract. Returns ``(chat_body, ctx)``; ``ctx`` carries what the
     response object echoes back and the lossless translation notes."""
@@ -137,10 +144,20 @@ def responses_to_chat(body: dict[str, Any], stateful: bool = False) -> tuple[dic
     if not isinstance(body.get("model"), str) or not body["model"]:
         raise _bad("model is required", "model", "invalid_request_error")
     for k, why in _STATEFUL.items():
-        if body.get(k) is not None and not (stateful and k == "previous_response_id"):
-            if stateful:
+        if body.get(k) is not None and not (stateful and k == "previous_response_id") and not (conversations and k == "conversation"):
+            if k == "conversation" and stateful:
+                why = "the Conversations API is disabled on this gateway (protocols.conversations.enabled)"
+            elif stateful:
                 why = "it is not part of the local response store (only store and previous_response_id are)"
             raise _bad(f"{k} is not supported: {why}", k, "unsupported_stateful_feature")
+    conversation_id = None
+    if conversations and body.get("conversation") is not None:
+        conv = body["conversation"]
+        conversation_id = conv if isinstance(conv, str) else conv.get("id") if isinstance(conv, dict) and set(conv) <= {"id"} else None
+        if not isinstance(conversation_id, str) or not conversation_id:
+            raise _bad("conversation must be a conversation id or {\"id\": \"conv_...\"}", "conversation", "invalid_request_error")
+        if body.get("previous_response_id") is not None:
+            raise _bad("conversation and previous_response_id are two different ways to continue; send one of them", "conversation", "invalid_request_error")
     if stateful and body.get("previous_response_id") is not None and not isinstance(body["previous_response_id"], str):
         raise _bad("previous_response_id must be a string", "previous_response_id", "invalid_request_error")
     if body.get("store") not in (None, True, False):
@@ -293,6 +310,7 @@ def responses_to_chat(body: dict[str, Any], stateful: bool = False) -> tuple[dic
     ctx = {
         "store": bool(stateful and body.get("store") is True),
         "previous_response_id": body.get("previous_response_id") if stateful else None,
+        "conversation": conversation_id,
         "input_messages": messages[1:] if body.get("instructions") is not None else list(messages),
         "model": body["model"],
         "instructions": body.get("instructions"),
@@ -343,6 +361,7 @@ def response_skeleton(ctx: dict[str, Any], rid: str, created: int, status: str) 
         "output": [],
         "parallel_tool_calls": ctx.get("parallel_tool_calls", True),
         "previous_response_id": ctx.get("previous_response_id"),
+        **({"conversation": {"id": ctx["conversation"]}} if ctx.get("conversation") else {}),
         "reasoning": ctx.get("reasoning") or {"effort": None, "summary": None},
         "store": bool(ctx.get("store")),
         "temperature": ctx.get("temperature"),
@@ -545,6 +564,15 @@ class ResponsesStreamTranslator:
         out.append(self._ev("response.failed", response=dict(self.resp)))
         self.closed = True
         return out
+
+    def store_failed(self, code: str, message: str) -> list[bytes]:
+        """The terminal event when the answer was produced but its state could not be committed (a
+        conversation turn that was lost, a response too large to store): ``response.failed`` in place of
+        ``response.completed``, carrying the output that was streamed."""
+        self.failed = True
+        self.resp["status"] = "failed"
+        self.resp["error"] = {"code": code, "message": message}
+        return [self._ev("response.failed", response=dict(self.resp))]
 
     def finish(self) -> list[bytes]:
         if self.closed:
