@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 
 from ..config import AdmissionConfig, BackendConfig, ResourcePool
@@ -101,6 +101,8 @@ class Reservation:
         self.dep_id = dep_id
         self._released = False
         self.acquired_at = time.monotonic()
+        # Deployments the lifecycle manager unloaded to make room for this reservation (opt-in auto_evict).
+        self.evicted: list[str] = []
 
     async def release(self, *, submitted: bool = True) -> None:
         """Free the slot. ``submitted=False`` means no work ever reached the runtime (the connection
@@ -110,6 +112,7 @@ class Reservation:
         if self._released:
             return
         self._released = True
+        self._adm.last_used[self.dep_id] = time.monotonic()
         for s in self._slots:
             async with s.cond:
                 s.active = max(0, s.active - 1)
@@ -171,6 +174,16 @@ class Admission:
         # all the same: backend id -> {"pool", "endpoint", "observed_at", "models": {name: observation}}.
         self._unattributed: dict[str, dict] = {}
         self._backend_pool: dict[str, str | None] = {b.id: b.resource_pool for b in backends}
+        # Monotonic time of the last completed reservation per deployment (for least-recently-used eviction).
+        self.last_used: dict[str, float] = {}
+        # Requests currently inside acquire() for a deployment and not yet holding it: queued for a slot, or
+        # between the slot and the hold. A model somebody is waiting for is not an eviction victim.
+        self.pending: dict[str, int] = {}
+        # Set by the lifecycle manager when a backend opted into automatic eviction:
+        #   eviction_plan(dep) -> ids that would be unloaded to fit dep (None: no admissible plan);
+        #   make_room(dep) -> ids actually unloaded (awaited while dep's slots are held).
+        self.eviction_plan: Callable[[Deployment], list[str] | None] | None = None
+        self.make_room: Callable[[Deployment], Awaitable[list[str]]] | None = None
         self._tasks: set[asyncio.Task] = set()
         # Deployments the lifecycle manager is unloading right now: nothing new is admitted for them.
         self.draining: set[str] = set()
@@ -200,9 +213,21 @@ class Admission:
         return max(((s.used + s.waiting) / max(1, s.limit) for s in self._slots_for(dep)), default=0.0)
 
     def forget_resident(self, dep: Deployment) -> None:
-        """An unload was confirmed by the runtime: the weights are no longer assumed resident."""
+        """An unload was confirmed by the runtime's own residency listing: the weights are no longer assumed
+        resident. Call it only on confirmed absence — never on the unload call's answer alone."""
         for s in self._slots_for(dep):
             s.assumed_resident.pop(dep.id, None)
+
+    def assume_resident(self, dep: Deployment) -> None:
+        """Keep counting ``dep`` against its pool until a residency observation says otherwise (used when an
+        unload could not be confirmed: unconfirmed memory is never credited as free)."""
+        for s in self._slots_for(dep):
+            if s.memory_gb is not None:
+                s.assumed_resident[dep.id] = time.monotonic()
+
+    def waiting(self, dep: Deployment) -> int:
+        """Requests currently in admission for ``dep`` that do not hold it yet (queued or about to hold)."""
+        return self.pending.get(dep.id, 0)
 
     def feasibility(self, dep: Deployment) -> str | None:
         """Non-reserving check; returns a blocker string or None."""
@@ -214,7 +239,10 @@ class Admission:
         for s in self._slots_for(dep):
             if s.used >= s.limit and s.waiting >= s.max_queue:
                 return "admission queue full for this deployment's resource pool/backend"
-        return self.memory_blocker(dep)
+        why = self.memory_blocker(dep)
+        if why and why.startswith("memory budget") and self.eviction_plan is not None and self.eviction_plan(dep):
+            return None  # an opt-in eviction of idle models would make room; decided for real at acquire
+        return why
 
     # ---------------------------------------------------------------- #
     # Memory budget
@@ -352,6 +380,7 @@ class Admission:
     async def acquire(self, dep: Deployment, timeout: float | None = None) -> Reservation:
         slots = self._slots_for(dep)
         acquired: list[_Slot] = []
+        self.pending[dep.id] = self.pending.get(dep.id, 0) + 1
         try:
             for s in slots:
                 t = timeout if timeout is not None else s.queue_timeout_s
@@ -364,8 +393,17 @@ class Admission:
             if dep.id in self.draining:
                 raise AdmissionRejected("deployment is being unloaded by the lifecycle manager", status=503)
             why = self.memory_blocker(dep)
+            evicted: list[str] = []
+            if why and why.startswith("memory budget") and self.make_room is not None:
+                # Opt-in eviction. The slots are already held, so the room that is made cannot be taken by a
+                # request that arrives meanwhile on this pool's last slot; the budget is re-checked afterwards
+                # in the same step as the hold.
+                evicted = await self.make_room(dep)
+                if dep.id in self.draining:
+                    raise AdmissionRejected("deployment is being unloaded by the lifecycle manager", status=503)
+                why = self.memory_blocker(dep)
             if why:
-                raise AdmissionRejected(why, status=503)
+                raise AdmissionRejected(why + (f" (evicted {', '.join(evicted)}; still not enough)" if evicted else ""), status=503)
             for s in acquired:
                 s.hold(dep.id)
         except BaseException:
@@ -374,7 +412,15 @@ class Admission:
                     s.active = max(0, s.active - 1)
                     s.cond.notify_all()
             raise
-        return Reservation(self, acquired, dep.id)
+        finally:
+            n = self.pending.get(dep.id, 0) - 1
+            if n > 0:
+                self.pending[dep.id] = n
+            else:
+                self.pending.pop(dep.id, None)
+        res = Reservation(self, acquired, dep.id)
+        res.evicted = evicted
+        return res
 
     async def _acquire_one(self, s: _Slot, timeout: float) -> None:
         async with s.cond:

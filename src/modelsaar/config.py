@@ -112,6 +112,21 @@ class LifecycleConfig(StrictModel):
     load_timeout_s: float = Field(default=300.0, gt=0, le=3600)
     # Upper bound for an explicit lease created with a load (`hold_s`).
     max_lease_s: float = Field(default=3600.0, gt=0, le=7 * 24 * 3600)
+    # Opt-in automatic eviction (docs/lifecycle.md). Off by default: a request or load that does not fit
+    # the pool's memory budget is refused. When true (and `managed` is true), the gateway may unload idle
+    # models of this backend — least recently used first — to make room for a request it is about to
+    # dispatch here. Never a model with an in-flight or uncertain request, an explicit lease or a
+    # lifecycle operation in progress; never a model on a backend that did not opt in.
+    auto_evict: bool = False
+    max_evictions_per_request: int = Field(default=1, ge=1, le=8)
+    # A model that completed a request less than this many seconds ago is not evicted (0 = any idle model).
+    evict_min_idle_s: float = Field(default=0.0, ge=0, le=24 * 3600)
+
+    @model_validator(mode="after")
+    def _evict_needs_managed(self) -> LifecycleConfig:
+        if self.auto_evict and not self.managed:
+            raise ValueError("lifecycle.auto_evict requires lifecycle.managed: true (eviction is an unload by the gateway)")
+        return self
 
 
 class BackendConfig(StrictModel):
