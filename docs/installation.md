@@ -124,10 +124,13 @@ message instead of guessing. Keys and state are untouched by upgrades.
 `git checkout <previous tag>` then `pip install -e .`. Configuration is forward-compatible within a
 major version; if a migration changed your file, restore `config.yaml.bak-*` written by `migrate`.
 
+Before and after: [what changes when upgrading from 0.3.x and how to roll back](stable-contract.md#2-upgrading-from-03x).
+
 ## Service management (optional)
 
 Run `modelsaar serve` under your service manager. A minimal `launchd` plist (macOS) and `systemd`
-unit (Linux) are in `examples/`. Remove the unit/plist to stop auto-starting.
+unit (Linux) are in `examples/`. Remove the unit/plist to stop auto-starting. On Windows no unit is
+shipped; see [Linux, macOS and Windows](platforms.md) for what differs there and what is checked.
 
 ## The one-line installer (`curl -fsSL https://modelsaar.com/install.sh | sh`)
 

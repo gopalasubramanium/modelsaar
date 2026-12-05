@@ -357,12 +357,15 @@ def test_saturation_is_spread_and_the_queue_stays_short(hosts, mode):
         w.join()
         assert [r.status_code for r in results] == [200] * 6
         on_b = sum(served_by(r) == B for r in results)
+        # Queueing is asserted where the gateway measures it (each request's admission wait), which does not
+        # depend on how quickly this machine's client threads get going; the sampled queue length is shown
+        # for diagnosis only.
+        waits = sorted(decision(g, r)["timing"]["admission_wait_ms"] for r in results)
         if mode == "off":
-            assert on_b == 0 and peak["host-a"] >= 4 and elapsed > 1.7, (on_b, peak, elapsed)
+            # One slot, six answers of 0.3 s each: served one after another, the last one waits for five.
+            assert on_b == 0 and elapsed > 1.7 and waits[-1] > 1100 and sum(waits) > 3200, (on_b, peak, elapsed, waits)
         else:
-            assert 2 <= on_b <= 4 and peak["host-a"] <= 3 and peak["host-b"] <= 3 and elapsed < 1.6, (on_b, peak, elapsed)
-            waits = sorted(decision(g, r)["timing"]["admission_wait_ms"] for r in results)
-            assert waits[-1] < 1000, waits
+            assert 2 <= on_b <= 4 and elapsed < 1.6 and waits[-1] < 1000 and sum(waits) < 2800, (on_b, peak, elapsed, waits)
         assert all(v["active"] == 0 and v["waiting"] == 0 for v in g.gw.router.admission.stats().values())
     finally:
         g.gw.stop()
@@ -522,6 +525,9 @@ def test_alias_budget_and_request_hints(hosts):
         # The Responses translation carries the same hint.
         r = g.client.post("/v1/responses", json={"model": "auto", "input": "hi", "modelsaar": {"budget": {"max_wait_ms": 50}}})
         assert r.status_code == 200 and g.decision(r.headers["x-modelsaar-request-id"])["budget"]["max_wait_ms"] == 50
+        r = g.client.post("/v1/messages", json={"model": "auto", "max_tokens": 64, "messages": [{"role": "user", "content": "hi"}], "modelsaar": {"budget": {"max_wait_ms": 70}}})
+        assert r.status_code == 200 and g.decision(r.headers["x-modelsaar-request-id"])["budget"]["max_wait_ms"] == 70
+        assert g.client.post("/v1/messages", json={"model": "auto", "max_tokens": 64, "messages": [{"role": "user", "content": "hi"}], "modelsaar": {"budget": {"max_wait_ms": "x"}}}).status_code == 400
     finally:
         g.gw.stop()
     with pytest.raises(ValidationError):

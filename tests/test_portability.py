@@ -137,7 +137,7 @@ def test_identity_check_keeps_a_connect_timeout_as_a_collision(monkeypatch):
 def test_a_listener_that_is_not_a_gateway_is_still_a_collision():
     s = socket.socket()
     s.bind(("127.0.0.1", 0))
-    s.listen(1)
+    s.listen(16)  # room for every connection this test makes: a full backlog refuses on some systems
     try:
         port = s.getsockname()[1]
         assert localaddr.port_state("127.0.0.1", port)[0] == "listening"

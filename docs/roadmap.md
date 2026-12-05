@@ -4,6 +4,11 @@
 
 The [0.3.0 release](https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.3.0) is available through the public installer, PyPI and the container registry. [Release notes](releases/v0.3.0.md) describe upgrade and rollback. The [acceptance matrix](roadmap-matrix.md) records implementation, live checks and remaining hardware coverage for each roadmap item.
 
+In review after 0.3.0 (PR #58, unreleased): latency- and load-aware selection with time budgets
+([routing](routing.md#slow-and-saturated-deployments-routingload-time-budgets)), native Linux, macOS and
+Windows checks ([platforms](platforms.md)), the [stable contract](stable-contract.md), and a comparison of
+the original design with the code ([acceptance matrix § 4](roadmap-matrix.md)).
+
 ## October 2026 baseline
 
 Done (evidence in `CHANGELOG.md`, `docs/verification-report.md` and the repository's CI runs):

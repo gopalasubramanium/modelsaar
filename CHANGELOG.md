@@ -4,6 +4,52 @@
 
 See the [stable release and compatibility contract](docs/releases/v1.0.0.md) for native platform coverage, agent-client verification, routing changes and rollback.
 
+Routing for slow and saturated deployments, native Linux, macOS and Windows checks, and the documents an
+operator needs to depend on a release. Upgrading needs no configuration change:
+[what changes and how to roll back](docs/stable-contract.md#2-upgrading-from-03x).
+
+* **Observed latency and expected wait (`routing.load`, default `observe`).** The gateway measures what
+  each deployment actually takes on the requests it dispatches — time to the complete answer, time to the
+  first byte of a stream, how long a request holds its slot — and estimates the admission wait from its own
+  slot accounting. Every decision record shows the estimate per candidate and where each number comes
+  from. `observe` changes no routing. Each kind of measurement has its own sample count and age; a
+  different model behind the same id starts again; nothing is persisted. Backend-neutral: no
+  runtime-specific interface is used. ([routing](docs/routing.md#slow-and-saturated-deployments-routingload-time-budgets))
+* **Load-aware selection (`routing.load.mode: prefer`, opt-in).** Among candidates within
+  `max_quality_drop` of the ranking's first choice, a request goes to the one estimated to answer soonest
+  when that is at least `min_gain_ms` sooner, and may spill over to one with a free slot when admission
+  refuses it. Hard filters are untouched, and a request bound to a deployment — tool round trip,
+  continuation, pinned session, explicit deployment, cascade, cluster job — is never moved.
+* **Time budgets (`aliases.<name>.budget`, request `"modelsaar": {"budget": …}`).** `max_wait_ms` is an
+  exact bound on admission waiting: when it runs out the request spills (`prefer`) or gets
+  `503 wait_budget_exceeded`, with nothing dispatched. `max_latency_ms` is a target on the estimate, with
+  `on_miss: best_effort` or `reject` (`503 latency_budget_unmeetable` before dispatch). A request can
+  tighten its alias's budget, never loosen it. Cluster jobs take no budget: a request budget on
+  `POST /v1/cluster/jobs` is `400 budget_not_supported`; an alias budget is recorded as not applied.
+* **Behaviour change (small):** `429` / `503 admission_rejected` on the chat path keep their status and
+  code; `Retry-After` is now the estimated wait (1–60 s, was a fixed 2) and the body adds
+  `estimated_wait_ms`, `queue` and `tried`.
+* **Native Windows, macOS and Linux in CI.** `os-wheel` installs the built wheel and drives it end to end
+  on each system and on Python 3.10 and 3.13 — init, discover, serve, refused and authenticated requests,
+  a stream, clean stop, and an upgrade in place from 0.3.0 that must keep the configuration and keys
+  (`scripts/wheel_e2e.py`). `os-unit` runs the full non-live suite on macOS and Windows.
+  ([platforms](docs/platforms.md))
+* **Fixed, found by those jobs:**
+  * A deadline or wait budget that ended during the admission wait could be reported as an ordinary queue
+    timeout on Windows, whose clock ticks every 16 ms. Admission now says itself which bound ended the wait.
+  * Offline `modelsaar probe` and live `modelsaar eval` refused to run on Windows because a closed port
+    only times out there within two seconds. The port now counts as free after an exclusive local bind or
+    a definite refusal; a timeout is never taken as proof, and stops the command with an explanation.
+  * With `server.host: 0.0.0.0` the CLI used the bind address as a destination, which Windows refuses. It
+    now talks to its gateway over loopback on every system.
+  * Printing text the console code page cannot show ended a command with `UnicodeEncodeError`.
+  * A CRLF checkout changed the two checksum-pinned evaluator files (`.gitattributes`).
+  * `doctor` on Windows advised `chmod 600` for key files; it now reports where they are and warns when
+    they are outside the user profile.
+* **Documents:** [stable contract, upgrading and evidence](docs/stable-contract.md);
+  [Linux, macOS and Windows](docs/platforms.md); a comparison of the original design with the code in the
+  [acceptance matrix](docs/roadmap-matrix.md) (§ 4).
+
 ## 0.3.0 — 2026-12-05
 
 This release delivers the expanded roadmap in [issue #32](https://github.com/gopalasubramanium/modelsaar/issues/32). The [release notes](docs/releases/v0.3.0.md) explain the upgrade and the [acceptance matrix](docs/roadmap-matrix.md) identifies the hardware and scope of each verification.

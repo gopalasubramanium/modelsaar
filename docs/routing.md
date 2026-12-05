@@ -101,6 +101,10 @@ measurements, `auto` prefers the cheaper of effectively-tied models. Run `models
 
 For ambiguous requests quality is blended across the candidate task labels weighted by confidence.
 
+Ranking's `latency_cost` is a property of the deployment (a probe measurement or a size heuristic). How
+long a deployment has actually been taking on your traffic, and whether its slot is busy right now, are
+handled by a separate step after ranking: see [Slow and saturated deployments](#slow-and-saturated-deployments-routingload-time-budgets).
+
 ## E. Affinity and continuity
 
 * Session keys come only from explicit sources, in a fixed order of precedence: `modelsaar.session`
@@ -324,6 +328,180 @@ refuses admission whenever *any* counted member — the candidate, a resident or
 unknown estimate, because one unknown model makes the budget unverifiable. The check runs atomically
 with the pool slot; `/admin/status` shows `memory_reserved_gb`, the holders and
 `memory_assumed_resident`.
+
+## Slow and saturated deployments (`routing.load`, time budgets)
+
+Ranking (section D) decides which deployment is expected to answer *best*. Two things it does not see are
+how long a deployment has actually been taking on your traffic, and whether its slot is busy right now.
+Without them a request queues on the first-ranked deployment for up to the pool's `queue_timeout_s` while
+an idle deployment of nearly the same quality sits next to it. `routing.load` adds both signals; time
+budgets bound how long a request may wait. Everything here works with any backend: the numbers come from
+the gateway's own clock and its own admission state, never from a runtime-specific interface.
+
+```yaml
+routing:
+  load:
+    mode: observe          # off | observe (default) | prefer
+    max_quality_drop: 0.05 # the most estimated quality a move may give up (0..1, the scale of `quality`)
+    min_gain_ms: 250       # a move must be estimated to answer at least this much sooner
+    allow_cold: false      # never move to a deployment that is not resident (it would cost a model load)
+    min_samples: 3         # observations of one kind needed before they replace the heuristic
+    stale_after_s: 900     # ...and how old the newest of that kind may be
+    ewma_alpha: 0.2        # weight of the newest observation in the running mean
+aliases:
+  auto:
+    budget:                # optional; applies to every request for this alias
+      max_wait_ms: 2000    # longest a request may wait for a slot before it is dispatched
+      max_latency_ms: 8000 # target for the estimated time to answer
+      on_miss: best_effort # best_effort (default) | reject — what to do when no estimate meets max_latency_ms
+```
+
+| mode | what is measured and recorded | what changes in routing |
+|---|---|---|
+| `off` | nothing | nothing (0.3.0 behaviour; a latency budget still computes estimates for the requests that carry one) |
+| `observe` (default) | serving latency per deployment; every decision records each candidate's estimate and, under `load.would_move`, the move `prefer` would have made | nothing |
+| `prefer` | the same | a request moves to a comparable deployment that is estimated to answer sooner, and may spill over to one when admission refuses it or its wait budget runs out |
+
+Start with `observe`, read a day of `modelsaar decisions` (look for `would_move`), then set `prefer`.
+`modelsaar init` writes no `routing.load` block: new and upgraded installations both start in `observe`.
+
+### What is measured
+
+On every request it dispatches, the gateway records three kinds of measurement per deployment, each as an
+exponentially weighted mean with its own sample count and age:
+
+| kind | measured from → to | recorded on |
+|---|---|---|
+| `total` | dispatch → complete answer | successful non-streamed requests |
+| `ttft` | dispatch → first byte | streams, including ones the caller later abandons |
+| `hold` | dispatch → slot released | completed requests of either form |
+
+Failures, timeouts and abandoned answers are not service-time samples. The statistics belong to the
+deployment's fingerprint (a different model behind the same id starts again), live in memory only (a
+restart starts empty) and follow the mix of requests the deployment recently served — a routing signal,
+not a benchmark. A kind is used once it has `min_samples` samples and while its newest sample is younger
+than `stale_after_s`; streamed traffic does not keep an old full-answer mean alive, and the reverse. A
+kind that went stale starts again with its next sample. `modelsaar status` and `GET /admin/status`
+(`latency.observed`) show the current values.
+
+### The estimate
+
+For every ranked candidate: `eta_ms = expected_wait_ms + load_ms + service_ms`.
+
+* `service_ms` — what the caller waits for once dispatched: the first byte of a stream, the whole answer
+  otherwise. `service_source` says where it comes from: `observed:<n>`; `observed-total:<n>` /
+  `observed-hold:<n>` (the other kind of observation, used as a bound when the wanted kind has too few
+  fresh samples); otherwise what ranking uses — a probe measurement (`measured`) or the labelled
+  `size-heuristic`.
+* `expected_wait_ms` — from the admission state at that instant. For the backend's slot and the pool's
+  slot: requests already queued plus this one, minus free slots, times the observed slot-hold time,
+  divided by the slot's limit; the tighter slot decides. In-flight requests count as if they had just
+  started and uncertain holds count as busy, so it errs on the long side. `queue` shows the state it was
+  computed from (`pool host-a: 1 active of 1, 0 queued`).
+* `load_ms` — the model-load estimate when the deployment is not resident, else 0.
+
+Reported values are whole milliseconds, rounded up. They are estimates: a queue moves, answers differ in
+length. Nothing is reserved by computing them.
+
+### `prefer`: which requests move, and where
+
+Candidates are *comparable* when their estimated quality is within `max_quality_drop` of the ranking's
+first choice and (unless `allow_cold`) they are resident. Among comparable candidates the request goes to
+the one with the smallest `eta_ms`, if that is at least `min_gain_ms` sooner than the first choice.
+
+A move never crosses a hard requirement: candidates were already filtered for capability, context,
+privacy/locality, health and memory (section B), so every comparable candidate satisfies them. And a
+request that is tied to one deployment is never moved, whatever the estimates or its budget say:
+
+| request | recorded as `load.fixed` |
+|---|---|
+| tool-result turn whose tool calls that deployment issued | a tool round trip is in progress on this deployment |
+| conversation carrying reasoning continuation state | reasoning continuation state ties the request to this deployment |
+| session pinned by affinity (and the pin is the first choice) | the session is pinned to … |
+| explicit deployment (`"model": "backend/model"`) | an explicit deployment was requested |
+| alias with a cascade | the alias uses a cascade |
+| cluster job (`POST /v1/cluster/jobs`) | a cluster job is placed among its verified replicas by the job scheduler |
+
+Besides the move at routing time, `prefer` allows a *spill*: when admission refuses the chosen deployment
+(queue full, queue timeout) or the wait budget runs out, the request goes to another comparable candidate
+— only one that has a free slot at that moment, so the spill itself never queues. Replica scheduling
+(the same weights on another host) is tried first. A spill is recorded under `load.spilled`.
+
+### Time budgets
+
+A budget comes from the alias (`aliases.<name>.budget`) and/or the request:
+
+```json
+{"model": "auto", "messages": [...], "modelsaar": {"budget": {"max_wait_ms": 500, "max_latency_ms": 3000, "on_miss": "reject"}}}
+```
+
+The same `modelsaar.budget` object is accepted on `/v1/chat/completions`, `/v1/responses` and
+`/v1/messages`. A request can tighten its alias's budget and never loosen it: each limit is the smaller of
+the two, and `reject` wins over `best_effort`. Unknown keys and wrong types are `400`, not ignored.
+
+* **`max_wait_ms` is a bound.** It is one allowance for all the time the request spends waiting for
+  admission, whichever deployments it tries. When it is used up the request spills (see above) or is
+  refused with `503 wait_budget_exceeded` — nothing was dispatched, so retrying is safe. It applies in
+  every mode; the spill needs `prefer`. `0` means "never queue".
+* **`max_latency_ms` is a target on the estimate.** The best-ranked comparable candidate whose `eta_ms`
+  is within the target is used (in `observe` and `off`, and for requests that may not move, only the first
+  choice is considered). If none is: `best_effort` uses the soonest and records
+  `budget.latency: estimated_over_budget_best_effort`; `reject` answers `503 latency_budget_unmeetable`
+  before anything is dispatched. An answer that then takes longer than the target is not cut: this is not
+  a request timeout (`server.request_timeout_s` and the backend's `timeout_s` are).
+* **Cluster jobs take no budget.** A job is asynchronous and waits for one of its verified replicas.
+  `modelsaar.budget` on `POST /v1/cluster/jobs` is `400 budget_not_supported` (before a job is created);
+  an alias budget is recorded as `budget.applied: false` with the reason, and not applied.
+
+| status / code | meaning | `Retry-After` |
+|---|---|---|
+| `503 wait_budget_exceeded` | no slot within `max_wait_ms`; nothing dispatched | estimated wait, 1–60 s |
+| `503 latency_budget_unmeetable` | no allowed candidate is estimated to meet `max_latency_ms` and `on_miss: reject`; nothing dispatched | estimate-based |
+| `429` / `503 admission_rejected` | queue full / queue timeout without a budget (status and code unchanged; the body now adds `estimated_wait_ms`, `queue`, `tried`) | estimated wait, 1–60 s |
+| `400` (`param: modelsaar.budget…`) | malformed budget | — |
+| `400 budget_not_supported` | budget on a cluster job | — |
+
+Both `503` bodies carry `modelsaar.request_id`; `wait_budget_exceeded` adds `deployment`,
+`estimated_wait_ms`, `queue` and `tried`, `latency_budget_unmeetable` adds every candidate with its
+`timing` and the `budget`.
+
+### In the decision record
+
+Recorded with the fixture backends (two deployments, one slot each; the first-ranked one busy):
+
+```json
+{
+  "chosen": "b/beta:8b",
+  "load": {
+    "mode": "prefer", "ranked_first": "a/alpha:8b", "moved": true,
+    "comparable": ["a/alpha:8b", "b/beta:8b"], "max_quality_drop": 0.05,
+    "chosen": "b/beta:8b", "quality_given_up": 0.02, "spill": ["a/alpha:8b"],
+    "why": "a/alpha:8b ~816 ms: queue ~408 ms (pool host-a: 1 active of 1, 0 queued), service ~408 ms (observed:3); b/beta:8b ~54 ms: service ~54 ms (observed:3) — estimated 762 ms sooner, quality 0.78 vs 0.80 (within max_quality_drop 0.05)"
+  },
+  "budget": {},
+  "timing": {"deployment": "b/beta:8b", "admission_wait_ms": 0, "service_ms": 53},
+  "candidates": [
+    {"deployment": "b/beta:8b", "timing": {"service_ms": 54, "service_source": "observed:3", "expected_wait_ms": 0, "load_ms": 0, "eta_ms": 54, "queue": "free slot"}},
+    {"deployment": "a/alpha:8b", "timing": {"service_ms": 408, "service_source": "observed:3", "expected_wait_ms": 408, "load_ms": 0, "eta_ms": 816, "queue": "pool host-a: 1 active of 1, 0 queued"}}
+  ]
+}
+```
+
+`load` — `mode`, `ranked_first`, `moved`, `comparable`, and when applicable `chosen`, `why`,
+`quality_given_up`, `fixed`, `would_move` (`observe`), `spill` (where the request may go), `spilled`
+(where it went). `budget` — the effective limits, plus `latency` (`estimated_within_budget`,
+`estimated_over_budget_best_effort`, `unmeetable`) and `wait: exceeded`. `timing` — what happened:
+`admission_wait_ms`, then `service_ms` (non-streamed) or `ttft_ms` (streamed). Candidate `timing` is the
+estimate made before dispatch. The same reasoning appears in `reasons` ("load-aware selection: …").
+
+### What this is evidence of
+
+The behaviour above is covered by regression tests against the fixture backends
+(`tests/test_load_aware_routing.py`): what is measured, where requests go, that waiting is bounded, that
+constraints hold, for streams and cancelled streams. Those tests assert the gateway's behaviour, not
+any model's speed or quality. How much `prefer` helps on a given machine depends on its models and
+traffic; `observe` shows that before anything changes. Hardware runs are listed in the
+[acceptance matrix](roadmap-matrix.md).
 
 ## Continuity and failover
 
