@@ -246,6 +246,15 @@ never traded for speed, and a request bound to a deployment (tool round trip, pi
 deployment) is never moved. Estimates come from recent traffic through this gateway; they are not
 guarantees or benchmarks ([docs/routing.md](docs/routing.md#slow-and-saturated-deployments-routingload-time-budgets)).
 
+**Research requests (after 1.0.0, unreleased).** A request the user states as research — "do deep web
+research on …", "… with sources" — is recognised from the current user message and labelled `research`,
+whatever the client's tool list and earlier turns suggest; a message that also asks for code work stays a
+coding request. Research requests are ranked on evidence you supply: counts from your own trials of each
+deployment (was a fresh web search executed, were the checked claims supported by their cited sources),
+imported with `modelsaar research import`, bound to the deployment's fingerprint and used only while fresh
+and from enough trials. No numbers ship for any model; an unmeasured deployment is ranked on its labelled
+prior ([docs/routing.md](docs/routing.md#research-requests-routingresearch)).
+
 **Operating systems.** Linux, macOS and native Windows are checked on every push by installing the built
 wheel and driving it end to end against the fixture backend, including an upgrade from 0.3.0
 ([docs/platforms.md](docs/platforms.md)). What stays compatible within a major version, and what each

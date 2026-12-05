@@ -20,9 +20,9 @@ in the [changelog](../CHANGELOG.md). Clients and scripts should ignore fields th
 | Response headers | `X-ModelSaar-Request-Id` on every routed response; `X-ModelSaar-Deployment` and `X-ModelSaar-Profile` when a deployment was chosen |
 | Request hints | session identity through `affinity.session_headers` (default `X-ModelSaar-Session`) or `modelsaar.session`; `modelsaar.profile` (`quality`, `balanced`, `fast`); `modelsaar.budget`, which is validated strictly — a malformed budget is `400`. Other keys inside `modelsaar` are ignored, as in 0.3.x; do not rely on that |
 | Errors | the envelope `{"error": {"message", "type", "param", "code", "modelsaar"?}}`; the meaning of each HTTP status and `code` below |
-| Decision record | the fields in [routing § F](routing.md#f-decision-record) and the `load`, `budget`, `timing` objects; `GET /admin/decisions[/{id}]`, `modelsaar decisions`, `modelsaar explain` |
+| Decision record | the fields in [routing § F](routing.md#f-decision-record) and the `load`, `budget`, `timing`, `research` objects; `GET /admin/decisions[/{id}]`, `modelsaar decisions`, `modelsaar explain` |
 | Configuration | `version: 1` files; every documented key and its default; unknown keys are refused at load, not ignored; `modelsaar config validate` / `migrate` |
-| CLI | the commands `init`, `discover`, `serve`, `status`, `doctor`, `test`, `explain`, `decisions`, `keys`, `config`, `client-config`, `probe`, `uninstall`, their documented options, and exit status 0 for success, non-zero for failure |
+| CLI | the commands `init`, `discover`, `serve`, `status`, `doctor`, `test`, `explain`, `decisions`, `keys`, `config`, `client-config`, `probe`, `research`, `uninstall`, their documented options, and exit status 0 for success, non-zero for failure |
 | Defaults that protect you | loopback bind; key authentication always on; local-only routing unless `security.locality_mode` says otherwise; no prompt or response logging; no download, model load, eviction, tool execution or remote fetch that the configuration did not opt into; an unknown required capability never qualifies a deployment |
 | Routing guarantees | hard requirements are filters, not preferences; nothing is silently truncated, dropped or weakened to make a model fit; a request bound to a deployment (tool round trip, continuation, pinned session, explicit deployment) is not moved; failover only before the response is committed; no fallback to a service you did not configure |
 
@@ -47,7 +47,8 @@ follow the same additive rule: Responses and Conversations, Anthropic Messages
 ([cascades and learning](cascades-and-learning.md)); managed lifecycle, eviction and downloads
 ([lifecycle](lifecycle.md)); hosted tools ([hosted tools](hosted-tools.md)); cluster jobs and placement
 ([expanded roadmap](roadmap-expanded.md)); `routing.load.mode: prefer` and time budgets
-([routing](routing.md#slow-and-saturated-deployments-routingload-time-budgets)).
+([routing](routing.md#slow-and-saturated-deployments-routingload-time-budgets)); imported research measurements and
+`routing.research.override_session_pin` ([routing](routing.md#research-requests-routingresearch)).
 
 ### Not a contract
 

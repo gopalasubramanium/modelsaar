@@ -24,6 +24,7 @@ TASKS = (
     "summarization",
     "rag",
     "decision",
+    "research",
 )
 
 
@@ -50,6 +51,9 @@ class Requirements:
     multilingual: bool = False
     languages: list[str] = field(default_factory=list)
     signals: list[str] = field(default_factory=list)
+    # Explicit research / sourcing intent in the current user message (see ``research_intent``): which kind
+    # of phrase was found, and whether it decided the task. Never contains text from the prompt.
+    research: dict[str, Any] = field(default_factory=dict)
     unsupported_fields_used: list[str] = field(default_factory=list)
 
     def as_dict(self) -> dict[str, Any]:
@@ -75,6 +79,8 @@ class Requirements:
             "languages": self.languages,
             "signals": self.signals,
         }
+        if self.research:
+            d["research"] = self.research
         if self.tokens:
             d["tokens"] = {
                 "input_estimate": self.tokens.input_estimate,
@@ -115,6 +121,87 @@ _SUMMARIZE = re.compile(r"\b(summari[sz]e|summary|tl;dr|tldr|condense|key points
 _EXTRACT = re.compile(r"\b(extract|parse|structured|json|fields?|schema|csv|table of)\b", re.IGNORECASE)
 _RAG = re.compile(r"(\bcontext:|\bdocument:|<context>|<document>|according to the (provided|following)|based on the (text|passage|document))", re.IGNORECASE)
 _DECISION = re.compile(r"\b(classify|categori[sz]e|which of the following|yes or no|choose (one|between)|label)\b", re.IGNORECASE)
+
+# --------------------------------------------------------------------------- #
+# Explicit research / sourcing intent in the *current* user message.
+#
+# An agent client sends its whole tool list, a long system prompt and the conversation so far with every
+# request. Those say what the client can do, not what the user is asking for now: "do deep web research
+# on …" arriving from a coding agent is a research request. The phrases below are looked for only in the
+# newest user message, and only outside quoted material (code, block quotes, text in quotation marks), so
+# that a prompt which merely *contains* such a sentence — to translate, to test, to fix — is not mistaken
+# for one. English phrases only; a deliberately short list of unambiguous ones.
+# --------------------------------------------------------------------------- #
+_QUOTED = re.compile(
+    r"```.*?(?:```|\Z)"  # fenced code (an unterminated fence runs to the end)
+    r"|`[^`\n]{1,400}`"  # inline code
+    r"|^[ \t]*>.*$"  # block-quote lines
+    r"|\"[^\"\n]{1,2000}\"|“[^”]{1,2000}”|«[^»]{1,2000}»|‘[^’\n]{1,2000}’"  # text in quotation marks
+    r"|(?<!\w)'[^'\n]{1,2000}'(?!\w)",  # ... including plain single quotes (an apostrophe inside a word is not one)
+    re.DOTALL | re.MULTILINE,
+)
+_NOT_AN_ASK = "".join(
+    rf"(?<!\b{w} )" for w in ("this", "that", "the", "my", "our", "their", "his", "her", "its", "your", "existing", "prior", "previous", "published", "recent", "new", "some", "of", "attached")
+)
+_RESEARCH_PHRASES: tuple[tuple[str, re.Pattern[str]], ...] = (
+    # --- the web, named ---
+    ("web research phrase", re.compile(r"\b(?:web|online|internet)[- ]research\b|\bresearch\b[^.?!\n]{0,60}\b(?:on the web|online|on the internet)\b", re.I)),
+    ("web search request", re.compile(
+        r"\b(?:search|browse|scour|check)\s+(?:on |through |around |across )?(?:the )?(?:web|internet)\b"
+        r"|\blook(?:ing)?\s+(?:it |this |that |them )?up\s+(?:on the web|online|on the internet)\b"
+        r"|\b(?:search|find out)\s+online\b|\bweb[- ]search\b|\bgoogle\s+(?:it|this|that|for)\b",
+        re.I,
+    )),
+    # --- sources, asked for ---
+    ("sourcing request", re.compile(
+        r"\b(?:cite|citing)\s+(?:your |the |all |every |any )?(?:sources?|references?)\b"
+        r"|\bwith\s+(?:(?:proper|full|inline|clickable|primary|reliable|credible|verifiable|working)\s+)?(?:sources|citations|source links|links to (?:the |your )?sources?)\b"
+        r"|\b(?:provide|include|give|list|add|show|share|attach)\s+(?:me\s+)?(?:the |your |all |some |any )?(?:sources|citations)\b"
+        r"|\bfind\s+(?:me\s+)?(?:\w+\s+){0,3}(?:sources|references|articles|papers|studies)\s+(?:on|about|for|regarding|that|which)\b"
+        r"|\bfact[- ]check\b",
+        re.I,
+    )),
+)
+_RESEARCH_PLAIN = re.compile(
+    r"\b(?:do|doing|conduct|carry out|perform|undertake)\s+(?:\w+[- ]){0,4}?research\b"
+    r"|\bdeep[- ](?:\w+[- ])?research\b|\bdeep[- ]dive\s+(?:on|into)\b"
+    + r"|" + _NOT_AN_ASK + r"\bresearch\s+(?:on|about|into|regarding|how|what|why|whether|which)\b"
+    r"|(?:^|[.!?:;]\s+|\bplease\s+|\bcan you\s+|\bcould you\s+|\bhelp me\s+|\bneed you to\s+|\bwant you to\s+|\bgo(?: and)?\s+|\blet'?s\s+)research\s+\w",
+    re.I | re.MULTILINE,
+)
+# A coding request in the same message: then research is one part of a mixed request, not the whole of it.
+_CODING_ASK = re.compile(
+    r"\b(?:debug|refactor|traceback|stack ?trace|unit[- ]tests?|test suite|pull request|code review|syntax error|pip install|pytest)\b"
+    r"|\b(?:TypeError|ValueError|NameError|KeyError|ModuleNotFound\w*|segfault|null pointer)\b"
+    r"|\bfix\s+(?:\w+\s+){0,3}(?:bug|error|tests?|build|code|crash|function|script|exception|regression)\b"
+    r"|\b(?:implement|write|create|add|build)\s+(?:me\s+)?(?:\w+\s+){0,3}(?:function|script|program|class|method|tests?|module|sql query|regex|cli|endpoint|parser|scraper|component)\b"
+    r"|\b(?:this|my|our|the)\s+(?:code|codebase|repo|repository|function|script|class|module|bug|branch|commit|diff|build|pipeline)\b"
+    r"|[\w/-]+\.(?:py|js|ts|tsx|jsx|rs|go|java|kt|cc|cpp|hpp|cs|rb|php|sh|sql|toml|ya?ml|ipynb)\b",
+    re.I,
+)
+
+
+def unquoted(text: str) -> str:
+    """``text`` without quoted material: fenced and inline code, block-quote lines, text in quotation marks."""
+    return _QUOTED.sub(" ", text)
+
+
+def research_intent(current_user_text: str) -> dict[str, Any]:
+    """Explicit research or sourcing intent in the current user message, outside quoted material.
+
+    Returns ``{}`` when there is none, else ``{"intent": "web" | "plain", "phrase": <kind of phrase>,
+    "coding_request": bool}`` — ``web`` when the web or sources are named, ``plain`` when research itself is
+    the request ("do some research on …"). ``coding_request`` says the same message also asks for code
+    work (or contains code), which makes it a mixed request. Only kinds are reported, never the text."""
+    plain = unquoted(current_user_text)
+    kind = next((name for name, rx in _RESEARCH_PHRASES if rx.search(plain)), None)
+    intent = "web" if kind else ("plain" if _RESEARCH_PLAIN.search(plain) else None)
+    if intent is None:
+        return {}
+    coding = bool(_CODE_FENCE.search(current_user_text) or _CODING_ASK.search(plain) or len(_CODE_WORDS.findall(plain)) >= 2)
+    return {"intent": intent, "phrase": kind or "research as the request", "coding_request": coding}
+
+
 def _is_inline_data_url(url: str) -> bool:
     """Only base64 data: URLs are inline media; every other reference (http, HTTP, //, file, ftp, ...)
     is external and must not be fetched by the gateway or the backend on our behalf."""
@@ -158,7 +245,7 @@ def _detect_languages(text: str) -> list[str]:
     return list(dict.fromkeys(langs))
 
 
-def analyze_chat(body: dict[str, Any], cfg: TokenEstimateConfig, thinking_possible: bool = True) -> Requirements:
+def analyze_chat(body: dict[str, Any], cfg: TokenEstimateConfig, thinking_possible: bool = True, detect_research: bool = True) -> Requirements:
     req = Requirements()
     msgs = body.get("messages") or []
     tools = body.get("tools") or []
@@ -244,17 +331,35 @@ def analyze_chat(body: dict[str, Any], cfg: TokenEstimateConfig, thinking_possib
         scores[task] = min(1.0, scores[task] + w)
         sig.append(f"{task}:{why}")
 
-    if req.needs_tools:
-        tool_names = " ".join(str((t.get("function") or {}).get("name", "")) for t in tools if isinstance(t, dict))
-        if _AGENT_TOOLS.search(tool_names) or _AGENT_SYS.search(system_text):
-            add("agent", 0.8, "agent-style tools/system prompt")
-            add("coding", 0.5, "agent tools imply code work")
-        else:
-            add("agent", 0.4, "tools present")
-    if _CODE_FENCE.search(full_user) or len(_CODE_WORDS.findall(full_user)) >= 2:
-        add("coding", 0.7, "code fences or >=2 code keywords")
-    elif _CODE_WORDS.search(full_user):
-        add("coding", 0.35, "one code keyword")
+    # What the user is asking for *now* outranks what the client is equipped for: explicit research or
+    # sourcing intent in the current user message decides the task, unless the same message is also a
+    # coding request (then nothing changes except that research is listed as one of its parts).
+    intent = research_intent(last_user_text) if detect_research else {}
+    research_first = bool(intent) and not intent["coding_request"]
+    if intent:
+        req.research = {**intent, "primary": research_first}
+    if research_first:
+        add("research", 0.9, f"explicit in the current user message ({intent['phrase']})")
+        # The client's equipment and the conversation so far are not part of this request's task: they
+        # add no label, so no agent or coding prior is blended into the quality of a research request.
+        if req.needs_tools:
+            sig.append("agent:not counted (tools are present, but the tool list and system prompt describe the client, not this request)")
+        if _CODE_FENCE.search(full_user) or _CODE_WORDS.search(full_user):
+            sig.append("coding:not counted (code keywords only in earlier turns or quoted text; the current request is research)")
+    else:
+        if intent:
+            add("research", 0.4, f"{intent['phrase']} in a message that is also a coding request (mixed; not prioritised)")
+        if req.needs_tools:
+            tool_names = " ".join(str((t.get("function") or {}).get("name", "")) for t in tools if isinstance(t, dict))
+            if _AGENT_TOOLS.search(tool_names) or _AGENT_SYS.search(system_text):
+                add("agent", 0.8, "agent-style tools/system prompt")
+                add("coding", 0.5, "agent tools imply code work")
+            else:
+                add("agent", 0.4, "tools present")
+        if _CODE_FENCE.search(full_user) or len(_CODE_WORDS.findall(full_user)) >= 2:
+            add("coding", 0.7, "code fences or >=2 code keywords")
+        elif _CODE_WORDS.search(full_user):
+            add("coding", 0.35, "one code keyword")
     if _MATH.search(last_user_text or full_user):
         add("math", 0.5, "math symbols/keywords")
     if req.needs_json_schema or req.needs_json_object:

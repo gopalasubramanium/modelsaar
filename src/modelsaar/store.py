@@ -173,6 +173,23 @@ class Store:
             out.append(d)
         return out
 
+    def count_other_fingerprints(self, deployment_id: str, fingerprint: str, task: str, source: str) -> int:
+        """How many fingerprints other than ``fingerprint`` have a ``task`` measurement from ``source`` for
+        this deployment id: evidence that exists but belongs to a model or configuration that was replaced."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT COUNT(DISTINCT fingerprint) FROM measurements WHERE deployment_id=? AND fingerprint<>? AND task=? AND source=? AND scheme=?",
+                (deployment_id, fingerprint, task, source, EVIDENCE_SCHEME),
+            ).fetchone()
+        return int(row[0])
+
+    def delete_measurements(self, deployment_id: str, task: str, source: str) -> int:
+        """Remove every ``task`` measurement from ``source`` for a deployment id, whatever its fingerprint."""
+        with self._lock:
+            cur = self._conn.execute("DELETE FROM measurements WHERE deployment_id=? AND task=? AND source=?", (deployment_id, task, source))
+            self._conn.commit()
+        return int(cur.rowcount)
+
     # decisions ------------------------------------------------------------
     def save_decision(self, request_id: str, record: dict[str, Any], retention_days: int = 7) -> None:
         with self._lock:

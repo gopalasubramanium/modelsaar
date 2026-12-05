@@ -96,9 +96,13 @@ def test_coverage_separates_measured_thin_prior_and_nothing():
     assert rep["deployments"]["o/b"]["tasks"]["coding"]["evidence"] == "prior"
     assert rep["deployments"]["o/c"]["tasks"]["coding"] == {"evidence": "heuristic", "quality": None, "samples": 0, "thin": True}
     t = rep["totals"]
-    assert t["cells"] == 30 and t["measured"] == 2 and t["measured_thin"] == 1 and t["other_task"] == 8 and t["prior"] == 10 and t["heuristic"] == 10
+    # Eleven labels since the research label exists. Its cell never borrows another task's measurement:
+    # o/a falls back to its prior there, not to "other-task" (routing/research.py).
+    assert ta["research"]["evidence"] == "prior" and ta["research"]["research_status"] == "missing"
+    assert rep["deployments"]["o/c"]["tasks"]["research"]["evidence"] == "heuristic"
+    assert t["cells"] == 33 and t["measured"] == 2 and t["measured_thin"] == 1 and t["other_task"] == 8 and t["prior"] == 12 and t["heuristic"] == 11
     text = format_coverage(rep)
-    assert "M1.00/1!" in text and "M0.80/12" in text and f"fewer than {THIN_SAMPLES} samples" in text and "measured 2/30" in text
+    assert "M1.00/1!" in text and "M0.80/12" in text and f"fewer than {THIN_SAMPLES} samples" in text and "measured 2/33" in text
 
 
 def test_measurements_command_runs_without_inference(fake, monkeypatch, capsys):

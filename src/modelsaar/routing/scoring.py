@@ -16,6 +16,7 @@ from typing import Any
 
 from ..config import ProfileWeights, RoutingConfig
 from ..registry import Deployment
+from .research import RESEARCH, Evidence, assess
 
 
 @dataclass
@@ -32,10 +33,14 @@ class Candidate:
     notes: list[str] = field(default_factory=list)
     # Time-to-answer estimate (routing/latency.py) when load awareness is on; shown, and in "prefer" used.
     timing: dict[str, Any] = field(default_factory=dict)
+    # For a request with the research label: this deployment's search-execution / citation-accuracy
+    # evidence and whether it was usable (routing/research.py). Empty for every other request.
+    research: dict[str, Any] = field(default_factory=dict)
 
     def as_dict(self) -> dict[str, Any]:
         return {
             **({"timing": self.timing} if self.timing else {}),
+            **({"research": self.research} if self.research else {}),
             "deployment": self.deployment.id,
             "quality": round(self.quality, 3),
             "uncertainty": round(self.uncertainty, 3),
@@ -60,8 +65,31 @@ def param_count_b(dep: Deployment) -> float | None:
     return n / 1000.0 if m.group(2).lower() == "m" else n
 
 
+def research_evidence(dep: Deployment, cfg: RoutingConfig, now: float | None = None) -> Evidence:
+    """This deployment's research evidence for its current fingerprint, and whether it may be ranked on."""
+    return assess(
+        dep.measurements.get(RESEARCH), int(dep.raw_metadata.get("research_other_fingerprints") or 0),
+        cfg.research.min_trials, cfg.research.max_age_days, now,
+    )  # fmt: skip
+
+
 def quality_estimate(dep: Deployment, task: str, cfg: RoutingConfig) -> tuple[float, float, str]:
     """Return (quality, uncertainty, evidence). Never presents a prior as a measurement."""
+    if task == RESEARCH:
+        # Only imported search-execution and citation-accuracy counts are evidence for this label. Without
+        # usable ones the deployment is ranked on its labelled prior: its quality at another task says
+        # nothing about whether it searches or cites correctly, so that stand-in is not used here.
+        ev = research_evidence(dep, cfg)
+        if ev.usable:
+            return float(ev.quality), ev.uncertainty, f"measured:{ev.counts.trials}"  # type: ignore[arg-type,union-attr]
+        if task in dep.quality_prior:
+            return float(dep.quality_prior[task]), 0.25, f"prior:{dep.quality_prior_provenance}"
+        if "general" in dep.quality_prior:
+            return float(dep.quality_prior["general"]), 0.3, f"prior-general:{dep.quality_prior_provenance}"
+        pb = param_count_b(dep)
+        if pb is not None:
+            return min(0.75, cfg.uncalibrated_prior + 0.05 * math.log10(1.0 + pb)), 0.35, "uncalibrated:size-heuristic"
+        return float(cfg.uncalibrated_prior), 0.35, "uncalibrated"
     m = dep.measurements.get(task)
     if m and m.quality is not None and m.samples > 0:
         unc = min(0.5, 1.0 / (m.samples**0.5))
@@ -70,8 +98,9 @@ def quality_estimate(dep: Deployment, task: str, cfg: RoutingConfig) -> tuple[fl
             # harness measurement.
             return float(m.quality), unc, f"{m.source}:{m.samples}"
         return float(m.quality), unc, f"measured:{m.samples}"
-    # fall back to "any task" measurement as weak evidence (harness measurements only)
-    anym = [x for x in dep.measurements.values() if x.quality is not None and x.samples > 0 and not str(x.source).startswith("learned")]
+    # fall back to "any task" measurement as weak evidence (harness measurements only; research counts are
+    # about searching and citing, not about answering in general)
+    anym = [x for x in dep.measurements.values() if x.quality is not None and x.samples > 0 and not str(x.source).startswith("learned") and x.task != RESEARCH]
     if anym:
         q = sum(x.quality for x in anym) / len(anym)  # type: ignore[misc]
         return float(q), 0.3, f"measured-other-task:{sum(x.samples for x in anym)}"
@@ -158,6 +187,10 @@ def rank(
                 aff = -cfg.switching_penalty
                 notes.append("switching penalty applied (hysteresis)")
         c = Candidate(d, q, unc, ev, lcost, rcost, ocost, aff, notes=notes)
+        if RESEARCH in (tasks or {task: 1.0}):
+            rev = research_evidence(d, cfg)
+            c.research = rev.as_dict()
+            notes.append(f"research evidence: {rev.status} — {rev.why}")
         c.score = (
             weights.quality * q
             - weights.latency * lcost

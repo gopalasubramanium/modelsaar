@@ -57,6 +57,9 @@ class Decision:
     budget: dict[str, Any] = field(default_factory=dict)
     # What actually happened: admission wait and service time of the dispatch that answered.
     timing: dict[str, Any] = field(default_factory=dict)
+    # For a request with the research label: the intent found in the current user message, the policy in
+    # force, and what the ranking rested on (each candidate's own evidence is in candidates[].research).
+    research: dict[str, Any] = field(default_factory=dict)
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -95,6 +98,7 @@ class Decision:
             "load": self.load,
             "budget": self.budget,
             "timing": self.timing,
+            **({"research": self.research} if self.research else {}),
         }
 
     def summary_line(self) -> str:

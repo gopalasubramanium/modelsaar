@@ -50,6 +50,7 @@ TASK_DESCRIPTIONS: dict[str, str] = {
     "summarization": "condensing or summarising a given text",
     "rag": "answering strictly from supplied reference passages or retrieved documents",
     "decision": "choosing between given options or giving a verdict, approval or classification",
+    "research": "finding current information on the web with search tools and reporting it with sources",
 }
 assert set(TASK_DESCRIPTIONS) == set(TASKS)
 
