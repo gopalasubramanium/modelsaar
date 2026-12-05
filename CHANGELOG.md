@@ -61,7 +61,12 @@ additive. Fixture-tested unless a live check is named.
   explicit `select` (schema-constrained ballots by judges that are not candidates unless allowed; the
   winner's text verbatim; a tie is undecided) or `synthesize` (one named or best-ranked deployment). Bounded
   candidates, judges, tokens, request size and a deadline; every candidate, ballot and failure is returned;
-  a missed quorum is `424` with the partial record. Text is never averaged.
+  a missed quorum is `424` with the partial record. Text is never averaged. Every stage is ranked on the
+  caller's alias, so the alias's restrictions and the locality policy bind candidates, judges and an
+  explicit synthesiser alike (`422 synthesizer_not_eligible` otherwise); the `profile` hint is honoured,
+  session hints are refused (`400 unsupported_routing_hint`). The deadline is wall clock: routing,
+  admission waits and each upstream call run against what is left; a call cut in flight keeps an
+  uncertain slot hold, and an eviction already started is never cancelled half-way.
 * **Docs:** README "Limitations" rewritten by kind (code, runtime, evidence, by design);
   `docs/roadmap-expanded.md` puts the formerly out-of-scope features on the roadmap with testable outcomes
   and a dependency order; `docs/roadmap-matrix.md` records the owner's live checks of 2026-12-05 per feature.

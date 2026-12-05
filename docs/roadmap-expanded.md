@@ -150,7 +150,11 @@ Ollama's OpenAI-compatible `/v1/embeddings` remains text-only.
 * **Method:** N candidates from distinct deployments under one deadline; then an explicit second step the
   caller chooses — `select` (a closed-choice vote over the candidate indices by one or more judges) or
   `synthesize` (one named deployment writes a final answer from the candidates). No averaging of text.
-* **Rules:** bounded N, tokens and deadline; a failed or late candidate is reported, not hidden; the
+* **Rules:** every stage (candidate, judge, synthesiser — an explicit one included) is ranked on the
+  caller's alias and bound by its restrictions and the locality policy; routing hints are honoured
+  (`profile`) or refused (session affinity), never dropped; the deadline is wall clock across routing,
+  admission and every upstream call, with a cut call accounted as an uncertain hold;
+  bounded N, tokens and deadline; a failed or late candidate is reported, not hidden; the
   response carries every candidate with its deployment, the method, the judge/synthesiser identity and the
   tally; a judge is never one of the candidates unless the caller allows it.
 * **Outcome:** provenance for every candidate; quorum failure → `424` with the partial record; `select`

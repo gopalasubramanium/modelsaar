@@ -254,7 +254,7 @@ pipelines:
     max_judges: 3
     max_output_tokens: 1024
     max_request_chars: 20000
-    deadline_s: 300        # for the whole request
+    deadline_s: 300        # wall clock, for the whole request (see "Deadline" below)
 ```
 
 ```json
@@ -267,7 +267,24 @@ POST /v1/ensemble
 |---|---|
 | candidates | the request is routed like a chat request on the alias; the first `candidates` eligible deployments each answer it, one after another under normal admission. An explicit deployment id is refused (`422`): one model is not an ensemble |
 | `method: "select"` | `judges` deployments of the same alias — with a verified `json_schema` capability and, unless `allow_candidate_judges` is true, not among the candidates — each cast one schema-constrained ballot over the candidate labels (`A`, `B`, …). `policy` is `plurality`, `majority` or `unanimous`. The winning candidate's text is returned **verbatim** as `output_text`. A tie, an unmet threshold or only invalid ballots → `decided: false`, `output_text: null`; the gateway never breaks a tie |
-| `method: "synthesize"` | one deployment — `synthesizer` (an explicit deployment id) or, when omitted, the best-ranked eligible deployment for the synthesis prompt — writes a final answer from the request and the candidates. The response names it (`synthesized_by`) and says whether it was also a candidate |
+| `method: "synthesize"` | one deployment writes a final answer from the request and the candidates: the best-ranked deployment that is eligible under the alias for the synthesis prompt, or `synthesizer` — an explicit deployment id that must be **one of those eligible deployments**. The response names it (`synthesized_by`) and says whether it was also a candidate |
+
+**One set of rules for every stage.** Candidates, judges and the synthesiser are all ranked on the alias the
+caller named, through the ordinary routing filters. So `security.locality_mode`, health, capability and
+context checks and the alias's own restrictions (`deployments`, `require_tags`, `require_vision`) bind all
+three — an explicit `synthesizer` included. Naming a deployment outside the alias (or a remote one under
+`local_only`, or an unknown one) is refused with `422 synthesizer_not_eligible` and the reason; nothing is
+sent to it.
+
+**Routing hints are honoured or refused, never dropped.**
+
+| hint | disposition |
+|---|---|
+| `"modelsaar": {"profile": "quality" \| "balanced" \| "fast"}` | honoured: every stage is ranked with it; the decision record shows the profile |
+| `modelsaar.session`, `session_id`, configured session headers (`X-ModelSaar-Session`, `X-OpenWebUI-Chat-Id`, …) and body fields (`prompt_cache_key`) | `400 unsupported_routing_hint`: session affinity pins a conversation to one deployment, and an ensemble calls several by design |
+| any other key in `modelsaar` | `400 unsupported_routing_hint` |
+
+The hint is used for ranking only; it is never forwarded to a backend.
 
 The response always carries every candidate (`index`, `label`, `deployment`, `status` `ok` / `failed` /
 `skipped`, `text`, `finish_reason`, `error`), the ballots with each judge's deployment and validity, the
@@ -285,9 +302,26 @@ Failures are part of the result, not hidden:
 |---|---|
 | a candidate fails or returns nothing | listed as `failed` with the error code; the others continue |
 | fewer than `min_candidates` (default 2) answered | `424 ensemble_quorum_failed`, with the partial record |
-| the deadline passes | remaining candidates are `skipped` (`deadline`); a late judge is an invalid ballot |
+| the deadline passes | see "Deadline" below |
 | no eligible judge / synthesiser | `424 no_eligible_judge` / `no_eligible_synthesizer`, with the candidates |
+| `synthesizer` is not eligible under the alias | `422 synthesizer_not_eligible`, with the reason and the candidates; not dispatched |
 | tools, streaming, media, tool messages | `400` — a judge or synthesiser is shown the request as text, so the request must be text |
+
+**Deadline.** `deadline_s` is a wall-clock bound on the whole request, counted from its arrival. Every step
+runs against what is left of it: routing (ranking, tokenizer counts, an optional classifier call), each
+wait in the admission queue, and each upstream call.
+
+| when the deadline passes | what is reported | slot accounting |
+|---|---|---|
+| before a call is dispatched (including while it waits for admission) | candidate `skipped` / ballot invalid, error `deadline` | no slot is held; nothing reached the backend |
+| while a call is being answered | the call is cut: candidate `failed` / ballot invalid, error `deadline_in_flight` | the runtime may still be generating, so the slot becomes an *uncertain hold* for `admission.uncertain_hold_s` (as after an upstream timeout) and then frees. The circuit breaker is not charged: the backend did not fail |
+| during or before the synthesis, or while routing | `424 ensemble_deadline` with the candidates collected so far (`synthesized_by` names a synthesiser that was cut) | as above |
+| while an opt-in eviction ([lifecycle](lifecycle.md)) is making room for a call | the call is refused (`deadline`) and its slots are freed | the unload already started is **not** cancelled: it finishes, is confirmed against the runtime's listing and recorded as usual, so memory is never credited on an unconfirmed unload |
+
+The gateway answers at the deadline; it does not wait for a slow backend to finish. If too few candidates
+answered in time the answer is `424 ensemble_quorum_failed` with the partial record, as for any other
+candidate failure. The judge's ballot is limited by the free-text output budget
+(`max_output_tokens`, request or configuration), not by the closed-choice budget of `/v1/vote`.
 
 What this is and is not:
 
@@ -300,5 +334,7 @@ What this is and is not:
   labels, so a judge cannot return anything else.
 * Nothing is averaged, merged by rule, or substituted silently.
 
-Evidence: `tests/test_free_text_ensemble.py` (9, fixture models). Not run on real models.
+Evidence: `tests/test_free_text_ensemble.py` (14, fixture models, including a remote backend under
+`local_only`, a restricted alias, refused hints and a backend slower than the deadline) and
+`tests/test_auto_evict.py` (a deadline during an eviction). Not run on real models.
 

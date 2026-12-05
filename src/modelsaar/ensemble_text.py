@@ -73,8 +73,25 @@ def parse_request(body: dict[str, Any], cfg: FreeTextEnsembleConfig) -> dict[str
             raise _bad(f"{key} must be an integer {lo}..{hi} ({what})", key)
         return v
 
+    # Routing hints. Only what every stage can honour is accepted; nothing is accepted and dropped.
+    hints = body.get("modelsaar", {})
+    if not isinstance(hints, dict):
+        raise _bad("modelsaar must be an object", "modelsaar")
+    if "session" in hints:
+        raise _bad(
+            "modelsaar.session cannot be honoured by an ensemble: session affinity pins a conversation to one deployment, "
+            "and an ensemble calls several deployments by design. Remove the hint.",
+            "modelsaar.session", "unsupported_routing_hint",
+        )
+    if set(hints) - {"profile"}:
+        raise _bad(f"unsupported modelsaar hint(s) for an ensemble: {sorted(set(hints) - {'profile'})} (only 'profile' is honoured)", "modelsaar", "unsupported_routing_hint")
+    profile = hints.get("profile")
+    if profile is not None and profile not in ("quality", "balanced", "fast"):
+        raise _bad("modelsaar.profile must be quality, balanced or fast", "modelsaar.profile")
+
     n = integer("candidates", 2, 2, cfg.max_candidates, "pipelines.free_text_ensemble.max_candidates")
     out = {
+        "profile": profile,
         "model": body["model"],
         "messages": msgs,
         "request_text": request_text,
@@ -101,8 +118,18 @@ def parse_request(body: dict[str, Any], cfg: FreeTextEnsembleConfig) -> dict[str
             raise _bad("judges and policy belong to method 'select'", "judges")
         syn = body.get("synthesizer")
         if syn is not None and (not isinstance(syn, str) or "/" not in syn):
-            raise _bad("synthesizer must be an explicit deployment id (backend/model); omit it to use the best-ranked candidate deployment", "synthesizer")
+            raise _bad("synthesizer must be an explicit deployment id (backend/model) that is eligible under the request's alias; omit it to use the best-ranked eligible deployment", "synthesizer")
         out["synthesizer"] = syn
+    return out
+
+
+def routed(req: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
+    """``body`` as handed to the router for ranking: on the caller's alias, with the caller's profile hint.
+    Every stage (candidates, judges, synthesiser) is ranked this way, so the alias's restrictions and the
+    hint apply to all of them. The dispatched body never carries the hint."""
+    out = {**body, "model": req["model"]}
+    if req["profile"] is not None:
+        out["modelsaar"] = {"profile": req["profile"]}
     return out
 
 
