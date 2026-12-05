@@ -70,7 +70,7 @@ needs eviction, downloads and worker identity to exist first.
 
 ## E1 — Image and audio embeddings through Ollama's native API
 
-**Status: in review** (fixture-tested and independently exercised on the GX10 with Ollama 0.40.21, including a mixed batch). Operator guide: [pipelines.md](pipelines.md), "Image and audio embeddings through Ollama".
+**Status: merged, unreleased** (fixture-tested and independently exercised on the GX10 with Ollama 0.40.21, including a mixed batch). Operator guide: [pipelines.md](pipelines.md), "Image and audio embeddings through Ollama".
 
 **Why now:** Ollama 0.40.16 accepts `input` maps with `text`, `image` or `audio` on `POST /api/embed`
 (`api/types.go` of that tag; the public endpoint page still describes text only). The owner measured it on
@@ -92,7 +92,7 @@ Ollama's OpenAI-compatible `/v1/embeddings` remains text-only.
 
 ## E2 — Opt-in automatic eviction
 
-**Status: in review** (fixture-tested; `tests/test_auto_evict.py`). Operator guide:
+**Status: merged, unreleased** (fixture-tested; `tests/test_auto_evict.py`). Operator guide:
 [lifecycle.md](lifecycle.md), "Opt-in automatic eviction".
 
 * **Depends on:** managed lifecycle (0.2), F1.
@@ -126,7 +126,7 @@ Ollama's OpenAI-compatible `/v1/embeddings` remains text-only.
 
 ## E4 — Conversations API
 
-**Status: in review** (fixture-tested; `tests/test_conversations.py`). Reference:
+**Status: merged, unreleased** (fixture-tested; `tests/test_conversations.py`). Reference:
 [protocols.md](protocols.md), "Conversations API".
 
 * **Depends on:** the response store (0.2).
@@ -142,7 +142,7 @@ Ollama's OpenAI-compatible `/v1/embeddings` remains text-only.
 
 ## E5 — Free-text ensembles
 
-**Status: in review** (fixture-tested; `tests/test_free_text_ensemble.py`). Reference:
+**Status: merged, unreleased** (fixture-tested; `tests/test_free_text_ensemble.py`). Reference:
 [pipelines.md](pipelines.md), "Free-text ensembles".
 
 * **Depends on:** closed-choice voting and the judge pass (0.2).
@@ -202,7 +202,7 @@ Ollama's OpenAI-compatible `/v1/embeddings` remains text-only.
 
 ## E9 — Video and multimodal routes where Ollama has no transport
 
-* **Shipped in 0.2 (fixture only):** inline video to vLLM's documented `video_url` form; image, audio and
+* **Shipped in 0.2; subsequently exercised on real vLLM models ([run](live-runs/2026-12-05-gateway-capabilities/README.md#native-video-inference-and-video-embeddings-on-vllm)):** inline video to vLLM's documented `video_url` form; image, audio and
   video embedding items to vLLM's chat-style embeddings.
 * **E1** covers image and audio embeddings on Ollama. Video embeddings on Ollama stay unsupported until
   the runtime lists them.

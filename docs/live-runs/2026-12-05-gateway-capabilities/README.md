@@ -110,3 +110,35 @@ The clip was solid red for two seconds followed by solid blue for two seconds.
 Gateway code for both runs was `bf9eb7b`. The native requests were sent to the vLLM deployment.
 The separate Ollama still-frame workflow above uses a different protocol. These controls exercise
 the transports and contracts on these models; they provide no estimate of retrieval or task quality.
+
+## Reading a two-column document with an external detector
+
+The gateway sent a synthetic page to a local HTTP wrapper around Apple Vision text detection.
+The wrapper supplied four boxes in column-first order. ModelSaar cropped each box and sent the
+image to GLM-OCR on a private GX10 Ollama 0.40.21 worker. The test page was 904 × 260 pixels,
+SHA-256 `c8b089ad37b367e8f6e6fb9240b828678e4bb087694f6f4f0e0f59cdb12926c7`; the model
+manifest was `89d735dd9c07791953756edd275e5501464df61288b1cd5486c5c50c8c058b32`.
+The 200 response contained four recognised regions and zero skipped. The returned lines were
+`ORANGE 4271`, `GREEN 3852`, `PURPLE 8194`, and `BLUE 5630`, in that order. This run covers the
+operator-supplied HTTP layout path on one clean page.
+
+## Selecting or synthesising a free-text answer
+
+On development commit `a5d58c8`, three real GX10 deployments passed their schema probes.
+For a synthetic addition prompt, qwen3.8 and gemma4:31b produced two candidates. A separate
+qwen3-coder judge selected candidate A and the gateway returned its text verbatim. With
+synthesis explicitly selected, the named qwen3-coder model answered 12 using the two
+candidates. Both endpoints of the test returned HTTP 200. One arithmetic example verifies
+routing and provenance; it gives no estimate of a quality gain.
+
+## An embedding index through a worker outage
+
+Two private Ollama instances on the GX10 served the same all-minilm:latest manifest
+`1b226e2802dbb772b5fc32a58f103ca1804ef7501331012de126ab22f67475ef`. A second real model,
+all-minilm:33m, had digest `4f5da3bd944d9ad1cd3acc7d065ee54367a4c703f51fb6295bd8bc5007ed0c4a`.
+Both models produced 384-dimensional vectors for the same synthetic text. The first request to
+the pinned index used the primary worker. After stopping that worker and refreshing the gateway,
+the same request used the surviving replica and returned the identical vector (maximum absolute
+difference 0). With only the different same-width model present, the index returned HTTP 422.
+This covers new requests after rediscovery; an interrupted in-flight embedding was outside the test.
+The production model inventory matched before and after.
