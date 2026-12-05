@@ -49,6 +49,8 @@ class FakeModel:
     prompt_chars_per_token: float | None = None
     ps_size_vram_bytes: int | None = None
     behaviour: str = "ok"
+    # When set, non-streamed chat answers are a refusal: ``message.refusal`` carries this text, content is null.
+    refusal: str | None = None
     # Simulated per-token delay in seconds (for latency/perf tests).
     token_delay_s: float = 0.0
     remote: bool = False
@@ -498,6 +500,8 @@ class FakeBackend:
                     msg["tool_calls"] = ans["tool_calls"]
                     msg["content"] = None
                     finish = "tool_calls"
+                elif m.refusal:
+                    msg["content"], msg["refusal"] = None, m.refusal
                 return JSONResponse(
                     {
                         "id": rid,

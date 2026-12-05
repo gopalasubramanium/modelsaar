@@ -476,3 +476,58 @@ def test_a_long_stream_with_regular_frames_keeps_its_turn(fake):
     finally:
         fake.models["small:1b"].token_delay_s = 0.0
         g.gw.stop()
+
+
+def test_stored_output_items_keep_the_ids_the_response_carried(fake):
+    """The caller holds the ids of the response's output items; the conversation must know them under the
+    same ids (retrieve, delete, pagination cursor). Ids supplied by a caller on appended items are not kept."""
+    g = _gw(fake)
+    try:
+        cid = g.client.post("/v1/conversations", json={"items": [{**_user("hello"), "id": "msg_callerchosen"}]}).json()["id"]
+        r = g.client.post("/v1/responses", json={"model": "auto", "conversation": cid, "input": "Reply with a single word: ready"})
+        assert r.status_code == 200, r.text
+        out_ids = [it["id"] for it in r.json()["output"] if it["type"] in ("message", "function_call")]
+        items = g.client.get(f"/v1/conversations/{cid}/items", params={"order": "asc"}).json()["data"]
+        assert [i["id"] for i in items][-len(out_ids):] == out_ids and items[0]["id"] != "msg_callerchosen"
+        got = g.client.get(f"/v1/conversations/{cid}/items/{out_ids[0]}")
+        assert got.status_code == 200 and got.json()["content"][0]["text"] == "ready"
+        page = g.client.get(f"/v1/conversations/{cid}/items", params={"order": "desc", "after": out_ids[0]}).json()
+        assert [i["id"] for i in page["data"]] == [i["id"] for i in reversed(items[:-1])], "an output id is a valid cursor"
+        # Streaming: the ids in the terminal event are the stored ids too.
+        with g.client.stream("POST", "/v1/responses", json={"model": "auto", "conversation": cid, "input": "again", "stream": True}) as s:
+            done = [d for name, d in sse(s) if name == "response.completed"][0]["response"]
+        sid = [it["id"] for it in done["output"] if it["type"] == "message"][0]
+        assert g.client.get(f"/v1/conversations/{cid}/items/{sid}").status_code == 200
+        assert g.client.delete(f"/v1/conversations/{cid}/items/{out_ids[0]}").status_code == 200
+        assert g.client.get(f"/v1/conversations/{cid}/items/{out_ids[0]}").status_code == 404
+    finally:
+        g.gw.stop()
+
+
+def test_an_answer_that_cannot_be_replayed_is_not_stored(fake):
+    """A refusal part cannot be replayed as chat history. Stored, it would make every later turn of the
+    conversation fail; so the turn is refused visibly, with the refusal text, and nothing is stored."""
+    g = _gw(fake)
+    try:
+        cid = g.client.post("/v1/conversations", json={"items": [_user("hello")]}).json()["id"]
+        for m in fake.models.values():
+            m.refusal = "I can't help with that."
+        # Outside a conversation the refusal is an ordinary answer.
+        r = g.client.post("/v1/responses", json={"model": "auto", "input": "do it"})
+        assert r.status_code == 200 and r.json()["output"][-1]["content"] == [{"type": "refusal", "refusal": "I can't help with that."}]
+        r = g.client.post("/v1/responses", json={"model": "auto", "conversation": cid, "input": "do it"})
+        err = r.json()["error"]
+        assert r.status_code == 422 and err["code"] == "conversation_output_not_replayable", r.text
+        assert "I can't help with that." in err["message"] and "unchanged" in err["message"]
+        items = g.client.get(f"/v1/conversations/{cid}/items", params={"order": "asc"}).json()["data"]
+        assert len(items) == 1, "neither the input nor the refusal joined the conversation"
+        # The turn was released and the conversation still works.
+        for m in fake.models.values():
+            m.refusal = None
+        r = g.client.post("/v1/responses", json={"model": "auto", "conversation": cid, "input": "Reply with a single word: ready"})
+        assert r.status_code == 200, r.text
+        assert len(g.client.get(f"/v1/conversations/{cid}/items").json()["data"]) == 3
+    finally:
+        for m in fake.models.values():
+            m.refusal = None
+        g.gw.stop()

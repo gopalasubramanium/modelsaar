@@ -33,6 +33,7 @@ of types the Responses translation cannot replay (files, audio, encrypted reason
 from __future__ import annotations
 
 import json
+import re
 import time
 import uuid
 from collections.abc import Iterator
@@ -54,6 +55,7 @@ CREATE INDEX IF NOT EXISTS conversation_items_conv ON conversation_items (conver
 # Item types that can be stored: exactly what the Responses translation can replay as chat history.
 REPLAYABLE = ("message", "function_call", "function_call_output")
 _PREFIX = {"message": "msg", "function_call": "fc", "function_call_output": "fco"}
+_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 
 class ConversationError(Exception):
@@ -146,10 +148,14 @@ class ConversationStore:
         self._q("UPDATE conversations SET expires_at=? WHERE id=?", (time.time() + self.cfg.ttl_s, cid))
 
     # ------------------------------------------------------------------ #
-    def normalise(self, items: Any, where: str = "items") -> list[dict[str, Any]]:
+    def normalise(self, items: Any, where: str = "items", keep_ids: bool = False) -> list[dict[str, Any]]:
         """Validate items for storage and give each one an id. Only replayable types; bounded size.
         Whether the *content* of an item can be replayed is checked by the caller with the Responses
-        translation (the one definition of what a history may contain)."""
+        translation (the one definition of what a history may contain).
+
+        ``keep_ids`` is for the gateway's own response output: those items already carry the ids the
+        caller was given in the response, and the stored item must be the same object under the same id
+        (retrievable, deletable, usable as a pagination cursor). Ids supplied by a caller are never kept."""
         if not isinstance(items, list):
             raise ConversationError(f"{where} must be a list of items", 400, "invalid_request_error", where)
         out: list[dict[str, Any]] = []
@@ -166,7 +172,8 @@ class ConversationStore:
                 )  # fmt: skip
             item = {k: v for k, v in it.items() if k not in ("id", "status")}
             item["type"] = t
-            item["id"] = f"{_PREFIX[t]}_{uuid.uuid4().hex[:24]}"
+            own = it.get("id") if keep_ids else None
+            item["id"] = own if isinstance(own, str) and _ID.fullmatch(own) else f"{_PREFIX[t]}_{uuid.uuid4().hex[:24]}"
             size = stored_bytes(encode_item(item))  # the bytes that would be stored, not a character count
             if size > self.cfg.max_item_bytes:
                 raise ConversationError(

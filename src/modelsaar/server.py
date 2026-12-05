@@ -1245,7 +1245,19 @@ async def _translated_endpoint(request: Request, protocol: str) -> Response:
                     if conv_id:
                         # The turn joins the conversation only when it produced a response: its input items,
                         # then the output items the gateway can replay (reasoning items are not stored).
-                        out_items = cstore.normalise([it for it in resp_obj.get("output") or [] if isinstance(it, dict) and it.get("type") in REPLAYABLE], "output")
+                        # They keep the ids the response carries, so a stored item is the object the caller was given.
+                        out_items = cstore.normalise([it for it in resp_obj.get("output") or [] if isinstance(it, dict) and it.get("type") in REPLAYABLE], "output", keep_ids=True)
+                        try:
+                            # The same replay contract as for appended items: a turn whose output could not be
+                            # replayed (a refusal part) would make every later turn of the conversation fail.
+                            responses_to_chat({"model": "conversation", "input": [{k: v for k, v in it.items() if k != "id"} for it in out_items]})
+                        except ProtocolError as e:
+                            refusal = next((p.get("refusal") for it in out_items for p in it.get("content") or [] if isinstance(p, dict) and p.get("type") == "refusal"), None)
+                            raise ConversationError(
+                                f"the answer cannot be replayed as conversation history ({e.message}); the turn was not stored and conversation {conv_id!r} is unchanged"
+                                + (f". The model's refusal: {str(refusal)[:2000]}" if refusal else ""),
+                                422, "conversation_output_not_replayable", "conversation",
+                            ) from None
                         if turn is None:
                             raise ConversationError(f"this response no longer holds its turn on conversation {conv_id!r}; it was not stored", 409, "conversation_turn_lost", "conversation")
                         # One transaction, and only while this request still owns the turn.
