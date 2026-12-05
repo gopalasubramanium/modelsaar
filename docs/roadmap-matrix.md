@@ -61,6 +61,8 @@ official SDKs) on one model. The rows below distinguish hardware checks from fix
 | R13 | PyPI package and container image | **Published 0.2.0** | Both [PyPI distributions](https://pypi.org/project/modelsaar/0.2.0/) verified by checksum. Fresh virtual-environment install passed. Anonymous container pull and CLI startup passed on the ARM64 GX10. The public image index also includes Linux amd64. | [Release workflow](https://github.com/gopalasubramanium/modelsaar/actions/runs/47398483224) |
 | R14 | Stable release, installer and production rollout | **Deployed 0.2.0 on 2026-12-05** | The public installer pinned `31b8dc68`. The systemd service ran that revision with its existing configuration and keys. Authenticated chat, a follow-up with reasoning history after probing continuation, OpenAI Responses and Anthropic Messages all returned answers. A direct native tool request produced a structured call, and the gateway returned the correct opening time after receiving a synthetic tool result. Both client-shaped replays used the API directly. | Rollback rehearsed with the previous revision. [Tagged source and release notes](https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0) |
 
+On development commit `b105a1ac`, both translated APIs streamed a native function call with valid JSON arguments and included the client’s fresh tool result in the final answer. [Four-request hardware check](live-runs/2026-12-05-gateway-capabilities/README.md#streamed-function-calls-through-responses-and-messages).
+
 ## 3. Limitations work and the expanded roadmap (after 0.2.0; unreleased)
 
 Tracking issue [#32](https://github.com/gopalasubramanium/modelsaar/issues/32); design, order and testable
