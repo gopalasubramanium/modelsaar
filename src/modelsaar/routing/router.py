@@ -498,10 +498,14 @@ class Router:
                     dec.classifier = {"used": False, "status": "skipped", "note": "classifier deployment at capacity"}
                 if reservation is not None:
                     out = None
+                    cancelled = False
                     try:
                         out = await self.classifier.classify(self.adapters[cdep.backend_id], cdep, body, req)
+                    except asyncio.CancelledError:
+                        cancelled = True  # the caller's deadline or a disconnect cut the call in flight
+                        raise
                     finally:
-                        if out is not None and out.status == "timeout":
+                        if cancelled or (out is not None and out.status == "timeout"):
                             # The classifier may still be generating: hold its slot as uncertain.
                             await reservation.mark_uncertain()
                         else:

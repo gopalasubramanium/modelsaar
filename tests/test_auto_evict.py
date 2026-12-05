@@ -405,3 +405,38 @@ def test_a_listing_older_than_the_unload_is_not_confirmation(efake):
     finally:
         efake.ps_fail = False
         g.gw.stop()
+
+
+def test_a_callers_deadline_refuses_the_request_but_never_cuts_an_unload_half_way(efake):
+    """An acquisition with a wall-clock deadline (a free-text ensemble stage) that needs an eviction slower
+    than the time left: the request is refused at its deadline and its slots are freed, while the unload
+    that was started finishes on its own and is confirmed and recorded as usual."""
+    from modelsaar.routing.admission import AdmissionRejected
+
+    efake.models["plain:3b"].behaviour = "slow"  # its unload takes ~0.6 s
+    g = _gw(efake, auto_evict=True)
+    try:
+        assert chat(g, "ollama/small:1b", "hi").status_code == 200  # plain:3b is now the least recently used
+        adm = g.gw.router.admission
+        dep = g.gw.router.registry.get("ollama/mid:2b")
+
+        async def run():
+            t0 = time.monotonic()
+            with pytest.raises(AdmissionRejected, match="deadline passed while making room"):
+                await adm.acquire(dep, deadline=time.monotonic() + 0.2)
+            return time.monotonic() - t0
+
+        waited = g.gw.run(run())
+        assert 0.15 <= waited < 0.55, waited
+        assert all(v["active"] == 0 for v in adm.stats().values()), "the refused request holds nothing"
+        deadline = time.time() + 5
+        while time.time() < deadline and not any(h["operation"] == "evict" for h in g.admin.get("/admin/lifecycle").json()["history"]):
+            time.sleep(0.05)
+        hist = [(h["operation"], h["deployment"], h["outcome"]) for h in g.admin.get("/admin/lifecycle").json()["history"]]
+        assert hist == [("unload", "ollama/plain:3b", "ok"), ("evict", "ollama/plain:3b", "ok")], "the unload ran to its confirmed end"
+        assert efake.models["plain:3b"].loaded is False and _unloads(efake) == ["plain:3b"]
+        r = chat(g, "ollama/mid:2b", "hi")
+        assert r.status_code == 200 and _unloads(efake) == ["plain:3b"], "the room that was made is used; nothing else is unloaded"
+    finally:
+        efake.models["plain:3b"].behaviour = "ok"
+        g.gw.stop()

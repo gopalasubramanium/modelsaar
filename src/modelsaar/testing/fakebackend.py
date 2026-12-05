@@ -444,7 +444,7 @@ class FakeBackend:
         name = body.get("model")
         m = self.models.get(name)
         with self._lock:
-            self.requests.append({"model": name, "stream": bool(body.get("stream")), "has_tools": bool(body.get("tools")), "fields": sorted(body.keys()), "roles": [x.get("role") for x in body.get("messages") or [] if isinstance(x, dict)]})
+            self.requests.append({"model": name, "stream": bool(body.get("stream")), "has_tools": bool(body.get("tools")), "fields": sorted(body.keys()), "roles": [x.get("role") for x in body.get("messages") or [] if isinstance(x, dict)], "max_tokens": body.get("max_tokens")})
         if not m:
             return JSONResponse({"error": {"message": f"model '{name}' not found", "type": "not_found"}}, status_code=404)
         if m.behaviour == "error_500":

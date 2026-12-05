@@ -511,10 +511,34 @@ class EnsembleConfig(StrictModel):
     max_output_tokens: int = Field(default=1024, ge=16, le=8192)
 
 
+class FreeTextEnsembleConfig(StrictModel):
+    """Opt-in free-text ensembles (``POST /v1/ensemble``; ensemble_text.py). Off by default. Candidates from
+    distinct deployments, then an explicit ``select`` (closed-choice vote by judges) or ``synthesize`` (one
+    named deployment) step. Every bound here is a hard limit on one request."""
+
+    enabled: bool = False
+    max_candidates: int = Field(default=3, ge=2, le=5)
+    max_judges: int = Field(default=3, ge=1, le=5)
+    max_output_tokens: int = Field(default=1024, ge=16, le=8192)
+    max_request_chars: int = Field(default=20_000, ge=100, le=400_000)
+    # Wall-clock budget for the whole request; a candidate not started before it runs out is reported as skipped.
+    deadline_s: float = Field(default=300.0, gt=0, le=3600)
+
+
+class VideoFramesConfig(StrictModel):
+    enabled: bool = False
+    frames: int = Field(default=4, ge=2, le=12)
+    max_seconds: float = Field(default=15, gt=0, le=30)
+    max_bytes: int = Field(default=8 * 1024 * 1024, ge=1024, le=16 * 1024 * 1024)
+    timeout_s: float = Field(default=8, gt=0, le=30)
+
+
 class PipelinesConfig(StrictModel):
+    video_frames: VideoFramesConfig = VideoFramesConfig()
     guardrail: GuardrailPipelineConfig = GuardrailPipelineConfig()
     ocr: OcrPipelineConfig = OcrPipelineConfig()
     ensemble: EnsembleConfig = EnsembleConfig()
+    free_text_ensemble: FreeTextEnsembleConfig = FreeTextEnsembleConfig()
 
 
 class Config(StrictModel):

@@ -84,3 +84,29 @@ The published template takes its criterion in the first system message. The old 
 a second judging instruction and missed the positive control in a diagnostic run. The corrected
 gateway preserved the judged turn. These controls verify transport and criterion selection.
 Safety accuracy on real traffic and guardrail ensembles require separate measurements.
+
+## Explicit video frame sampling
+
+A private Mac gateway decoded two synthetic two-second MPEG-4 clips, sampled two frames and
+sent the images in order to the GX10 `qwen3.8:latest` through Ollama 0.40.21 (model digest
+`aaee06c39dcf2437cde036998d960e1fc1494b8191be7cc9657d01e509097813`). Red then blue returned
+“red, blue”; reversing the colors returned “blue, red”. Both gateway requests returned HTTP 200
+and `X-ModelSaar-Video-Frames: 2`. The native request to the same Ollama deployment returned 422.
+These checks establish ordered still-image sampling for this configuration. Audio and motion between
+the sampled frames are outside this mode. Production model tags and digests matched before and after.
+
+## Native video inference and video embeddings on vLLM
+
+Two private vLLM servers were tested in sequence on the GX10. Both received the same synthetic,
+3,277-byte inline MPEG-4 clip through the ModelSaar gateway. Its SHA-256 was
+`9eb6576c0f227ab6cdbf3b989f1e2f2d749da333421630a37984b79b777d558f`.
+The clip was solid red for two seconds followed by solid blue for two seconds.
+
+| Gateway request | Official model revision | Result |
+| --- | --- | --- |
+| Chat with one native `video_url` part | Qwen2.5-VL-3B-Instruct, `66285546d2b821cf421d4f5eb2576359d3770cd3` | 200. “The first color is red, and the last color is blue.” |
+| Embeddings with one video item | Qwen3-VL-Embedding-2B, `9f2f7e710d6d81056aa5c0a4f04764fec6bb7bda` | 200. The caller used a video-enabled alias with one pinned model identity. One 2,048-dimensional vector was returned; its L2 norm was 0.99999992. |
+
+Gateway code for both runs was `bf9eb7b`. The native requests were sent to the vLLM deployment.
+The separate Ollama still-frame workflow above uses a different protocol. These controls exercise
+the transports and contracts on these models; they provide no estimate of retrieval or task quality.
