@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## 1.1.0
+
+Two additions, both backward compatible; a 1.0 configuration runs unchanged. An admin console shows
+what the gateway is doing and why each request went where it went, and research requests are recognised
+and ranked on evidence you import. [Release notes](docs/releases/v1.1.0.md) ·
+[upgrading from 1.0 and rolling back](docs/stable-contract.md#2-upgrading).
 
 * **Admin console at `/admin/ui`** with three views ([docs](docs/admin-console.md)). *Dashboard*: health
   with its reasons, the running version and — only when the installation proves it — the commit, request,
