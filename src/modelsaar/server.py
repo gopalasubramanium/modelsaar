@@ -29,6 +29,7 @@ from starlette.routing import Route
 from . import __version__
 from .adapters.base import AdapterError, UpstreamResponse, UpstreamStream
 from .config import Config
+from .conversations import REPLAYABLE, ConversationError, ConversationStore
 from .learning import LearningError, feedback_binding
 from .lifecycle import LifecycleError
 from .pipelines import (
@@ -65,6 +66,7 @@ from .protocol.responses import (
     ResponsesStreamTranslator,
     chat_to_response,
     error_to_responses,
+    input_as_items,
     responses_to_chat,
 )
 from .protocol.sse import SSEParser, StreamObserver, rewrite_model_field
@@ -93,6 +95,7 @@ class GatewayState:
         self.video_decoder = asyncio.Lock()
         self._bg: list[asyncio.Task] = []
         self.response_store = ResponseStore(store, cfg.protocols.responses_store)
+        self.conversations = ConversationStore(store, cfg.protocols.conversations, self.response_store.enabled)
         self.loop: asyncio.AbstractEventLoop | None = None
 
 
@@ -1153,18 +1156,26 @@ async def unsupported_protocol(request: Request) -> Response:
 # --------------------------------------------------------------------------- #
 # Protocol translations: Responses (stateless subset) and Anthropic Messages
 # --------------------------------------------------------------------------- #
-async def _translated_stream(inner: AsyncIterator[bytes], translator: Any, on_done: Any = None) -> AsyncIterator[bytes]:
+async def _translated_stream(inner: AsyncIterator[bytes], translator: Any, on_done: Any = None, on_close: Any = None, on_tick: Any = None) -> AsyncIterator[bytes]:
     """Re-encode the gateway's own validated chat SSE as another protocol's events. The inner iterator is
     ``_relay``: it owns commitment, occupancy and decision recording; a client disconnect or cancellation
     propagates into it unchanged."""
     parser = SSEParser()
     try:
         async for chunk in inner:
+            if on_tick is not None:
+                on_tick()  # a sign of life: a long stream keeps its conversation turn
             for ev in parser.feed(chunk):
                 if ev.kind == "done":
                     frames = translator.finish()
                     if frames and on_done is not None and not getattr(translator, "failed", False):
-                        on_done(translator.resp)  # persist before the terminal event is sent
+                        try:
+                            on_done(translator.resp)  # persist before the terminal event is sent
+                        except (ResponseStoreError, ConversationError) as e:
+                            # The answer exists but its state could not be committed: the stream must not end
+                            # as "completed" — the terminal event says what happened instead.
+                            log.warning("streamed response not stored: %s", e.message)
+                            frames = [*frames[:-1], *translator.store_failed(e.code, e.message)]
                     for frame in frames:
                         yield frame
                     continue
@@ -1175,6 +1186,8 @@ async def _translated_stream(inner: AsyncIterator[bytes], translator: Any, on_do
                 for frame in frames:
                     yield frame
     finally:
+        if on_close is not None:
+            on_close()  # e.g. the conversation's turn lock: released however the stream ends
         aclose = getattr(inner, "aclose", None)
         if aclose:
             await aclose()
@@ -1193,15 +1206,37 @@ async def _translated_endpoint(request: Request, protocol: str) -> Response:
         to_chat, from_chat, translator_cls = messages_to_chat, chat_to_message, MessagesStreamTranslator
         err = error_to_anthropic
     rstore = state.response_store if protocol == "responses" else None
+    cstore = state.conversations if protocol == "responses" else None
     req_headers = dict(request.headers)
     save = None
+    turn: tuple[str, str] | None = None  # (conversation id, turn token) while this request holds the turn
+
+    def end_turn() -> None:
+        nonlocal turn
+        if turn is not None and cstore is not None:
+            cstore.end_turn(*turn)
+            turn = None
+
     try:
         caller = _require_caller(state, request)
         body = await _read_json(request, state.cfg.server.max_request_bytes)
         if rstore is not None and rstore.enabled:
-            chat_body, ctx = to_chat(body, stateful=True)
+            chat_body, ctx = to_chat(body, stateful=True, conversations=bool(cstore and cstore.enabled))
             notes = ctx.setdefault("notes", [])
             root = None
+            if ctx.get("conversation"):
+                cid = ctx["conversation"]
+                # What this turn will add: its input items now (validated before any work) and its output later.
+                turn_items = cstore.normalise(input_as_items(body.get("input")), "input")
+                cstore.room(cid, caller, len(turn_items) + 1)
+                turn = (cid, cstore.begin_turn(cid, caller))
+                stored = cstore.all_items(cid, caller)
+                history = responses_to_chat({"model": body["model"], "input": stored})[1]["input_messages"] if stored else []
+                sysmsgs = [m for m in chat_body["messages"][:1] if m["role"] == "system" and body.get("instructions") is not None]
+                chat_body["messages"] = [*sysmsgs, *history, *ctx["input_messages"]]
+                notes.append(f"conversation {cid}: {len(stored)} stored item(s) replayed as history, unmodified")
+                req_headers["x-modelsaar-session"] = f"conversation:{cid}"
+                ctx.setdefault("response_id", "resp_" + uuid.uuid4().hex[:24])
             if ctx["previous_response_id"]:
                 history, root = rstore.history(ctx["previous_response_id"], caller)
                 sysmsgs = [m for m in chat_body["messages"][:1] if m["role"] == "system" and body.get("instructions") is not None]
@@ -1211,35 +1246,53 @@ async def _translated_endpoint(request: Request, protocol: str) -> Response:
                 # One conversation chain = one affinity session (keyed by the chain's first response id), so
                 # follow-up turns prefer the deployment that answered before. Hard filters still apply.
                 ctx["response_id"] = "resp_" + uuid.uuid4().hex[:24]
-                req_headers["x-modelsaar-session"] = f"resp-chain:{root or ctx['response_id']}"
-            if ctx["store"]:
+                if not ctx.get("conversation"):  # a conversation is its own affinity session
+                    req_headers["x-modelsaar-session"] = f"resp-chain:{root or ctx['response_id']}"
+            if ctx["store"] or ctx.get("conversation"):
+                store_response, conv_id = bool(ctx["store"]), ctx.get("conversation")
 
                 def save(resp_obj: dict[str, Any], dep: str | None = None) -> None:
-                    rstore.save(caller, resp_obj, ctx["input_messages"], ctx["previous_response_id"], dep)
+                    if conv_id:
+                        # The turn joins the conversation only when it produced a response: its input items,
+                        # then the output items the gateway can replay (reasoning items are not stored).
+                        out_items = cstore.normalise([it for it in resp_obj.get("output") or [] if isinstance(it, dict) and it.get("type") in REPLAYABLE], "output")
+                        if turn is None:
+                            raise ConversationError(f"this response no longer holds its turn on conversation {conv_id!r}; it was not stored", 409, "conversation_turn_lost", "conversation")
+                        # One transaction, and only while this request still owns the turn.
+                        cstore.commit_turn(conv_id, caller, turn[1], [*turn_items, *out_items])
+                    if store_response:
+                        rstore.save(caller, resp_obj, ctx["input_messages"], ctx["previous_response_id"], dep)
 
         else:
             chat_body, ctx = to_chat(body)
         req = parse_chat_request(chat_body)
     except ProtocolError as e:
+        end_turn()
         state.requests_failed += 1
         return _json(e.status, err(e.status, e.body()))
-    except ResponseStoreError as e:
+    except (ResponseStoreError, ConversationError) as e:
+        end_turn()
         state.requests_failed += 1
         return _json(e.status, error_body(e.message, code=e.code, param=e.param))
-    resp = await _chat_core(state, router, caller, req_headers, chat_body, req, protocol=protocol, protocol_notes=ctx.get("notes"))
+    try:
+        resp = await _chat_core(state, router, caller, req_headers, chat_body, req, protocol=protocol, protocol_notes=ctx.get("notes"))
+    except BaseException:
+        end_turn()
+        raise
     keep = {k: v for k, v in resp.headers.items() if k.lower().startswith("x-modelsaar-") or k.lower() == "retry-after"}
     if isinstance(resp, StreamingResponse):
         on_done = None
         if save is not None:
 
             def on_done(resp_obj: dict[str, Any]) -> None:
-                try:
-                    save(resp_obj, keep.get("x-modelsaar-deployment"))
-                except ResponseStoreError as e:
-                    log.warning("response not stored: %s", e.message)
+                save(resp_obj, keep.get("x-modelsaar-deployment"))  # a failure ends the stream as response.failed
+
+        def tick() -> None:
+            if turn is not None and cstore is not None:
+                cstore.renew_turn(*turn)
 
         return StreamingResponse(
-            _translated_stream(resp.body_iterator, translator_cls(ctx), on_done),
+            _translated_stream(resp.body_iterator, translator_cls(ctx), on_done, end_turn, tick if turn is not None else None),
             status_code=200,
             media_type="text/event-stream",
             headers={**keep, "Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
@@ -1247,16 +1300,18 @@ async def _translated_endpoint(request: Request, protocol: str) -> Response:
     try:
         payload = json.loads(bytes(resp.body))
     except Exception:  # noqa: BLE001 - never forward an unparsed body under another protocol's name
+        end_turn()
         payload = error_body("gateway produced an unreadable response", code="internal_error")
         return _json(500, err(500, payload), keep)
     if resp.status_code != 200:
+        end_turn()
         return _json(resp.status_code, err(resp.status_code, payload), keep)
     try:
         out = from_chat(payload, ctx)
         if save is not None:
             try:
                 save(out, keep.get("x-modelsaar-deployment"))
-            except ResponseStoreError as e:
+            except (ResponseStoreError, ConversationError) as e:
                 return _json(e.status, error_body(e.message, code=e.code), keep)
         return _json(200, out, keep)
     except ValueError as e:
@@ -1269,6 +1324,8 @@ async def _translated_endpoint(request: Request, protocol: str) -> Response:
         )
         return _json(502, err(502, bad), keep)
 
+    finally:
+        end_turn()
 
 async def responses_endpoint(request: Request) -> Response:
     return await _translated_endpoint(request, "responses")
@@ -1292,6 +1349,69 @@ async def stored_response(request: Request) -> Response:
         if obj is not None:
             return _json(200, obj)
     return _json(404, error_body(f"response {rid!r} was not found for this API key", code="response_not_found", param="response_id"))
+
+
+async def conversations_endpoint(request: Request) -> Response:
+    """The Conversations API (opt-in; conversations.py). Every operation is scoped to the calling API key:
+    a conversation of another key is ``404``. Disabled → ``501`` as before."""
+    state: GatewayState = request.app.state.gw
+    cs = state.conversations
+    if not cs.enabled:
+        return await unsupported_protocol(request)
+    p, method = request.path_params, request.method
+    cid, item_id, items_route = p.get("conversation_id"), p.get("item_id"), request.url.path.rstrip("/").endswith("/items") or "item_id" in p
+    try:
+        caller = _require_caller(state, request)
+        body = await _read_json(request, state.cfg.server.max_request_bytes) if method == "POST" else {}
+        if not isinstance(body, dict):
+            raise ConversationError("the request body must be a JSON object", 400, "invalid_request_error")
+
+        def replayable(items: list[dict[str, Any]]) -> None:
+            # The one definition of what a history may contain: the Responses input translation.
+            if items:
+                responses_to_chat({"model": "conversation", "input": [{k: v for k, v in it.items() if k != "id"} for it in items]})
+
+        if cid is None:  # POST /v1/conversations
+            if set(body) - {"items", "metadata"}:
+                raise ConversationError(f"unsupported field(s): {sorted(set(body) - {'items', 'metadata'})}", 400, "invalid_request_error")
+            items = cs.normalise(body.get("items") or [], "items")
+            replayable(items)
+            return _json(200, cs.create(caller, body.get("metadata"), items))
+        if not items_route:
+            if method == "GET":
+                return _json(200, cs.get(cid, caller))
+            if method == "DELETE":
+                return _json(200, cs.delete(cid, caller))
+            if set(body) - {"metadata"}:
+                raise ConversationError("only metadata can be updated", 400, "invalid_request_error")
+            return _json(200, cs.update(cid, caller, body.get("metadata")))
+        if item_id is not None:
+            return _json(200, cs.get_item(cid, caller, item_id) if method == "GET" else cs.delete_item(cid, caller, item_id))
+        if method == "POST":
+            if set(body) - {"items"} or not body.get("items"):
+                raise ConversationError("items (a non-empty list) is required", 400, "invalid_request_error", "items")
+            if len(body["items"]) > 20:
+                raise ConversationError("at most 20 items per request", 400, "invalid_request_error", "items")
+            items = cs.normalise(body["items"], "items")
+            # The whole history must still be replayable in order. The check reads the stored items; the append
+            # itself is atomic and is refused while a turn is running, so the history it was checked against
+            # is the history it is added to (no suspension point between the two in this handler).
+            replayable([*cs.all_items(cid, caller), *items])
+            added = cs.append(cid, caller, items)
+            return _json(200, {"object": "list", "data": added, "first_id": added[0]["id"], "last_id": added[-1]["id"], "has_more": False})
+        q = request.query_params
+        try:
+            limit = int(q.get("limit", "20"))
+        except ValueError:
+            limit = 0
+        order = q.get("order", "desc")
+        if not 1 <= limit <= 100 or order not in ("asc", "desc"):
+            raise ConversationError("limit must be 1..100 and order asc or desc", 400, "invalid_request_error")
+        return _json(200, cs.list_items(cid, caller, limit, q.get("after"), order))
+    except ProtocolError as e:
+        return _json(e.status, e.body())
+    except ConversationError as e:
+        return _json(e.status, error_body(e.message, code=e.code, param=e.param))
 
 
 async def messages_endpoint(request: Request) -> Response:
@@ -1530,6 +1650,10 @@ def build_app(cfg: Config, router: Router, auth: Auth, store: Store | None) -> S
             Route("/v1/responses", responses_endpoint, methods=["POST"]),
             Route("/v1/responses/{response_id}", stored_response, methods=["GET", "DELETE"]),
             Route("/v1/responses/{rest:path}", unsupported_protocol, methods=["GET", "POST", "DELETE"]),
+            Route("/v1/conversations", conversations_endpoint, methods=["POST"]),
+            Route("/v1/conversations/{conversation_id}", conversations_endpoint, methods=["GET", "POST", "DELETE"]),
+            Route("/v1/conversations/{conversation_id}/items", conversations_endpoint, methods=["GET", "POST"]),
+            Route("/v1/conversations/{conversation_id}/items/{item_id}", conversations_endpoint, methods=["GET", "DELETE"]),
             Route("/v1/messages", messages_endpoint, methods=["POST"]),
             Route("/v1/messages/{rest:path}", unsupported_protocol, methods=["GET", "POST"]),
             Route("/v1/completions", unsupported_protocol, methods=["POST"]),
