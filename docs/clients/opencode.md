@@ -2,7 +2,7 @@
 
 Verified against opencode.ai/docs (updated Oct 8 2026), opencode.ai/v2/docs, the live config schema
 and the `dev` source on 2026-10-11 (sources in [research/clients-2026-10-11.md](../research/clients-2026-10-11.md), §3).
-Test status: configuration keys **documented**; live OpenCode tool round trip **NOT RUN** in this build.
+OpenCode 2.3.0 on macOS completed a file-read tool round trip through ModelSaar and a real GX10 Ollama deployment on 2026-12-05. The V1 guide remains documentation-level. [Run record](../live-runs/2026-12-05-agent-clients/README.md)
 
 **Never mix the two schemas.** `modelsaar client-config opencode` emits V1; `opencode-v2` emits V2;
 `--apply` refuses to write a V1 block into a V2 file and vice versa.
@@ -51,15 +51,14 @@ Top-level **`providers`** (plural); `package`, `settings`, `env`, model `capabil
       "package": "@opencode/ai/providers/openai-compatible",
       "settings": { "baseURL": "http://127.0.0.1:8484/v1" },
       "models": {
-        "auto": { "name": "ModelSaar auto", "capabilities": { "tools": true, "input": ["text"], "output": ["text"] } }
+        "auto": { "name": "ModelSaar auto", "limit": { "context": 32768, "output": 8192 }, "capabilities": { "tools": true, "input": ["text"], "output": ["text"] } }
       }
     }
   }
 }
 ```
 
-(`limit` sub-keys for V2 were not shown in the fetched docs; omit them unless your schema validator
-accepts them.)
+Use the limits from `modelsaar client-config opencode-v2` for each alias. OpenCode can reserve 32,000 output tokens when the limit is omitted. That can exceed a local deployment’s served context before it reads the prompt. [OpenCode configuration schema](https://opencode.ai/config.json)
 
 ## Session continuity
 

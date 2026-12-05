@@ -1,8 +1,7 @@
 # NousResearch Hermes Agent → ModelSaar
 
 Verified against hermes-agent.nousresearch.com docs and `cli-config.yaml.example` on 2026-10-11
-(sources in [research/clients-2026-10-11.md](../research/clients-2026-10-11.md), §4). Test status:
-configuration keys **documented**; live Hermes tool round trip **NOT RUN** in this build.
+(sources in [research/clients-2026-10-11.md](../research/clients-2026-10-11.md), §4). Hermes Agent 0.22.0 on macOS completed a file-read tool round trip on a real GX10 Ollama model. A thinking model may require the `continuation` probe for the tool-result turn. Hermes can also make secondary requests requiring `json_schema`. Run `modelsaar probe <deployment-id> --which continuation json_schema` and read both outcomes. [Run record](../live-runs/2026-12-05-agent-clients/README.md)
 
 Generate the snippet: `modelsaar client-config hermes` (`--apply` merges into `~/.hermes/config.yaml`
 with a backup, preserving unrelated keys).

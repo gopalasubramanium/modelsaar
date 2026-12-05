@@ -155,6 +155,12 @@ def test_client_config_generation_and_idempotent_apply(tmp_path: Path):
     assert not res2["changed"], "idempotent"
     with pytest.raises(ValueError):
         apply_patch("opencode-v2", t, oc, dry_run=False)  # never mix V1/V2
+    v2_file = tmp_path / "v2.json"
+    v2_target = ClientTarget(t.gateway_url, aliases=[AliasInfo("auto", 24576, True, False), AliasInfo("auto-fast", 2048, False, False)])
+    apply_patch("opencode-v2", v2_target, v2_file, dry_run=False)
+    models = json.loads(v2_file.read_text())["providers"]["modelsaar"]["models"]
+    assert models["auto"]["limit"] == {"context": 24576, "output": 6144}
+    assert models["auto-fast"]["limit"] == {"context": 2048, "output": 512}
     hz = tmp_path / "config.yaml"
     hz.write_text("model:\n  default: foo\nother: 1\n")
     res = apply_patch("hermes", t, hz, dry_run=False)

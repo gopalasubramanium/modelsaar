@@ -2,8 +2,7 @@
 
 Verified against docs.openclaw.ai on 2026-10-11 (sidebar release v2026.9.9; sources in
 [research/clients-2026-10-11.md](../research/clients-2026-10-11.md), §2). OpenClaw is the project
-formerly released as Warelay → Clawdbot → Moltbot (renamed OpenClaw 2026-01-30). Test status:
-configuration keys **documented**; live OpenClaw tool round trip **NOT RUN** in this build.
+formerly released as Warelay → Clawdbot → Moltbot (renamed OpenClaw 2026-01-30). OpenClaw 2026.12.3 completed a local file-read tool round trip with ModelSaar on macOS and Ollama on the GX10 on 2026-12-05. [Run record](../live-runs/2026-12-05-agent-clients/README.md)
 
 Generate the snippet: `modelsaar client-config openclaw` (`--apply` merges into
 `~/.openclaw/openclaw.json` with a backup when the file is plain JSON; JSON5 files with comments must
