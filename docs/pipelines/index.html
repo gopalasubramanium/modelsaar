@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=c78d8343">
+<link rel="stylesheet" href="/assets/site.css?v=86208217">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Guardrails, OCR and multimodal inputs", "description": "Set up guardrail checks, document recognition and multimodal requests on compatible backends.", "url": "https://modelsaar.com/docs/pipelines/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Guardrails, OCR and multimodal inputs", "item": "https://modelsaar.com/docs/pipelines/"}]}</script>
 </head>
 <body>
@@ -49,7 +49,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 </header>
 <main id="main" class="docs">
 <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Guardrails, OCR and multimodal inputs</li></ol></nav>
-<article class="doc"><header class="doc-head"><h1>Guardrails, OCR and multimodal inputs</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/c78d83431a53393240706d3c2ebd0e2e9dc9f3ba/docs/pipelines.md"><code>docs/pipelines.md</code></a> at commit <code>c78d83431a53</code>. The repository file is authoritative.</p></header><p>These are not chat. Each has its own endpoint or contract, its own result object, and a deployment
+<article class="doc"><header class="doc-head"><h1>Guardrails, OCR and multimodal inputs</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/86208217fe0885b901d4ca642a3c6f4a2dc6f9f2/docs/pipelines.md"><code>docs/pipelines.md</code></a> at commit <code>86208217fe08</code>. The repository file is authoritative.</p></header><p>These are not chat. Each has its own endpoint or contract, its own result object, and a deployment
 <strong>role</strong> (<code>guardrail</code>, <code>ocr</code>, <code>embedding</code>, <code>decision</code>) that the catalogue or an operator override assigns.
 A chat request is never routed to one of these models, and a chat model is never substituted for one.
 The gateway reports results; it takes no action on them.</p>
@@ -100,7 +100,7 @@ The gateway reports results; it takes no action on them.</p>
   <code>pipelines.ocr.max_regions</code> already-cropped regions, which are recognised one after another on one
   deployment and returned in order (<code>"layout_analysis": false</code>).</li>
 <li><strong>Layout stage (<code>"layout": true</code>).</strong> GLM-OCR's reference pipeline first runs a layout model
-  (PP-DocLayout). The gateway runs no such model; it can call one that the operator serves:</li>
+  (PP-DocLayout). The default service engine calls an operator-served detector:</li>
 </ul>
 <p><code>yaml
   pipelines:
@@ -176,8 +176,27 @@ The gateway reports results; it takes no action on them.</p>
   layout_contract_violation</code> / <code>422</code>) — nothing is guessed, and no recognition runs for a refused request.
   <strong>Evidence:</strong> <code>tests/test_ocr_layout.py</code> (9) against a scripted layout service in both shapes, with
   lowered limits for the bounds (no load test). No real PaddleX service or PP-DocLayout model was run.
-* <strong>Layout without a service: the built-in segmentation (unreleased, after 0.2.0).</strong> For clean pages the
-  gateway can find the blocks itself, with no model and no network call:</p>
+* <strong>Local detection with a trained layout model (unreleased).</strong> Install <code>modelsaar[layout-onnx]</code>
+  and supply a trusted, single-file DocLayout-YOLO DocStructBench ONNX export on the gateway machine.
+  Compute its SHA-256 independently. The gateway verifies the exact bytes it passes to the CPU runtime.
+  Example configuration under <code>pipelines.ocr.layout</code>:</p>
+<p><code>yaml
+  engine: onnx
+  onnx_path: /opt/models/document-layout.onnx
+  onnx_sha256: "&lt;64 lowercase hexadecimal digits&gt;"
+  min_score: 0.25</code></p>
+<p>The worker letterboxes RGB to 1024×1024, scales channels to 0–1 and reads one
+  <code>[1,N,6]</code> array of <code>x1,y1,x2,y2,score,class</code> using the ten DocStructBench classes. Boxes are mapped
+  back to page pixels and ordered by row then x. Titles and captions use text recognition, tables use
+  table recognition, isolated formulas use formula recognition, and figures follow <code>skip_labels</code>.
+  Results include the model digest. The operator supplies the weights separately. The graph must be
+  self-contained, use standard ONNX operators and fit within 256 MiB. A gateway process admits one
+  detector at a time. Unavailable models return 503, busy requests return 503, and exceeding
+  <code>timeout_s</code> returns 504 and terminates that detector. The same page, crop and region limits apply.</p>
+<ul>
+<li><strong>Layout without a service: the built-in segmentation (unreleased, after 0.2.0).</strong> For clean pages the
+  gateway can find the blocks itself, with no model and no network call:</li>
+</ul>
 <p><code>yaml
   pipelines:
     ocr:
@@ -328,7 +347,7 @@ deployments:
     model: embeddinggemma-2:latest
     capabilities: {vision: supported, audio_in: supported}   # only when /api/show does not already say so
 </code></pre>
-<p>A real gateway on the GX10 returned two distinct vectors for two images and two distinct vectors for two sounds. A single mixed request containing text, a red image, a tone and the same red image again returned four ordered, unit-norm vectors of width 768. Ollama 0.40.21 reported the model’s embedding, vision and audio capabilities at discovery. Retrieval quality and other models need separate measurements. <a href="https://github.com/gopalasubramanium/modelsaar/blob/c78d83431a53393240706d3c2ebd0e2e9dc9f3ba/docs/live-runs/2026-12-05-gateway-capabilities/README.md">Hardware checks</a>.</p>
+<p>A real gateway on the GX10 returned two distinct vectors for two images and two distinct vectors for two sounds. A single mixed request containing text, a red image, a tone and the same red image again returned four ordered, unit-norm vectors of width 768. Ollama 0.40.21 reported the model’s embedding, vision and audio capabilities at discovery. Retrieval quality and other models need separate measurements. <a href="https://github.com/gopalasubramanium/modelsaar/blob/86208217fe0885b901d4ca642a3c6f4a2dc6f9f2/docs/live-runs/2026-12-05-gateway-capabilities/README.md">Hardware checks</a>.</p>
 <h2 id="bounded-ensembles-over-closed-choices">Bounded ensembles over closed choices</h2>
 <p>Several models answering one request is only aggregated where aggregation is well defined: a <strong>closed</strong>
 set of answers. Free-text answers are never merged or voted on.</p>
@@ -539,7 +558,7 @@ One child decoder at a time accepts a self-contained MP4. Output images fit with
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/c78d83431a53393240706d3c2ebd0e2e9dc9f3ba">c78d83431a53</a> on 2026-12-05. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0">v0.2.0</a> (commit 31b8dc68de6a), which the installer pins.</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/86208217fe0885b901d4ca642a3c6f4a2dc6f9f2">86208217fe08</a> on 2026-12-05. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0">v0.2.0</a> (commit 31b8dc68de6a), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -551,6 +570,6 @@ One child decoder at a time accepts a self-contained MP4. Output images fit with
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=c78d8343" defer></script>
+<script src="/assets/site.js?v=86208217" defer></script>
 </body>
 </html>

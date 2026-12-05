@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=c78d8343">
+<link rel="stylesheet" href="/assets/site.css?v=86208217">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Expanded roadmap", "description": "The features 0.2.0 listed as out of scope, now planned: testable outcomes, dependencies and order, and what does not change.", "url": "https://modelsaar.com/docs/roadmap-expanded/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Expanded roadmap", "item": "https://modelsaar.com/docs/roadmap-expanded/"}]}</script>
 </head>
 <body>
@@ -49,7 +49,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 </header>
 <main id="main" class="docs">
 <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Expanded roadmap</li></ol></nav>
-<article class="doc"><header class="doc-head"><h1>Expanded roadmap</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/c78d83431a53393240706d3c2ebd0e2e9dc9f3ba/docs/roadmap-expanded.md"><code>docs/roadmap-expanded.md</code></a> at commit <code>c78d83431a53</code>. The repository file is authoritative.</p></header><p>The owner decided on 2026-12-05 to bring the features that 0.2.0 listed as out of scope onto the roadmap.
+<article class="doc"><header class="doc-head"><h1>Expanded roadmap</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/86208217fe0885b901d4ca642a3c6f4a2dc6f9f2/docs/roadmap-expanded.md"><code>docs/roadmap-expanded.md</code></a> at commit <code>86208217fe08</code>. The repository file is authoritative.</p></header><p>The owner decided on 2026-12-05 to bring the features that 0.2.0 listed as out of scope onto the roadmap.
 Tracking issue: <a href="https://github.com/gopalasubramanium/modelsaar/issues/32">#32</a>. This document gives each
 item a testable outcome, its dependencies and its place in the order. The released baseline stays 0.2.0
 and production keeps running it while this is developed; nothing here is in a published version until a
@@ -189,7 +189,7 @@ Ollama's OpenAI-compatible <code>/v1/embeddings</code> remains text-only.</p>
   <code>403</code>; an over-budget pull is refused before any transfer; cancel leaves no registry entry.</li>
 <li><strong>Stated limits:</strong> partial layers cannot be seen or removed by the gateway; free disk space is not
   known to it; an existing model is never replaced.</li>
-<li><strong>Live test:</strong> <a href="https://github.com/gopalasubramanium/modelsaar/blob/c78d83431a53393240706d3c2ebd0e2e9dc9f3ba/docs/live-runs/2026-12-05-gateway-capabilities/README.md#controlled-downloads-on-a-disposable-ollama">Two verified downloads, mid-transfer cancellation, resumption and a digest mismatch</a>.</li>
+<li><strong>Live test:</strong> <a href="https://github.com/gopalasubramanium/modelsaar/blob/86208217fe0885b901d4ca642a3c6f4a2dc6f9f2/docs/live-runs/2026-12-05-gateway-capabilities/README.md#controlled-downloads-on-a-disposable-ollama">Two verified downloads, mid-transfer cancellation, resumption and a digest mismatch</a>.</li>
 </ul>
 <h2 id="e4-conversations-api">E4 — Conversations API</h2>
 <p><strong>Status: merged, unreleased</strong> (fixture-tested; <code>tests/test_conversations.py</code>). Reference:
@@ -242,7 +242,7 @@ Ollama's OpenAI-compatible <code>/v1/embeddings</code> remains text-only.</p>
   step-limit overrun ends with <code>incomplete</code>.</li>
 </ul>
 <h2 id="e7-gateway-side-document-layout">E7 — Gateway-side document layout</h2>
-<p><strong>Status: step 1 in review</strong> (fixture-tested; <code>tests/test_layout_builtin.py</code>). Step 2 is planned.
+<p><strong>Status: both engines implemented for the next release.</strong> See <code>tests/test_layout_builtin.py</code> and <code>tests/test_layout_onnx.py</code>.
 Reference: <a href="/docs/pipelines/">pipelines.md</a>, "Layout without a service".</p>
 <ul>
 <li><strong>Depends on:</strong> the OCR layout stage (0.2), which calls a layout service the operator runs.</li>
@@ -255,8 +255,8 @@ Reference: <a href="/docs/pipelines/">pipelines.md</a>, "Layout without a servic
   unavailable (<code>503</code>), never a silent fallback to step 1.</li>
 <li><strong>Outcome:</strong> on synthetic pages (one to three columns, a heading and full-width paragraphs between
   bands of columns) the builtin engine returns the blocks in reading order — done; step 2 matches
-  recorded boxes on fixture pages and refuses a wrong digest — open.</li>
-<li><strong>Not yet measured:</strong> scanned or photographed pages; any comparison with a layout model.</li>
+  recorded boxes on a generated detector fixture and refuses a wrong digest.</li>
+<li><strong>Live check:</strong> <a href="https://github.com/gopalasubramanium/modelsaar/blob/86208217fe0885b901d4ca642a3c6f4a2dc6f9f2/docs/live-runs/2026-12-05-gateway-capabilities/README.md#pinned-onnx-layout-and-live-recognition">three detected and transcribed lines on a four-line synthetic page</a>. Representative scanned or photographed pages remain unmeasured.</li>
 </ul>
 <h2 id="e8-cluster-scheduler">E8 — Cluster scheduler</h2>
 <ul>
@@ -271,7 +271,7 @@ Reference: <a href="/docs/pipelines/">pipelines.md</a>, "Layout without a servic
 </ul>
 <h2 id="e9-video-and-multimodal-routes-where-ollama-has-no-transport">E9 — Video and multimodal routes where Ollama has no transport</h2>
 <ul>
-<li><strong>Shipped in 0.2; subsequently exercised on real vLLM models (<a href="https://github.com/gopalasubramanium/modelsaar/blob/c78d83431a53393240706d3c2ebd0e2e9dc9f3ba/docs/live-runs/2026-12-05-gateway-capabilities/README.md#native-video-inference-and-video-embeddings-on-vllm">run</a>):</strong> inline video to vLLM's documented <code>video_url</code> form; image, audio and
+<li><strong>Shipped in 0.2; subsequently exercised on real vLLM models (<a href="https://github.com/gopalasubramanium/modelsaar/blob/86208217fe0885b901d4ca642a3c6f4a2dc6f9f2/docs/live-runs/2026-12-05-gateway-capabilities/README.md#native-video-inference-and-video-embeddings-on-vllm">run</a>):</strong> inline video to vLLM's documented <code>video_url</code> form; image, audio and
   video embedding items to vLLM's chat-style embeddings.</li>
 <li><strong>E1</strong> covers image and audio embeddings on Ollama. Video embeddings on Ollama stay unsupported until
   the runtime lists them.</li>
@@ -289,7 +289,7 @@ Reference: <a href="/docs/pipelines/">pipelines.md</a>, "Layout without a servic
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/c78d83431a53393240706d3c2ebd0e2e9dc9f3ba">c78d83431a53</a> on 2026-12-05. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0">v0.2.0</a> (commit 31b8dc68de6a), which the installer pins.</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/86208217fe0885b901d4ca642a3c6f4a2dc6f9f2">86208217fe08</a> on 2026-12-05. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0">v0.2.0</a> (commit 31b8dc68de6a), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -301,6 +301,6 @@ Reference: <a href="/docs/pipelines/">pipelines.md</a>, "Layout without a servic
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=c78d8343" defer></script>
+<script src="/assets/site.js?v=86208217" defer></script>
 </body>
 </html>
