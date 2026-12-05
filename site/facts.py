@@ -7,6 +7,7 @@ Edit here, not in the page fragments. ``python site/build.py`` embeds these valu
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -25,6 +26,41 @@ PYPI_VERSION = "1.0.0"
 PYPI_URL = f"https://pypi.org/project/modelsaar/{PYPI_VERSION}/"
 INSTALL_SHA = "7f2317246c554eea123a7deffe300249bbf5d8b1"
 INSTALL_BRANCH = "main"
+
+# ---- the source tree versus the recorded release ------------------------------------------------
+# The seven values above describe what is PUBLISHED (tag, PyPI, installer pin) and change only in the
+# post-tag update, after the artifacts exist and were checked. The package version below is read from
+# the source tree the site is built from. Between a release-preparation merge and that post-tag update
+# the two differ; pages that describe what SOURCE_VERSION adds then say plainly that the installer and
+# the package index still provide PYPI_VERSION (components.release_gap / release_gap_inline), and
+# site/check_site.py requires that note for exactly as long as the versions differ.
+SOURCE_VERSION = re.search(r'__version__\s*=\s*"([^"]+)"', (ROOT / "src/modelsaar/__init__.py").read_text(encoding="utf-8")).group(1)  # type: ignore[union-attr]
+SOURCE_IS_RELEASED = SOURCE_VERSION == PYPI_VERSION
+SOURCE_MINOR = ".".join(SOURCE_VERSION.split(".")[:2])
+SOURCE_NOTES_PATH = f"/docs/releases/v{SOURCE_VERSION}/"
+# What SOURCE_VERSION adds over the previous release, as the pages name it (one phrase; edit per release).
+SOURCE_ADDS = "the admin console and research routing"
+ADMIN_CONSOLE_URL = "http://127.0.0.1:8484/admin/ui"
+ADMIN_KEY_COMMAND = "cat ~/.modelsaar/keys/admin_key"
+
+# ---- one real request, shown on the home page (components.real_decision) --------------------------
+# Supplied by the maintainer from the production gateway after the research-routing fix was deployed.
+# Only what is listed here is published: no host name or address, no request id, no key, no text of the
+# conversation. `chosen` names the model that answered (None would show the two as tied without marking either).
+PRODUCTION_EXAMPLE = {
+    "when": "December 2026",
+    "client": "Hermes Agent",
+    "asked": "the official titles of RFC 9110 and RFC 9111, with sources",
+    "task": "research",
+    "candidates": [
+        {"label": "Qwen3.8", "trials": 5, "joint": "1.0"},
+        {"label": "Qwen4", "trials": 5, "joint": "1.0"},
+    ],
+    "chosen": "Qwen3.8",
+    "decided_by": "estimated latency and memory footprint",
+    "tool": "web_search",
+    "links": [("RFC 9110", "https://www.rfc-editor.org/rfc/rfc9110"), ("RFC 9111", "https://www.rfc-editor.org/rfc/rfc9111")],
+}
 
 HOSTING_NOTE = ("The site is published as static files from the project repository through GitHub Pages (GitHub, Inc.), whose "
     "servers keep the access logs described above. The domain's DNS is managed at Cloudflare; no Cloudflare proxy "
@@ -47,6 +83,25 @@ INSTALL_SOURCE = f"git clone {REPO_URL} && cd modelsaar && git checkout {{sha}} 
 # After the one-line installer `init` has already run (it wrote config + keys and discovered models), so
 # the next command is `serve`; `init` belongs to the manual-install path only (it refuses to overwrite
 # an existing config).
+# Native Windows: the Python wheel in a virtual environment (the shell installer is for macOS, Linux and WSL2).
+INSTALL_WINDOWS = (
+    "py -3.12 -m venv .venv\n"
+    ".\\.venv\\Scripts\\python.exe -m pip install modelsaar=={v}\n"
+    ".\\.venv\\Scripts\\modelsaar.exe init\n"
+    ".\\.venv\\Scripts\\modelsaar.exe serve"
+)
+# The published container image with the repository's example configuration for Ollama on the host
+# (the flags scripts/compose-smoke.sh runs in CI with a locally built image).
+DOCKER_RUN = (
+    "curl -fsSLO https://raw.githubusercontent.com/gopalasubramanium/modelsaar/{tag}/examples/config.docker.yaml\n"
+    "docker run -d --name modelsaar -p 127.0.0.1:8484:8484 \\\n"
+    "  -v modelsaar-data:/data -v \"$(pwd)/config.docker.yaml:/data/config.yaml:ro\" \\\n"
+    "  --add-host host.docker.internal:host-gateway \\\n"
+    "  ghcr.io/gopalasubramanium/modelsaar:{tag}\n"
+    "docker exec modelsaar modelsaar keys show --reveal"
+)
+# No models and no GPU: the package's simulated backend. Uses the recorded release so the command works today.
+DEMO_TRY = "python3 -m venv .venv && . .venv/bin/activate\npip install modelsaar=={v}\nmodelsaar demo"
 FIRST_USE = "modelsaar serve"
 FIRST_USE_MANUAL = "modelsaar init\nmodelsaar serve"
 FIRST_USE_CHECK = "modelsaar test"
@@ -70,6 +125,8 @@ def client_config_list_html() -> str:
 
 def install_cmds() -> dict[str, str]:
     return {
+        "windows": INSTALL_WINDOWS.format(v=PYPI_VERSION),
+        "docker": DOCKER_RUN.format(tag=STABLE_TAG),
         "uv": INSTALL_UV.format(sha=INSTALL_SHA),
         "pipx": INSTALL_PIPX.format(sha=INSTALL_SHA),
         "pip": INSTALL_PIP.format(sha=INSTALL_SHA),
@@ -114,6 +171,8 @@ SUPPORT = [
     {"kind": "Platform", "item": "macOS (arm64) and Linux (x86_64): source install, gateway, probes, evaluation; Linux (arm64): installer install, upgrade and rollback, gateway", "evidence": "live", "note": "The one-line installer covers Windows through WSL2 only; for native Windows see the next row."},
     {"kind": "Platform", "item": "Native Linux, macOS and Windows: the installed wheel (init, discover, serve, authenticated chat and streaming, clean stop, upgrade in place from 0.3.0) and the full non-live test suite", "evidence": "fixture, live", "note": "A clean installed wheel and an upgrade from 0.3.0 passed on all three operating systems. A separate native llama.cpp workflow generated and streamed text on Windows x64, macOS arm64 and Linux x64. Windows ACLs and Windows service installation remain operator responsibilities."},
     {"kind": "Behaviour", "item": "Slow and saturated deployments: observed serving latency and expected wait per candidate (`routing.load`, default `observe`), opt-in load-aware selection (`prefer`) and time budgets (`max_wait_ms`, `max_latency_ms`)", "evidence": "fixture, live", "note": "On one controlled two-host run, 0.3.0 returned 503 while the opt-in policy served the request on a Mac CPU model during GX10 contention. This establishes behavior on that workload. Operators can inspect estimates on their own traffic in the default observation mode."},
+    {"kind": "Behaviour", "item": "Research requests (1.1): explicit research or sourcing intent in the current user message decides the task, whatever the client's tool list suggests; ranking on trial counts the operator imports (`modelsaar research`, `routing.research`)", "evidence": "fixture, live", "note": "Live: one real Hermes Agent request on the maintainer's gateway, shown on the home page. It establishes that the mechanism ran there; it is not a measurement of answer quality. No trial data of any model ships with ModelSaar, and intent is recognised from English phrases only."},
+    {"kind": "Interface", "item": "Admin console at `/admin/ui` (1.1): dashboard, a plain-language explanation of every routing decision, and an allowlist of routing settings with preview, apply and undo", "evidence": "fixture", "note": "Server tests, Chromium browser tests with accessibility rule checks in light and dark from 320 px up, and the installed wheel's console on Linux, macOS and Windows runners. Other browsers and screen readers have not been tested. Not part of the stable contract."},
     {"kind": "Platform", "item": "Docker Compose (gateway only; models stay with your runtime)", "evidence": "fixture", "note": "Fresh-volume start is checked by `scripts/compose-smoke.sh`, which CI runs on x86_64 and arm64 for every commit against the controlled fake backend."},
 ]
 
@@ -384,6 +443,11 @@ def llms_txt(site_url: str, pages: list[tuple[str, str, str]]) -> str:
         "model deployments you run (Ollama first; any OpenAI-compatible server with declared models) using the request's requirements, verified "
         "capability evidence, locality/privacy policy, health and capacity, and records a decision you can inspect. By default it never downloads models, and it "
         "never executes a client's tools.",
+        "",
+        f"The source tree this site is built from is version {SOURCE_VERSION}"
+        + (f", the current release. Version {SOURCE_MINOR} adds {SOURCE_ADDS}" if SOURCE_IS_RELEASED else f", which adds {SOURCE_ADDS} and is being released; until the release facts above name it, the installer and the package index provide {PYPI_VERSION} without them")
+        + ": an admin console at /admin/ui (health, recent requests with a plain-language explanation of each routing decision, an allowlist of routing settings with preview, apply and undo) and research requests "
+        "recognised from the current user message and ranked on trial counts the operator imports. ModelSaar does not judge the quality of individual answers and does not check citations.",
         "",
         "## Pages",
         "",

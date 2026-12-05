@@ -1,144 +1,181 @@
 # ModelSaar
 
-**[ModelSaar 1.0.0](https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.0.0).** Install the [PyPI package](https://pypi.org/project/modelsaar/1.0.0/), pull the container, or use the [guided installer](https://modelsaar.com/get-started/). The [support matrix](docs/roadmap-matrix.md) lists which capabilities have been exercised on real hardware.
+**Stop switching models. See why each one answers.**
+
+ModelSaar gives every AI app one local address. Each request goes to one of *your own* models that can
+actually do the job — and you can read the reason.
+
+**Try it now, without models or a GPU:**
+
+```bash
+pip install modelsaar==1.1.0      # inside a virtual environment
+modelsaar demo                    # simulated models, clearly labelled; prints an address, keys and the console URL
+```
+
+[Run it on your own models in five minutes](#try-it-on-your-own-models) ·
+[one real routing decision](#one-real-request) · [what's new in 1.1](docs/releases/v1.1.0.md) ·
+[website](https://modelsaar.com) · [documentation](#documentation)
 
 [![ci](https://github.com/gopalasubramanium/modelsaar/actions/workflows/ci.yml/badge.svg)](https://github.com/gopalasubramanium/modelsaar/actions/workflows/ci.yml)
-
-**Intelligent routing for local AI models.** One endpoint. Intelligent model selection.
-
-ModelSaar is a small, local-first, OpenAI-compatible gateway. Your applications (Open WebUI,
-OpenClaw, OpenCode, Hermes Agent, anything that speaks Chat Completions) connect once and ask for a
-virtual model such as `auto`. ModelSaar inspects each request, keeps only the deployments that can
-*actually* satisfy it (tools, images, strict JSON schemas, context size, locality, health, capacity),
-ranks the rest on evidence, routes the request to the winner (the body passes through except documented
-client-compatibility translations), and records a decision you can inspect.
+[ModelSaar 1.1.0](https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.1.0) · Apache-2.0 · Linux, macOS, Windows
 
 ```
-client ──/v1/chat/completions (model: auto)──▶ ModelSaar ──▶ ollama/qwen3.8:27b
-                                                  │            ollama/gemma4:e4b
-                                                  │            vllm/...
-                                                  └─ X-ModelSaar-Deployment, /admin/explain
+your apps ──/v1/chat/completions (model: auto)──▶ ModelSaar ──▶ ollama/qwen3.8:27b
+(Open WebUI, OpenCode,                              │            ollama/gemma4:e4b
+ Hermes, scripts)                                   │            vllm/…
+                                                    └─ why: /admin/ui, X-ModelSaar-Deployment
 ```
 
-**Validation history.** Core routing, streaming, embeddings, probes, CLI,
-client config generation, evaluation harness and a fault-injection test suite are implemented and
-tested against controlled backends, and exercised live against a real Ollama server with eight models
-(discovery, probes, routing, streaming, tool calls, evaluation). Read the
-[verification report](docs/verification-report.md) before relying on any specific compatibility.
+## The problem
 
-## Why
+Once you run more than one local model, something has to choose between them: one writes code, one
+reads images, one is small enough to answer at once. Every app has a single model setting, so you choose
+by hand — in each app, and again whenever you change a model.
 
-* **Connect once.** Clients can manage their own tools and history. Operators can also enable hosted tools and caller-owned conversations on the Responses API.
-* **Never silently degrade.** No truncated history, dropped images, weakened schemas, stripped
-  tools, or hidden cloud fallback. If nothing qualifies you get a structured error with blockers and
-  remedies.
-* **Evidence over marketing.** Capabilities are three-state (`supported | unsupported | unknown`)
-  with provenance (runtime metadata, probe, operator). Quality estimates are labelled *measured*,
-  *prior* or *uncalibrated*. Unknown required capabilities never qualify.
-* **Local and private by default.** Loopback bind, generated keys, no prompt logging, cloud-forwarded
-  models excluded unless you opt in, backends only reachable at their configured hosts.
-* **Small.** Five runtime dependencies (Starlette, uvicorn, httpx, pydantic, PyYAML). No Docker,
-  Envoy, Redis, Postgres, GPU toolkit or mandatory classifier model.
+Agent clients make that harder to automate. They send the same tool list whether you ask for a bug fix or
+for web research, so a router that looks only at the shape of a request sends both to the coding model.
+That happened on the maintainer's gateway; 1.1 reads what the user actually asked for.
 
-## Release 1.0.0
+ModelSaar is a small gateway between your apps and the inference servers you already run (Ollama, vLLM,
+llama.cpp, other OpenAI-compatible servers). It does not replace them, ship models or need a GPU.
 
-[Release notes](docs/releases/v1.0.0.md) cover the public support contract, routing changes, tested platforms and rollback. Install from the tagged source, Python package or container:
+## What happens when an app asks for `auto`
+
+1. **Read the request.** Does it carry tools, an image, a strict JSON schema? How much context does it
+   need? What kind of work do the user's words describe?
+2. **Remove every model that cannot do it.** Capabilities are *supported*, *unsupported* or *unknown*, and
+   unknown never qualifies. Nothing is truncated, dropped or weakened to make a model fit; if nothing
+   qualifies you get an error that names each blocker and its remedy.
+3. **Rank the rest on evidence.** Measurements from your own machine come first; otherwise labelled
+   assumptions. Estimated wait and memory use count too, and are labelled as estimates.
+4. **Send it, and keep it there.** The request is forwarded as it came. A tool call's results go back to
+   the model that asked for them; a pinned conversation stays on its model.
+5. **Record why.** Every response carries a request id, and the admin console and the CLI explain the
+   decision in sentences. The routing record is metadata only: no prompt, no answer. (Storing responses for
+   the Responses API is a separate feature, off unless you turn it on.)
+
+## One real request
+
+From the maintainer's own gateway, running the research routing this release ships (host names, request
+ids and the conversation are withheld):
+
+> Hermes Agent asked for the official titles of RFC 9110 and RFC 9111, with sources.
+>
+> * The request was labelled **research**, from the user's words — not from the tool list Hermes sends
+>   with every request.
+> * Two models, Qwen3.8 and Qwen4, were tied on quality: each had a measured research score of
+>   **1.0 from five imported trials**.
+> * **Estimated latency and memory footprint decided, and Qwen3.8 answered.** For a tie like this the
+>   admin console says so in one sentence.
+> * Qwen3.8 called `web_search`. The results went back to the **same model**, and its answer carried both
+>   RFC Editor links, which the operator checked.
+
+One request on one machine: an example of the mechanism, not a measurement of answer quality. ModelSaar
+does not check the citations of an answer; the trial counts are ones the operator ran and imported.
+
+## Try it on your own models
+
+You need Python 3.10+ and an inference server with at least one model — for example `ollama serve` after
+`ollama pull <a model>`. ModelSaar does not download models when it serves requests (an administrator can
+switch on downloads of allow-listed models; that is off by default).
+
+**macOS, Linux, WSL2**
 
 ```bash
-# 1. From the tag (always available)
-git clone https://github.com/gopalasubramanium/modelsaar.git && cd modelsaar && git checkout v1.0.0
-python3 -m venv .venv && . .venv/bin/activate && pip install .
-
-# 2. From PyPI or the public container registry
-pip install modelsaar==1.0.0
-docker run -v modelsaar-data:/data -v ./config.yaml:/data/config.yaml:ro -p 127.0.0.1:8484:8484 ghcr.io/gopalasubramanium/modelsaar:v1.0.0
+python3 -m venv .venv && . .venv/bin/activate
+pip install modelsaar==1.1.0
+modelsaar init        # finds Ollama on 127.0.0.1:11434, writes a private config and keys
+modelsaar serve       # http://127.0.0.1:8484/v1 — leave it running
 ```
 
-The one-line installer on modelsaar.com installs the commit it pins (shown on the site), in its own
-environment, and upgrades or rolls back an existing installation ([installation](docs/installation.md)).
+**Windows (PowerShell)**
 
-New in 0.2: `POST /v1/responses`, `POST /v1/messages` and the opt-in response store
-([protocols](docs/protocols.md)); `POST /v1/guardrails`, `POST /v1/ocr`, `POST /v1/vote`, audio/video input,
-multimodal embedding items ([pipelines](docs/pipelines.md)); exact token counts and served-context detection
-per runtime ([routing](docs/routing.md)); `modelsaar lifecycle` ([lifecycle](docs/lifecycle.md)); cascades,
-replica scheduling and `modelsaar learn` ([cascades and learning](docs/cascades-and-learning.md));
-`modelsaar judge` ([evaluation](docs/evaluation.md)). All of it is additive or opt-in: a 0.1 configuration
-runs unchanged. One table gives the evidence level of every item: [docs/roadmap-matrix.md](docs/roadmap-matrix.md).
+```powershell
+py -3.12 -m venv .venv          # any installed Python from 3.10: adjust the number
+.\.venv\Scripts\python.exe -m pip install modelsaar==1.1.0
+.\.venv\Scripts\modelsaar.exe init
+.\.venv\Scripts\modelsaar.exe serve
+```
 
-## Release candidate: decision models (`v0.1.0-rc.2`; opt-in, experimental — not a stable release)
-
-`POST /v1/decisions` (typed questions answered by a decision model such as Ollama's `nimble`, `clef` or
-`laya` through its native `/v1/systemone` API) and the routing classifier's `mode: decision` were merged on
-`main` at commit `6075cdcf3b0952d4213a7899438f5fe546e95d19` and are available as the GitHub pre-releases
-**`v0.1.0-rc.2`** (https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.1.0-rc.2 — rc.1 plus the
-`continuation` capability probe, `modelsaar probe <id> --which continuation`, and a corrected `422` remedy)
-and `v0.1.0-rc.1` (unchanged). They are fixture-tested in CI and were exercised once live with three
-requests (`docs/live-runs/2026-10-28-decision-preview-smoke/`); nothing about answer quality or routing
-benefit is claimed. The continuation probe establishes protocol acceptance of `reasoning_content` in the
-assistant history, not semantic continuity; it was run live once from `v0.1.0-rc.2` against `ollama/qwen3.8:latest`
-(Ollama 0.40.5) and reported `supported` (`docs/live-runs/2026-10-29-rc2-continuation-probe/`; one deployment,
-no override, nothing about other models or a real client's follow-up turn). A candidate is GitHub-only: no PyPI package, no container image, and the package
-version stays `0.1.0` (`docs/release.md`, "GitHub-only pre-releases"). The one-line installer now installs version 1.0.0, which includes these features. To try the candidate side by side with a stable install, use the ordinary source install
-at the tag with its own home:
+In a second terminal, from the same folder (`.\.venv\Scripts\modelsaar.exe` on Windows, or activate the
+environment first):
 
 ```bash
-git clone https://github.com/gopalasubramanium/modelsaar.git modelsaar-preview && cd modelsaar-preview
-git checkout v0.1.0-rc.2
-python3 -m venv .venv && . .venv/bin/activate && pip install -e .
-export MODELSAAR_HOME=~/.modelsaar-preview        # separate config, keys and state
-modelsaar init --port 8485                         # or --endpoint http://host:11434 --type ollama
-modelsaar discover                                 # a decision model shows role "decision"
-modelsaar serve
+modelsaar test                  # one request through `auto`; prints which model answered and the request id
+modelsaar keys show --reveal    # prints your API key (msk_…) and your admin key (msa_…)
 ```
 
-Contract and limits: `docs/routing.md` ("Decisions"); classifier configuration: `docs/extending.md`;
-the web page with the tester instructions and the smoke-test record: https://modelsaar.com/preview/decision-models/.
+Then look at the reason. Open **http://127.0.0.1:8484/admin/ui** and sign in with the admin key.
+*Requests & Logs* lists the request you just sent; open it to read why that model was chosen and what the
+alternatives were.
 
-## Quickest working setup
+Connect an app with three values: base URL `http://127.0.0.1:8484/v1`, model `auto`, and the API key.
+One command per client
+prints its exact settings: `modelsaar client-config open-webui`, `modelsaar client-config opencode` (or
+`opencode-v2`), `modelsaar client-config openclaw`, `modelsaar client-config hermes`.
 
-Prerequisites: Python 3.10+, and a running local inference server with at least one model
-(Ollama is the first-class path; any OpenAI-compatible server works with declared models).
+* **Prefer a guided install?** The [installer on modelsaar.com](https://modelsaar.com/get-started/) sets
+  up an isolated environment and upgrades an existing one. It installs the commit it pins; the page shows
+  which release that is.
+
+## Options for experts
+
+| You want to | Use |
+|---|---|
+| Pin an exact build | `pip install modelsaar==1.1.0` · `git checkout v1.1.0 && pip install .` · the container below — [installation](docs/installation.md) |
+| Run it as a service | `examples/` has a systemd unit and a launchd plist — [installation](docs/installation.md#service-management-optional) |
+| Use a server other than Ollama | declare its models in `config.yaml` — [extending](docs/extending.md) |
+| Verify what each model can really do | `modelsaar doctor`, `modelsaar probe --all` (tools, JSON schema, vision, continuation, latency) |
+| Route on measurements instead of assumptions | `modelsaar eval --mode live --save-measurements`; for research requests `modelsaar research import` — [evaluation](docs/evaluation.md), [routing](docs/routing.md#research-requests-routingresearch) |
+| Avoid slow or saturated deployments | `routing.load.mode: prefer`, per-alias and per-request time budgets — [routing](docs/routing.md#slow-and-saturated-deployments-routingload-time-budgets) |
+| Change routing settings without a restart | the console's Settings view: preview, apply, undo — [admin console](docs/admin-console.md) |
+| Inspect a decision from a script | `X-ModelSaar-Request-Id`, `modelsaar decisions`, `modelsaar explain -m "…"`, `GET /admin/decisions/<id>` |
+| Use the Responses or Anthropic Messages API | [protocols](docs/protocols.md) |
+| Know what will keep working | [stable contract](docs/stable-contract.md) · [platforms](docs/platforms.md) · [privacy and security](docs/privacy.md) |
+
+Container (gateway only; your models stay with the inference server on the host):
 
 ```bash
-# 1. install from the release source
-git clone --branch v1.0.0 https://github.com/gopalasubramanium/modelsaar.git && cd modelsaar
-python3 -m venv .venv && . .venv/bin/activate      # or: uv venv && . .venv/bin/activate
-pip install -e .                                   # or: uv pip install -e .
-
-# 2. initialise: finds Ollama on 127.0.0.1:11434 (or pass --endpoint), writes config + keys, discovers models
-modelsaar init
-
-# 3. check and verify
-modelsaar doctor            # reachability, context assumptions, unknown capabilities, cloud aliases
-modelsaar probe --all       # live checks: streaming, tools, JSON schema, vision, continuation, latency (uses local compute)
-
-# 4. run
-modelsaar serve             # http://127.0.0.1:8484/v1 ; keys in ~/.modelsaar/keys/
-
-# 5. first request (in another shell)
-modelsaar test              # identifies the gateway (GET /healthz), GET /v1/models, one routed completion through `auto`
+curl -fsSLO https://raw.githubusercontent.com/gopalasubramanium/modelsaar/v1.1.0/examples/config.docker.yaml
+docker run -d --name modelsaar -p 127.0.0.1:8484:8484 \
+  -v modelsaar-data:/data -v "$(pwd)/config.docker.yaml:/data/config.yaml:ro" \
+  --add-host host.docker.internal:host-gateway \
+  ghcr.io/gopalasubramanium/modelsaar:v1.1.0
+docker exec modelsaar modelsaar keys show --reveal
 ```
 
-Example request:
+The example configuration points at Ollama on the host; on Linux, Ollama must listen beyond loopback for a
+container to reach it. Images are built for linux/amd64 and linux/arm64. Details, PowerShell and Compose:
+[installation](docs/installation.md#run-the-published-container-image).
 
-```bash
-curl -s http://127.0.0.1:8484/v1/chat/completions \
-  -H "Authorization: Bearer $(head -1 ~/.modelsaar/keys/api_keys)" \
-  -H "Content-Type: application/json" \
-  -d '{"model":"auto","messages":[{"role":"user","content":"Write a Python function that parses ISO dates"}]}' \
-  -D - | grep -i x-modelsaar      # X-ModelSaar-Deployment tells you what was selected
-```
+Defaults that protect you: the gateway binds to loopback, requires a generated key, logs no prompts,
+excludes cloud-forwarded models unless you opt in, and reaches only the backend addresses you configure.
+Five runtime dependencies (Starlette, uvicorn, httpx, pydantic, PyYAML); no Docker, Redis, database server
+or classifier model required.
 
-Then connect a client. One command per client (pick yours; these are separate commands, not a
-pipeline): `modelsaar client-config open-webui`, `modelsaar client-config openclaw`,
-`modelsaar client-config opencode` (or `opencode-v2`), `modelsaar client-config hermes`. Each prints
-verified configuration; `--apply` merges file-based configs with a backup. For a GUI field that asks
-for an API key, print the key in a terminal with `head -1 ~/.modelsaar/keys/api_keys` and paste the
-value it prints (a line starting with `msk_`) — the `$(...)` form above is shell syntax, not a key. See
-[docs/clients/](docs/clients/).
+## Proof, and its limits
 
-No models yet? `modelsaar demo` starts a clearly labelled **simulated** backend so you can try the
-CLI, the status page and route explanations without downloading anything.
+* **Every claim names its evidence** — run on real models, tested against the controlled fixture backend,
+  or only documented: [support matrix](#tested-support-matrix), [acceptance matrix](docs/roadmap-matrix.md).
+* **Tested on every push** on Linux, macOS and Windows: the installed package end to end, an upgrade from
+  the previous release, and the admin console in a real browser — [platforms](docs/platforms.md).
+* **Run on real hardware**, dated: [verification report](docs/verification-report.md), [live runs](docs/live-runs/).
+* **Measured, not promised.** In three small evaluation runs on one machine, automatic routing scored
+  the same as the strongest single model within the uncertainty of the data — it has not been shown to
+  beat it. Method, numbers and raw records: [benchmarks](https://modelsaar.com/benchmarks/).
+* **What it does not do:** judge the quality of each answer, check citations, or make a model better
+  than it is. It chooses among the models you run, on the evidence it has, and says which evidence that was.
+
+## Share it, or tell us where it is wrong
+
+If ModelSaar is useful to you, **[star the repository](https://github.com/gopalasubramanium/modelsaar)** —
+that is how other people who run local models find it — and send someone the link:
+<https://modelsaar.com>. To hear about releases, use *Watch → Custom → Releases* on GitHub.
+
+A routing decision you disagree with is the most useful report there is. The
+[issue templates](https://github.com/gopalasubramanium/modelsaar/issues/new/choose) ask for the decision
+record and `modelsaar doctor` output — metadata only, no prompts. Code and documentation changes:
+[CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Virtual models (aliases)
 
@@ -178,6 +215,19 @@ Inspect: `modelsaar explain -m "..." [--tools --image --json-schema]`, `modelsaa
 plain-language explanation of each decision, Settings; [docs/admin-console.md](docs/admin-console.md)).
 Details: [docs/routing.md](docs/routing.md).
 
+A request by hand — the response headers name the deployment that answered:
+
+```bash
+curl -s http://127.0.0.1:8484/v1/chat/completions \
+  -H "Authorization: Bearer $(head -1 ~/.modelsaar/keys/api_keys)" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"auto","messages":[{"role":"user","content":"Write a Python function that parses ISO dates"}]}' \
+  -D - | grep -i x-modelsaar
+```
+
+(`$(...)` is shell syntax. For an app's API-key field, paste the line that
+`head -1 ~/.modelsaar/keys/api_keys` prints.)
+
 ## Tested support matrix
 
 Legend: **F** fixture-tested over real HTTP with a controlled fake backend (CI); **L** executed live
@@ -207,10 +257,12 @@ against real models (owner's GX10 via Tailscale, 2026-10-11); **D** documented f
 | Cascades, adaptive learning (both opt-in) — `docs/cascades-and-learning.md`; LLM judge (separate report) — `docs/evaluation.md` | F and a [two-host hardware run](docs/live-runs/2026-12-05-load-routing/README.md); typical traffic varies |
 | Observed latency and expected wait per candidate; opt-in load-aware selection and time budgets (1.0) — `docs/routing.md` | F and a [two-host hardware run](docs/live-runs/2026-12-05-load-routing/README.md); typical traffic varies |
 | Installed wheel and full test suite on native Linux, macOS and Windows (1.0) — `docs/platforms.md` | Installed wheel lifecycle and a separate real llama.cpp inference job on all three operating systems |
+| Research requests recognised from the current user message and ranked on imported trial counts (1.1) — `docs/routing.md` | F; L for one real Hermes request: labelled `research`, two models tied on five imported trials each, estimates decided, `web_search` executed and its results returned to the same model. Answer quality in general is not established |
+| Admin console at `/admin/ui`: dashboard, request explanations, settings with preview, apply and undo (1.1) — `docs/admin-console.md` | F; Chromium browser tests with accessibility rule checks; **S**: the installed wheel's console on Linux, macOS and Windows. Other browsers and screen readers: NOT RUN |
 
 ## Limitations
 
-These operating limits apply to 1.0. The [stable support contract](docs/releases/v1.0.0.md) lists the tested platforms and backends.
+These operating limits apply to 1.1. The [1.0 support contract](docs/releases/v1.0.0.md) lists the tested platforms and backends; the [1.1 notes](docs/releases/v1.1.0.md) say what was added and how to roll back.
 
 **Latency estimates.** The gateway learns from completed requests on each deployment. Cold models and sparse or old observations increase uncertainty. An admission wait budget bounds time spent waiting for a slot. Generation and network time add to the end-to-end latency.
 
@@ -248,17 +300,24 @@ never traded for speed, and a request bound to a deployment (tool round trip, pi
 deployment) is never moved. Estimates come from recent traffic through this gateway; they are not
 guarantees or benchmarks ([docs/routing.md](docs/routing.md#slow-and-saturated-deployments-routingload-time-budgets)).
 
-**Research requests (after 1.0.0, unreleased).** A request the user states as research — "do deep web
+**Research requests (1.1).** A request the user states as research — "do deep web
 research on …", "… with sources" — is recognised from the current user message and labelled `research`,
 whatever the client's tool list and earlier turns suggest; a message that also asks for code work stays a
 coding request. Research requests are ranked on evidence you supply: counts from your own trials of each
 deployment (was a fresh web search executed, were the checked claims supported by their cited sources),
 imported with `modelsaar research import`, bound to the deployment's fingerprint and used only while fresh
 and from enough trials. No numbers ship for any model; an unmeasured deployment is ranked on its labelled
-prior ([docs/routing.md](docs/routing.md#research-requests-routingresearch)).
+prior. Intent is recognised from English phrases only, and ModelSaar does not check the citations of an
+answer ([docs/routing.md](docs/routing.md#research-requests-routingresearch)).
+
+**Admin console (1.1).** It shows routing metadata, not prompts or answers. Its summaries read at most
+5,000 decision records per view and say when they were cut off. Only an allowlist of routing settings can be
+changed there; applying one rewrites `config.yaml` without its comments (a backup is kept beside it). The
+page is tested in Chromium; other browsers and screen readers have not been tested, and it is not part of
+the stable contract ([docs/admin-console.md](docs/admin-console.md)).
 
 **Operating systems.** Linux, macOS and native Windows are checked on every push by installing the built
-wheel and driving it end to end against the fixture backend, including an upgrade from 0.3.0
+wheel and driving it end to end against the fixture backend, including an upgrade from the previous release
 ([docs/platforms.md](docs/platforms.md)). What stays compatible within a major version, and what each
 kind of evidence establishes: [docs/stable-contract.md](docs/stable-contract.md).
 
@@ -315,9 +374,53 @@ model-written code on the host, never executes arbitrary commands, never substit
 never loads, evicts or downloads a model unless the operator has switched that on, and never connects
 anywhere on a model's request except to a tool endpoint the operator declared for that key.
 
+## Earlier releases and candidates
+
+[1.0.0](docs/releases/v1.0.0.md): routing under load, time budgets, native Windows, macOS and Linux
+checks, the stable contract. [0.3.0](docs/releases/v0.3.0.md) and [0.2.0](docs/releases/v0.2.0.md) are
+described in their own notes; the [changelog](CHANGELOG.md) has everything.
+
+New in 0.2: `POST /v1/responses`, `POST /v1/messages` and the opt-in response store
+([protocols](docs/protocols.md)); `POST /v1/guardrails`, `POST /v1/ocr`, `POST /v1/vote`, audio/video input,
+multimodal embedding items ([pipelines](docs/pipelines.md)); exact token counts and served-context detection
+per runtime ([routing](docs/routing.md)); `modelsaar lifecycle` ([lifecycle](docs/lifecycle.md)); cascades,
+replica scheduling and `modelsaar learn` ([cascades and learning](docs/cascades-and-learning.md));
+`modelsaar judge` ([evaluation](docs/evaluation.md)). All of it is additive or opt-in: a 0.1 configuration
+runs unchanged. One table gives the evidence level of every item: [docs/roadmap-matrix.md](docs/roadmap-matrix.md).
+
+### Release candidate: decision models (`v0.1.0-rc.2`; opt-in, experimental — not a stable release)
+
+`POST /v1/decisions` (typed questions answered by a decision model such as Ollama's `nimble`, `clef` or
+`laya` through its native `/v1/systemone` API) and the routing classifier's `mode: decision` were merged on
+`main` at commit `6075cdcf3b0952d4213a7899438f5fe546e95d19` and are available as the GitHub pre-releases
+**`v0.1.0-rc.2`** (https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.1.0-rc.2 — rc.1 plus the
+`continuation` capability probe, `modelsaar probe <id> --which continuation`, and a corrected `422` remedy)
+and `v0.1.0-rc.1` (unchanged). They are fixture-tested in CI and were exercised once live with three
+requests (`docs/live-runs/2026-10-28-decision-preview-smoke/`); nothing about answer quality or routing
+benefit is claimed. The continuation probe establishes protocol acceptance of `reasoning_content` in the
+assistant history, not semantic continuity; it was run live once from `v0.1.0-rc.2` against `ollama/qwen3.8:latest`
+(Ollama 0.40.5) and reported `supported` (`docs/live-runs/2026-10-29-rc2-continuation-probe/`; one deployment,
+no override, nothing about other models or a real client's follow-up turn). A candidate is GitHub-only: no PyPI package, no container image, and the package
+version stays `0.1.0` (`docs/release.md`, "GitHub-only pre-releases"). Stable releases since 0.2.0 include these features. To try the candidate side by side with a stable install, use the ordinary source install
+at the tag with its own home:
+
+```bash
+git clone https://github.com/gopalasubramanium/modelsaar.git modelsaar-preview && cd modelsaar-preview
+git checkout v0.1.0-rc.2
+python3 -m venv .venv && . .venv/bin/activate && pip install -e .
+export MODELSAAR_HOME=~/.modelsaar-preview        # separate config, keys and state
+modelsaar init --port 8485                         # or --endpoint http://host:11434 --type ollama
+modelsaar discover                                 # a decision model shows role "decision"
+modelsaar serve
+```
+
+Contract and limits: `docs/routing.md` ("Decisions"); classifier configuration: `docs/extending.md`;
+the web page with the tester instructions and the smoke-test record: https://modelsaar.com/preview/decision-models/.
+
 ## Documentation
 
-* [Installation](docs/installation.md) · [Troubleshooting](docs/troubleshooting.md) · [Privacy & security](docs/privacy.md) · [Hosted tools](docs/hosted-tools.md)
+* [Installation](docs/installation.md) · [Admin console](docs/admin-console.md) · [Troubleshooting](docs/troubleshooting.md) · [Privacy & security](docs/privacy.md) · [Hosted tools](docs/hosted-tools.md)
+* [Release notes 1.1](docs/releases/v1.1.0.md) · [Stable contract and upgrading](docs/stable-contract.md) · [Linux, macOS and Windows](docs/platforms.md) · [Changelog](CHANGELOG.md)
 * [Architecture](docs/architecture.md) · [Routing](docs/routing.md) · [ADR-001 build vs adapt](docs/decisions/ADR-001-build-vs-adapt.md)
 * [Model catalogue evidence](docs/catalogue.md) · [Adding a deployment or adapter](docs/extending.md)
 * Client guides: [Open WebUI](docs/clients/open-webui.md) · [OpenClaw](docs/clients/openclaw.md) · [OpenCode](docs/clients/opencode.md) · [Hermes Agent](docs/clients/hermes.md) · [SDKs and Responses/Messages clients](docs/clients/sdk-protocols.md)

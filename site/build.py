@@ -294,6 +294,7 @@ DOC_PAGES = [
     ("docs/lifecycle.md", "/docs/lifecycle/", "Managed model lifecycle", "Load and unload models under leases and inspect which deployment is resident."),
     ("docs/cascades-and-learning.md", "/docs/cascades-and-learning/", "Cascades and adaptive learning", "Configure optional routing policies and review their activation and rollback rules."),
     ("docs/roadmap-matrix.md", "/docs/roadmap-matrix/", "Roadmap acceptance and live coverage", "Implementation and verification status for the gateway, client protocols, release artifacts and production rollout."),
+    ("docs/releases/v1.1.0.md", "/docs/releases/v1.1.0/", "ModelSaar 1.1", "The admin console, research routing on imported evidence, what changes on upgrade from 1.0 and how to roll back."),
     ("docs/releases/v1.0.0.md", "/docs/releases/v1.0.0/", "ModelSaar 1.0", "Supported platforms, routing changes, compatibility and upgrade instructions."),
     ("docs/releases/v0.3.0.md", "/docs/releases/v0.3.0/", "Release notes: 0.3.0", "ModelSaar 0.3.0 features, hardware checks, upgrade behaviour and rollback."),
     ("docs/releases/v0.2.0.md", "/docs/releases/v0.2.0/", "Release notes: 0.2.0", "What ModelSaar 0.2.0 adds, how to upgrade and roll back, and what was and was not verified."),
@@ -379,7 +380,7 @@ def build(site: Site) -> None:
         body = (
             f'<article class="doc"><header class="doc-head"><h1>{esc(title)}</h1>'
             f'<p class="small">Rendered from <a href="{facts.REPO_URL}/blob/{site.commit}/{repo_path}"><code>{repo_path}</code></a> at commit <code>{site.commit[:12]}</code>. '
-            f'The repository file is authoritative.</p></header>{body_html}</article>'
+            f'The repository file is authoritative.</p>{components.release_gap()}</header>{body_html}</article>'
         )
         site.add(site_path, title, desc, body, crumbs=[("/", "Home"), ("/docs/", "Docs"), (site_path, title)], main_class="docs", jsonld=facts.jsonld_page(site.url, site_path, title, desc), lastmod=git_lastmod(src))
     # ---- llms.txt ------------------------------------------------------------------

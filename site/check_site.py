@@ -257,6 +257,36 @@ if getattr(facts, "STABLE_TAG", "") and getattr(facts, "PYPI_VERSION", ""):
             err(f"llms.txt does not state {must}")
     if f"modelsaar=={facts.PYPI_VERSION}" not in gs:
         err("get-started does not show the PyPI install command for the recorded version")
+# The recorded release versus the source tree the site is built from. While they differ (between a release
+# preparation and the post-tag update of facts.py), every page that sends a reader to the installer must say
+# which version the installer provides; once they are equal that note must be gone. Either way the notes of
+# the source version exist, the home page links to them, and the recorded release facts agree with each other.
+notes_page = DIST / facts.SOURCE_NOTES_PATH.strip("/") / "index.html"
+if not notes_page.exists():
+    err(f"no release notes page for the source version {facts.SOURCE_VERSION} ({facts.SOURCE_NOTES_PATH})")
+if facts.SOURCE_NOTES_PATH not in home:
+    err(f"home does not link the notes of the source version ({facts.SOURCE_NOTES_PATH})")
+if facts.STABLE_TAG != f"v{facts.PYPI_VERSION}" or not facts.VERSION_STRING.startswith(facts.PYPI_VERSION):
+    err(f"release facts disagree: STABLE_TAG={facts.STABLE_TAG}, PYPI_VERSION={facts.PYPI_VERSION}, VERSION_STRING={facts.VERSION_STRING!r}")
+for name, page in (("home", home), ("get-started", gs)):
+    has_gap = 'id="release-gap"' in page
+    if has_gap == facts.SOURCE_IS_RELEASED:
+        err(f"{name}: the release-in-progress note is {'shown although' if has_gap else 'missing although'} the source is {facts.SOURCE_VERSION} and the recorded release is {facts.PYPI_VERSION}")
+    if not facts.SOURCE_IS_RELEASED and (facts.SOURCE_VERSION not in page or facts.PYPI_VERSION not in page):
+        err(f"{name}: the release-in-progress note does not name both versions")
+if not facts.SOURCE_IS_RELEASED and f"modelsaar=={facts.SOURCE_VERSION}" in home + gs:
+    err(f"a site page shows an install command for {facts.SOURCE_VERSION}, which the release facts do not record as published")
+# The production example is published without anything that identifies the machine or the conversation.
+ex = facts.PRODUCTION_EXAMPLE
+if ex["chosen"] is not None and ex["chosen"] not in [c_["label"] for c_ in ex["candidates"]]:
+    err("PRODUCTION_EXAMPLE.chosen is not one of its candidates")
+figure = re.search(r'<figure class="decision real".*?</figure>', home, re.S)
+if not figure:
+    err("home: the real-request figure is missing")
+elif re.search(r"req_[0-9a-z]|\b[a-z0-9-]+\.(?:ts\.net|local|lan|internal)\b|https?://(?!www\.rfc-editor\.org/)", figure.group(0)):
+    err("home: the real-request figure contains a request id, a host name or a link other than the RFC Editor's")
+elif "not a measurement of answer quality" not in figure.group(0) or "does not check citations" not in figure.group(0):
+    err("home: the real-request figure lost its label")
 # test counts quoted on the site must equal what pytest collects at this revision
 collect = subprocess.run([sys.executable, "-m", "pytest", "--collect-only", "-q", "-m", "not live", "-p", "no:cacheprovider", "-o", "addopts="],
                          capture_output=True, text=True, cwd=ROOT, env=source_env)

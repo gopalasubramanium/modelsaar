@@ -1,29 +1,28 @@
 <section class="hero" aria-labelledby="hero-title">
   <div>
     <p class="status">Stable · open source · version {{ facts.STABLE_TAG }}</p>
-    <h1 id="hero-title">One address for your local AI.</h1>
-    <p class="lede">Connect the AI apps you already use. ModelSaar sends each request to a suitable available model, chosen from the task, verified model capabilities and the limits you set.</p>
-    <p>Spend less time switching models and configuring apps. Keep control of where your requests run.</p>
+    <h1 id="hero-title">Stop switching models. See why each one answers.</h1>
+    <p class="lede">ModelSaar gives every AI app one local address. Each request goes to one of your own models that can actually do the job — and you can read the reason.</p>
     <div class="actions">
       <a class="btn primary" href="{{ href('/get-started/') }}">Get started locally</a>
-      <a class="btn" href="{{ href('/how-it-works/') }}">See how it works</a>
     </div>
-    <p class="small">Needs Python 3.10+ and an inference server you already run (Ollama is detected automatically). The installer pins the released commit (see the roadmap for its review status) and never downloads models.</p>
-    {{ cmd(facts.INSTALL_ONE_LINER) }}
-    <p class="small"><a href="{{ href('/docs/releases/v1.0.0/') }}">What’s new in 1.0</a> — routing under load, native Windows support, and verified workflows for agent clients.</p>
-    <p class="cmd-note">Prefer to read it first? <a href="{{ href('/get-started/#inspect') }}">Inspect the installer</a> or <a href="{{ href('/get-started/#manual') }}">install by hand</a>.</p>
+    <p class="small" id="demo"><strong>No models or GPU to spare?</strong> Try it now with simulated models, clearly labelled as such:</p>
+    {{ cmd(facts.DEMO_TRY.format(v=facts.PYPI_VERSION)) }}
+    <p class="cmd-note">It prints an address, keys and a page to open. On Windows, see <a href="{{ href('/get-started/#windows') }}">Get started</a>. <a href="{{ href(facts.SOURCE_NOTES_PATH) }}">What’s new in {{ facts.SOURCE_MINOR }}</a>: an admin console that explains every routing decision, and research requests routed on your own evidence.</p>
+    {{ c.release_gap() }}
   </div>
   <div>
-    {{ c.decision_record(c.SCENARIOS[1], 'req_02…') }}
+    {{ c.real_decision() }}
   </div>
 </section>
 
 <section aria-labelledby="problem-title">
-  <h2 id="problem-title">Several good models, one app at a time</h2>
+  <h2 id="problem-title">Several good models, and something has to choose</h2>
   <div class="two">
     <div>
-      <p>Once you run more than one local model, every app needs its own model setting, and every task needs you to remember which model handles code, which one can read an image, which one is fast enough for chat. Change a model in Ollama and you change it in four places.</p>
-      <p>ModelSaar sits between your apps and your inference servers. Apps connect once, to one address, and ask for a virtual model called <code>auto</code>. For each request the gateway checks which of your deployments can actually do the job, picks one on evidence, forwards the request unchanged and records why.</p>
+      <p>Once you run more than one local model, every request needs a choice. One model writes code, one can read an image, one is small enough to answer at once. Every app still has a single model setting, so you choose by hand — in each app, and again whenever you change a model.</p>
+      <p>Agent apps make that choice harder to automate. They send the same list of tools whether you ask for a bug fix or for web research, so a router that looks only at the shape of a request sends both to the coding model. That happened on the maintainer’s own gateway. The request on this page is the same kind of request after the fix.</p>
+      <p>ModelSaar sits between your apps and your inference servers. Apps connect once, to one address, and ask for a virtual model called <code>auto</code>.</p>
     </div>
     <div>
       <p>Three things stay distinct:</p>
@@ -36,36 +35,85 @@
   </div>
 </section>
 
+<section aria-labelledby="auto-title">
+  <h2 id="auto-title">What happens when an app asks for <code>auto</code></h2>
+  <ol class="plain-steps">
+    <li><strong>Read the request.</strong> Does it carry tools, an image, a strict JSON format? How much context does it need? What kind of work do the user’s words describe?</li>
+    <li><strong>Remove every model that cannot do it.</strong> A capability is supported, unsupported or unknown, and unknown never qualifies. Nothing is cut, dropped or weakened to make a model fit. If nothing qualifies, the app gets an error that names each blocker and what to change.</li>
+    <li><strong>Rank the rest on evidence.</strong> Measurements from your own machine come first; otherwise assumptions, labelled as assumptions. Estimated wait and memory use count too, labelled as estimates.</li>
+    <li><strong>Send it, and keep it there.</strong> The request is forwarded as it came. The results of a tool call go back to the model that asked for them, and a pinned conversation stays on its model.</li>
+    <li><strong>Record why.</strong> Every response carries a request id, and the admin console and the command line explain the decision in sentences. The routing record is metadata only: no prompt, no answer. (Storing responses for the Responses API is a separate feature, off unless you turn it on.)</li>
+  </ol>
+  <p>The full pipeline — requirements, hard filters, ranking, continuity — is in <a href="{{ href('/how-it-works/') }}">How it works</a>.</p>
+</section>
+
+<section aria-labelledby="console-title">
+  <h2 id="console-title">See it for yourself: the admin console</h2>
+  <p class="lede">A page served by your own gateway{{ c.release_gap_inline() }}. Open <code>{{ facts.ADMIN_CONSOLE_URL }}</code> and sign in with the admin key.</p>
+  <div class="two">
+    <dl class="kv">
+      <dt>Dashboard</dt><dd>Is the gateway healthy, and if not, why. Which build is running. What happened to recent requests — how many, how many failed, how long they took — and what each model is doing right now.</dd>
+      <dt>Requests &amp; Logs</dt><dd>Every recent request, and for each one a plain account of why that model answered, what the alternatives were and why others could not. Each number says what it is: measured on your machine, an assumption, or an estimate.</dd>
+      <dt>Settings</dt><dd>The configuration your gateway is actually running, without secrets. A short list of routing settings can be changed here: preview the change, try it against a sample request, apply it, undo it.</dd>
+    </dl>
+    <div>
+      <p>The card at the top of this page is what one such explanation contains, for one real request: two models tied on measured quality, so the estimates decided — and the console says so in one sentence.</p>
+      <p>The console shows routing metadata only — no prompts and no answers. It signs in with a key kept in the browser tab, sets no cookie and loads nothing from another site. <a href="{{ href('/docs/admin-console/') }}">What each view shows, and its limits</a>.</p>
+    </div>
+  </div>
+</section>
+
 <section aria-labelledby="walk-title">
-  <h2 id="walk-title">What a routing decision looks like</h2>
-  <p class="lede">Every request produces a record like these. The scenarios below are scripted illustrations using the three models of a recorded test run — not live inference.</p>
+  <h2 id="walk-title">More decisions, step by step</h2>
+  <p class="lede">The scenarios below are scripted illustrations using the three models of a recorded test run — not live inference.</p>
   {{ c.walkthrough(site) }}
-  <p>Read the full pipeline — requirements, hard filters, ranking, continuity — in <a href="{{ href('/how-it-works/') }}">How it works</a>.</p>
 </section>
 
 <section aria-labelledby="setup-title">
-  <h2 id="setup-title">Three steps to a first routed request</h2>
+  <h2 id="setup-title">A first routed request in three steps</h2>
   <ol class="steps">
     <li>
       <h3>Install ModelSaar</h3>
       <p>macOS, Linux or WSL2. The one-line installer uses your <code>uv</code> or <code>pipx</code> if you have one, otherwise an isolated environment of its own (it can fetch a pinned <code>uv</code> for that; never <code>sudo</code>, never the system Python), and pins the released commit.</p>
       {{ cmd(facts.INSTALL_ONE_LINER) }}
+      <p class="small">Windows: four PowerShell commands in <a href="{{ href('/get-started/#install-title') }}">Get started</a>.</p>
     </li>
     <li>
       <h3>Start the gateway</h3>
       <p>The installer has already run <code>modelsaar init</code>: it found Ollama on <code>127.0.0.1:11434</code> (an inference server with at least one model must already be running), wrote a private config and keys, and listed the models it discovered. Now start the gateway and leave it running.</p>
       {{ cmd(facts.FIRST_USE) }}
-      <p class="small">Installed from source instead? Run <code>modelsaar init</code> first (once; it refuses to overwrite an existing config), then <code>modelsaar serve</code>.</p>
+      <p class="small">Installed with pip or from source instead? Run <code>modelsaar init</code> first (once; it refuses to overwrite an existing config), then <code>modelsaar serve</code>.</p>
     </li>
     <li>
-      <h3>Connect an app</h3>
-      <p>Point the app at the gateway and pick <code>auto</code> as the model. Print the API key in a terminal, then paste the printed line (it starts with <code>msk_</code>) into the app's key field:</p>
-      {{ cmd(facts.KEY_COMMAND) }}
-      {{ cmd('Base URL:  ' + facts.GATEWAY_URL + '\nModel:     auto\nAPI key:   ' + facts.KEY_PLACEHOLDER, lang='text') }}
-      <p class="small">One command per app prints its exact settings: <code>modelsaar client-config open-webui</code>, <code>modelsaar client-config opencode</code>, <code>modelsaar client-config openclaw</code> or <code>modelsaar client-config hermes</code>.</p>
+      <h3>Send a request and see why</h3>
+      <p>From a second terminal. It sends one chat completion through <code>auto</code> and prints which model answered and the request id.</p>
+      {{ cmd(facts.FIRST_USE_CHECK) }}
+      <p class="small">Then open the admin console{{ c.release_gap_inline() }} and look the request up under Requests &amp; Logs.</p>
     </li>
   </ol>
-  <p>Verify from a second terminal with <code>{{ facts.FIRST_USE_CHECK }}</code>: it first identifies the gateway on the configured port (an unrelated service there is reported as a collision and receives no key), lists the models the gateway advertises and sends one chat completion through <code>auto</code>, printing which deployment answered and the request id — the routing attribution that shows ModelSaar handled it. Full details, including Docker and remote hosts, in <a href="{{ href('/get-started/') }}">Get started</a>.</p>
+  <p><strong>Connect an app.</strong> Point it at the gateway and pick <code>auto</code> as the model. Print the API key in a terminal, then paste the printed line (it starts with <code>msk_</code>) into the app’s key field:</p>
+  {{ cmd(facts.KEY_COMMAND) }}
+  {{ cmd('Base URL:  ' + facts.GATEWAY_URL + '\nModel:     auto\nAPI key:   ' + facts.KEY_PLACEHOLDER, lang='text') }}
+  <p class="small">One command per app prints its exact settings: <code>modelsaar client-config open-webui</code>, <code>modelsaar client-config opencode</code>, <code>modelsaar client-config openclaw</code> or <code>modelsaar client-config hermes</code>.</p>
+  <p><code>{{ facts.FIRST_USE_CHECK }}</code> first identifies the gateway on the configured port (an unrelated service there is reported as a collision and receives no key). Full details, including Docker and remote hosts, in <a href="{{ href('/get-started/') }}">Get started</a>.</p>
+</section>
+
+<section aria-labelledby="expert-title">
+  <h2 id="expert-title">Precise options, when you want them</h2>
+  <div class="two">
+    <dl class="kv">
+      <dt>Pin a build</dt><dd><code>pip install modelsaar=={{ facts.PYPI_VERSION }}</code>, the container image, or a source checkout at the tagged commit. <a href="{{ href('/get-started/#manual') }}">Install by hand</a>.</dd>
+      <dt>Any backend</dt><dd>Ollama is discovered. For vLLM, llama.cpp server and other OpenAI-compatible servers you declare the models. <a href="{{ href('/integrations/') }}">Integrations</a>.</dd>
+      <dt>Verify models</dt><dd><code>modelsaar doctor</code> reports what is assumed or unknown about each model; <code>modelsaar probe --all</code> checks tools, JSON output and image input with short real requests.</dd>
+      <dt>Your evidence</dt><dd>Replace assumptions with measurements from your own hardware, and import your own web-research trial counts for research requests. <a href="{{ href('/docs/evaluation/') }}">Evaluation</a> · <a href="{{ href('/docs/routing/') }}">Routing</a>.</dd>
+    </dl>
+    <dl class="kv">
+      <dt>Busy models</dt><dd>Opt in to moving a request to a comparable model that is estimated to answer sooner, and set time budgets per alias or per request. Off by default: the gateway only observes.</dd>
+      <dt>Scripts</dt><dd><code>X-ModelSaar-Request-Id</code> on every response, <code>modelsaar decisions</code>, <code>modelsaar explain -m "…"</code>, and an admin API that returns the decision record.</dd>
+      <dt>Depend on it</dt><dd>What keeps working within a major version, what changes on upgrade and how to roll back. <a href="{{ href('/docs/stable-contract/') }}">Stable contract</a> · <a href="{{ href('/docs/platforms/') }}">Linux, macOS, Windows</a>.</dd>
+      <dt>Privacy</dt><dd>Loopback only, generated keys, no prompt logging, no telemetry, no cloud-forwarded models unless you opt in. <a href="{{ href('/privacy/') }}">Privacy</a>.</dd>
+    </dl>
+  </div>
 </section>
 
 <section aria-labelledby="compat-title">
@@ -78,29 +126,31 @@
 <section aria-labelledby="evidence-title">
   <h2 id="evidence-title">Measured, not promised</h2>
   <p>In the accepted run of {{ facts.live_eval('pass1b')['date'] }} ({{ facts.live_eval('pass1b')['models'] }} on one machine, 32 held-out tasks, 400-token budget), automatic routing scored {{ facts.live_eval('pass1b')['auto_successes'] }} of 32 and the strongest single model {{ facts.live_eval('pass1b')['strong_successes'] }} of 32 — a difference the data cannot distinguish from zero — with a median end-to-end latency of {{ facts.seconds(facts.live_eval('pass1b')['auto_row']['p50']) }} against {{ facts.seconds(facts.live_eval('pass1b')['strong_row']['p50']) }} and zero capability violations, because the router sent almost every task to a resident fast model and the one image task to a vision-capable one. Two later runs on an upgraded runtime, with five and then all eight of the machine's models, matched the strongest single model exactly; in the eight-model run the router picked that model itself on every task because it was the one resident at the time. Routing overhead — the decision itself, separate from the response — stayed under 1 ms at p95 in all three runs.</p>
-  <p>Those are three runs on one machine with a small task set; the confidence intervals overlap, the later runs are not comparable to the first (different Ollama version), and no run isolates the effect of adding one model. Read the <a href="{{ href('/benchmarks/') }}">methodology, numbers and limitations</a>, or regenerate every aggregate from the <a href="{{ facts.REPO_URL }}/tree/{{ site.commit }}/{{ facts.live_eval('pass1b')['dir'] }}">raw per-request records</a>.</p>
+  <p>Those are three runs on one machine with a small task set; the confidence intervals overlap, the later runs are not comparable to the first (different Ollama version), and no run isolates the effect of adding one model. ModelSaar does not judge the quality of each answer it relays: it chooses among your models on the evidence it has and tells you which evidence that was. Read the <a href="{{ href('/benchmarks/') }}">methodology, numbers and limitations</a>, or regenerate every aggregate from the <a href="{{ facts.REPO_URL }}/tree/{{ site.commit }}/{{ facts.live_eval('pass1b')['dir'] }}">raw per-request records</a>.</p>
 </section>
 
 <section class="faq" aria-labelledby="faq-title">
   <h2 id="faq-title">Practical questions</h2>
   <details><summary>What hardware do I need?</summary><p>Whatever your inference backend needs to run the models you want; ModelSaar adds a small Python process and no GPU requirement of its own. It has been run on a MacBook Air talking to an ASUS GX10 over a private network, and on a plain Linux container against a test backend.</p></details>
-  <details><summary>Do I need models already?</summary><p>Yes. ModelSaar never downloads models and never accepts model licences on your behalf. Pull them with your backend (for example <code>ollama pull gemma4:e4b</code>) first. <code>modelsaar demo</code> starts a clearly labelled simulated backend if you want to try the commands without any model.</p></details>
+  <details><summary>Do I need models already?</summary><p>For real answers, yes. ModelSaar does not download models when it serves requests and never accepts model licences on your behalf (an administrator can switch on downloads of allow-listed models; that is off by default). Pull them with your backend (for example <code>ollama pull gemma4:e4b</code>) first. <code>modelsaar demo</code> starts a clearly labelled simulated backend if you want to try the commands without any model.</p></details>
   <details><summary>Does it use the internet?</summary><p>Not for routing. The gateway binds to loopback, talks only to the backend addresses you configure, sends no telemetry and never fetches remote media. The installer downloads the ModelSaar source from GitHub at a pinned commit, and your package tool downloads its Python dependencies.</p></details>
   <details><summary>What about cloud models my backend forwards to?</summary><p>By default (<code>locality_mode: local_only</code>) deployments that Ollama marks as cloud-forwarded are excluded, even when a client asks for them by name. Set <code>allow_remote</code> deliberately if you want them; the decision record shows the locality evidence either way.</p></details>
   <details><summary>I only have one model.</summary><p>Then <code>auto</code> uses that model whenever it qualifies for the request, and you still get one address, generated keys, a health check and a decision record. Adding a second model later changes nothing in your apps.</p></details>
   <details><summary>Which models are supported?</summary><p>Any model your backend serves. Capabilities (tools, image input, strict JSON, streaming) are discovered from the backend and verified with short probes; a capability that is unknown never qualifies a model for a request that needs it. A small catalogue supplies optional quality hints that are labelled as priors until you measure.</p></details>
+  <details><summary>Does it check whether an answer is good, or whether its sources are right?</summary><p>No. ModelSaar chooses a model before the answer exists. It can rank on results you measured beforehand — an evaluation run on your machine, or counts from your own web-research trials — and it records which model answered and whether the answer contained a tool call. It does not grade individual answers and does not check citations.</p></details>
   <details><summary>What happens when nothing qualifies?</summary><p>You get an HTTP 422 with the blocker for every deployment and a remedy — never a silently truncated history, a dropped image or a weakened schema.</p></details>
   <details><summary>What does it cost? What is the licence?</summary><p>ModelSaar is free, Apache-2.0 licensed open source. Model weights keep their own licences, which you accept through your backend.</p></details>
   <details><summary>How do I update or uninstall?</summary><p>Re-run the installer: it installs the pinned release and keeps your config, keys and state. <code>modelsaar uninstall</code> removes only the files ModelSaar created and lists anything it left in place; then remove the package with your package tool. Details in <a href="{{ href('/docs/installation/') }}">Installation</a>.</p></details>
-  <details><summary>How do I see why a model was chosen?</summary><p>Every response carries <code>X-ModelSaar-Request-Id</code> and <code>X-ModelSaar-Deployment</code>. <code>modelsaar decisions</code> lists recent decisions, <code>modelsaar explain -m "…"</code> dry-runs a request, and <code>/admin/ui</code> shows the status page. Records hold metadata only, never your prompts.</p></details>
+  <details><summary>How do I see why a model was chosen?</summary><p>Every response carries <code>X-ModelSaar-Request-Id</code> and <code>X-ModelSaar-Deployment</code>. The admin console at <code>/admin/ui</code>{{ c.release_gap_inline() }} explains each request in sentences; <code>modelsaar decisions</code> lists recent decisions and <code>modelsaar explain -m "…"</code> dry-runs a request. Routing records hold metadata only, never your prompts or the answers; the opt-in response store of the Responses API is a separate feature.</p></details>
 </section>
 
 <section aria-labelledby="close-title">
   <h2 id="close-title">Try it on the models you already have</h2>
-  <p>Python and a running backend are all you need for a first routed request. If something does not work, the <a href="{{ facts.REPO_URL }}/issues/new/choose">issue templates</a> ask for exactly the decision record and doctor output that make it fixable.</p>
+  <p>Python and a running backend are all you need for a first routed request. If a routing decision looks wrong to you, that is the most useful report there is: the <a href="{{ facts.REPO_URL }}/issues/new/choose">issue templates</a> ask for the decision record and the doctor output — metadata only, no prompts.</p>
+  <p>If ModelSaar is useful to you, <a href="{{ facts.REPO_URL }}">star the repository on GitHub</a> — that is how other people who run local models find it — or send someone this page. To hear about releases, use Watch → Custom → Releases there.</p>
   <div class="actions">
     <a class="btn primary" href="{{ href('/get-started/') }}">Get started locally</a>
-    <a class="btn" href="{{ facts.REPO_URL }}">Read the source</a>
+    <a class="btn" href="{{ facts.REPO_URL }}">Star or read the source on GitHub</a>
     <a class="btn" href="{{ href('/docs/contributing/') }}">Contribute</a>
   </div>
 </section>

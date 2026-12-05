@@ -334,6 +334,7 @@ class Run:
     async def clipboard(self, page, path: str, width: int) -> None:  # type: ignore[no-untyped-def]
         boxes = page.locator(".cmd")
         n = await boxes.count()
+        installer_copied = False  # some block on the two entry pages must copy exactly the canonical one-liner
         for i in range(n):
             box = boxes.nth(i)
             expected = (await box.locator("pre code").text_content() or "").rstrip("\n")
@@ -346,13 +347,14 @@ class Run:
                     self.fail(f"{path}: copy button did not announce through the live region")
             if got != expected:
                 self.fail(f"{path} @{width}: clipboard value differs from the code text for block {i}: {got!r} != {expected!r}")
-            if i == 0 and path in ("/", "/get-started/") and got != facts.INSTALL_ONE_LINER:
-                self.fail(f"{path}: install one-liner copied as {got!r}, canonical is {facts.INSTALL_ONE_LINER!r}")
+            installer_copied = installer_copied or got == facts.INSTALL_ONE_LINER
             if got.count("\n") != expected.count("\n"):
                 self.fail(f"{path}: visual wrapping changed the number of newlines in the copied value (block {i})")
             label = await box.locator(".copy").text_content()
             if label != "Copied":
                 self.fail(f"{path}: button label after copy is {label!r}")
+        if path in ("/", "/get-started/") and not installer_copied:
+            self.fail(f"{path}: no command block copies the canonical install one-liner {facts.INSTALL_ONE_LINER!r}")
 
     async def tabs(self, page) -> None:  # type: ignore[no-untyped-def]
         tabs = page.locator(".scenario-tabs [role=tab]")

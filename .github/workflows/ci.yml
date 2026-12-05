@@ -70,6 +70,8 @@ jobs:
       - name: Fresh install -> init -> discover -> serve -> authenticated chat -> stream -> stop
         run: python scripts/wheel_e2e.py --wheel dist/*.whl
       - name: Upgrade in place from the previous release (same home directory)
+        run: python scripts/wheel_e2e.py --wheel dist/*.whl --upgrade-from 1.0.0
+      - name: Upgrade in place from 0.3.0 (the last release before 1.0)
         run: python scripts/wheel_e2e.py --wheel dist/*.whl --upgrade-from 0.3.0
 
   # The unit, contract and fault-injection suite on macOS and Windows (the Linux matrix above is `test`).
