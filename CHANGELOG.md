@@ -48,6 +48,11 @@ additive. Fixture-tested unless a live check is named.
   successful residency listing taken after the unload call; a failed, missing, stale or still-listing
   observation keeps the model counted (`unconfirmed`). The same confirmation now applies to an explicit
   `unload`, which reports `absence_confirmed`. The decision record lists `evictions`.
+* **Conversations API** (expanded roadmap E4; `docs/protocols.md`): `protocols.conversations.enabled`
+  (default off; needs the response store). `POST /v1/conversations`, retrieve / update / delete, items with
+  cursor pagination, and `conversation` on `POST /v1/responses`. Caller-scoped (`404` for another key),
+  bounded (items, bytes, conversations per key, TTL), one turn at a time (`409 conversation_locked`), history
+  replayed in order and unmodified, a turn stored only when it produced a response. Content at rest.
 * **Docs:** README "Limitations" rewritten by kind (code, runtime, evidence, by design);
   `docs/roadmap-expanded.md` puts the formerly out-of-scope features on the roadmap with testable outcomes
   and a dependency order; `docs/roadmap-matrix.md` records the owner's live checks of 2026-12-05 per feature.

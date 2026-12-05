@@ -28,7 +28,8 @@ protocol, and any real agent client (Codex CLI, Claude Code) end to end.
 | `max_output_tokens`, `temperature`, `top_p`, `reasoning.effort`, `metadata`, `user`, `stream` | translated |
 | `store` omitted or `false` | accepted; the response object says `"store": false` |
 | `store: true`, `previous_response_id` | **default: 400 `unsupported_stateful_feature`**; with the opt-in local response store (below) they are real state |
-| `conversation`, `background`, `prompt`, `item_reference` items, encrypted `reasoning` items | **400 `unsupported_stateful_feature`** (always) |
+| `conversation` | **400 `unsupported_stateful_feature`** in 0.2.0 and by default; accepted with the opt-in Conversations API (after 0.2.0, below) |
+| `background`, `prompt`, `item_reference` items, encrypted `reasoning` items | **400 `unsupported_stateful_feature`** (always) |
 | `include`, `truncation: auto`, hosted tools (`web_search`, `file_search`, `code_interpreter`, `computer_use`, `mcp`, `image_generation`, …), `input_file`/audio parts, `top_logprobs`, `max_tool_calls`, `service_tier`, unknown fields | **400 `unsupported_responses_feature`** / `unsupported_content_type` |
 | `GET/DELETE /v1/responses/{id}` | **501** by default; served from the opt-in local response store when enabled |
 | `/v1/responses/{id}/cancel`, `/input_items` | **501 `unsupported_protocol`** (always) |
@@ -65,10 +66,65 @@ protocols:
 * `GET /v1/responses/{id}` returns the stored object; `DELETE` removes it (and breaks continuation from it).
 * A failed or truncated stream is never stored. Stored `reasoning` items are returned on retrieval but are
   **not** replayed into the next turn (recorded as a protocol note on the decision).
-* Still not state this gateway has, and still refused: the Conversations API (`conversation`), background
-  runs, `prompt` templates, `item_reference`, hosted tools, encrypted reasoning, `/cancel`, `/input_items`.
+* Still not state this gateway has, and still refused: background runs, `prompt` templates,
+  `item_reference`, hosted tools, encrypted reasoning, `/cancel`, `/input_items`. The Conversations API is
+  refused in 0.2.0 and exists as a separate opt-in after it (next section).
 
-Evidence: `tests/test_responses_store.py` (5). Not run with a real client that relies on stored state.
+Evidence: `tests/test_responses_store.py` (5); live on the GX10 (owner's check, 2026-12-05): create, GET,
+`previous_response_id` recalled a synthetic word, DELETE → 404.
+
+### Conversations API (opt-in; unreleased, after 0.2.0)
+
+```yaml
+protocols:
+  responses_store: {enabled: true}       # required: conversations are stored state
+  conversations:
+    enabled: true                        # default false -> every /v1/conversations route is 501, `conversation` is 400
+    ttl_s: 604800                        # since the last write; expiry removes the conversation and its items
+    max_items: 500                       # per conversation
+    max_item_bytes: 200000
+    max_conversations_per_key: 1000
+```
+
+A conversation is an ordered list of items — the item shapes `POST /v1/responses` takes as `input` and
+returns as `output` — owned by the API key that created it.
+
+| route | behaviour |
+|---|---|
+| `POST /v1/conversations` `{items?, metadata?}` | creates it; returns `{id: "conv_…", object: "conversation", created_at, metadata}` |
+| `GET` / `POST` / `DELETE /v1/conversations/{id}` | retrieve; update `metadata`; delete with all items |
+| `POST /v1/conversations/{id}/items` `{items: [...]}` (≤ 20 per call) | appends; returns the stored items with their ids |
+| `GET /v1/conversations/{id}/items?limit=&order=&after=` | cursor pagination (`limit` 1–100, default 20; `order` `desc` by default; `after` = an item id); `{object: "list", data, first_id, last_id, has_more}` |
+| `GET` / `DELETE /v1/conversations/{id}/items/{item_id}` | one item |
+| `POST /v1/responses` with `conversation: "conv_…"` (or `{"id": …}`) | replays the stored items as history in front of `input`, then appends this turn's input items and output items; the response carries `conversation: {id}` |
+
+Rules:
+
+* **Caller isolation.** Every route is scoped to the calling key; a conversation of another key is `404`
+  ("not found for this API key") on read, write, delete and use — its existence is not revealed.
+* **History is replayed as stored.** In order and unmodified: no summarising, no truncation. A history that
+  no longer fits a deployment's context is an ordinary routing refusal (`422`); a conversation at
+  `max_items` refuses the next turn with `400 conversation_full` before anything is dispatched.
+* **One turn at a time.** A second response for the same conversation while one is running, or an append
+  during a turn, is `409 conversation_locked` — two histories are never interleaved. The lock is released
+  when the turn ends, however it ends, and expires on its own after the request timeout so a dead request
+  cannot block a conversation.
+* **A turn joins the conversation only if it produced a response.** A refused, failed or truncated turn adds
+  nothing. Instructions (`instructions`) are per request and are not stored.
+* **Storable items** are the ones the Responses translation can replay: `message` (text and inline image
+  parts), `function_call`, `function_call_output`. `reasoning` items, files, audio, `item_reference` and
+  hosted-tool items are refused at the door (`400 unsupported_conversation_item`), not at the next turn.
+  Output `reasoning` items of a turn are returned in that response and not stored.
+* **`conversation` and `previous_response_id`** are two ways to continue; sending both is `400`. `store: true`
+  still stores the response object independently.
+* **Affinity.** One conversation is one affinity session, so later turns prefer the deployment that
+  answered before; hard filters still apply.
+* **Content at rest.** Items are prompts, answers and tool data in the gateway's state database, until the
+  TTL passes or you delete them (`docs/privacy.md`).
+
+Not provided: background runs, hosted tools, items of other types, conversation search or listing across a
+key. Evidence: `tests/test_conversations.py` (9, fixture models). Not run on a real model or with a client
+that uses the Conversations API.
 
 ## `POST /v1/messages` — Anthropic Messages
 

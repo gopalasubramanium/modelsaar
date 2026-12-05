@@ -470,8 +470,27 @@ class ResponsesStoreConfig(StrictModel):
     max_chain: int = Field(default=64, ge=1, le=1024)
 
 
+class ConversationsConfig(StrictModel):
+    """Opt-in Conversations API (conversations.py): caller-scoped, bounded conversation state for
+    ``POST /v1/responses``. Content at rest in the state database until ``ttl_s`` after the last write or
+    until deleted. Needs ``protocols.responses_store.enabled``."""
+
+    enabled: bool = False
+    ttl_s: float = Field(default=7 * 86400.0, gt=0, le=365 * 86400)
+    max_items: int = Field(default=500, ge=2, le=20_000)
+    max_item_bytes: int = Field(default=200_000, ge=256, le=16_000_000)
+    max_conversations_per_key: int = Field(default=1000, ge=1, le=1_000_000)
+
+
 class ProtocolsConfig(StrictModel):
     responses_store: ResponsesStoreConfig = ResponsesStoreConfig()
+    conversations: ConversationsConfig = ConversationsConfig()
+
+    @model_validator(mode="after")
+    def _conversations_need_the_store(self) -> ProtocolsConfig:
+        if self.conversations.enabled and not self.responses_store.enabled:
+            raise ValueError("protocols.conversations.enabled requires protocols.responses_store.enabled: true (conversations are stored state)")
+        return self
 
 
 class EnsembleConfig(StrictModel):
