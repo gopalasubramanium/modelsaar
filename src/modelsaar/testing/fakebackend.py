@@ -89,6 +89,14 @@ class FakeModel:
     # Projected encoders may have a different internal width from the output vector.
     embedding_internal_width: int | None = None
 
+    def embedding_for(self, item: str) -> list[float]:
+        values = [(hash((self.name, item, j)) % 1000) / 1000.0 + 0.001 for j in range(self.embedding_dimensions)]
+        if not self.normalize_embeddings:
+            # Contract tests need a non-unit vector for every hash seed and input.
+            return [2.0 + value for value in values]
+        norm = sum(value * value for value in values) ** 0.5
+        return [value / norm for value in values]
+
 
 def _expected_json(text: str) -> dict[str, Any]:
     em = re.search(r"[\w.]+@[\w.]+", text)
@@ -785,13 +793,7 @@ class FakeBackend:
         self.embedding_requests.append({"model": m.name, "form": "native", "kinds": kinds})
         if m.behaviour == "embed_short":
             keys = keys[:-1]  # a broken runtime: one vector fewer than inputs
-        vectors = []
-        for key in keys:
-            vec = [((hash((m.name, key, j)) % 1000) / 1000.0 + 0.001) for j in range(m.embedding_dimensions)]
-            if m.normalize_embeddings:
-                norm = sum(v * v for v in vec) ** 0.5
-                vec = [v / norm for v in vec]
-            vectors.append(vec)
+        vectors = [m.embedding_for(key) for key in keys]
         return JSONResponse({"model": m.name, "embeddings": vectors, "total_duration": 1, "load_duration": 1, "prompt_eval_count": 3 * len(vectors)})
 
     async def v1_embeddings(self, request: Request) -> Response:
@@ -818,11 +820,7 @@ class FakeBackend:
             inputs = [inputs]
         data = []
         for i, text in enumerate(inputs or []):
-            vec = [((hash((m.name, str(text), j)) % 1000) / 1000.0 + 0.001) for j in range(m.embedding_dimensions)]
-            if m.normalize_embeddings:
-                norm = sum(v * v for v in vec) ** 0.5
-                vec = [v / norm for v in vec]
-            data.append({"object": "embedding", "index": i, "embedding": vec})
+            data.append({"object": "embedding", "index": i, "embedding": m.embedding_for(str(text))})
         return JSONResponse({"object": "list", "data": data, "model": m.name, "usage": {"prompt_tokens": 3, "total_tokens": 3}})
 
     # ---------------------------------------------------------------- #
