@@ -202,7 +202,7 @@ Reference: [pipelines.md](pipelines.md), "Layout without a service".
 
 ## E8 — Cluster scheduler
 
-**Placement implemented on the development branch.** `modelsaar lifecycle place` uses verified weights, observed residency and per-pool capacity. [Two physical workers passed the placement and lease check](live-runs/2026-12-05-gateway-capabilities/README.md#capacity-based-placement-on-two-physical-workers). Durable job ownership and recovery from worker loss remain open.
+**Placement implemented on the development branch.** `modelsaar lifecycle place` uses verified weights, observed residency and per-pool capacity. [Two physical workers passed the placement and lease check](live-runs/2026-12-05-gateway-capabilities/README.md#capacity-based-placement-on-two-physical-workers). The [cluster job API](lifecycle.md#cluster-inference-jobs) persists ownership and its submission boundary in SQLite. It passed [the two-machine worker-loss and lost-acknowledgement trials](live-runs/2026-12-05-gateway-capabilities/README.md#cluster-job-recovery-on-the-mac-and-gx10).
 
 * **Depends on:** E2, E3, replica scheduling (0.2; least-loaded routing across two physical hosts was run
   live by the owner on 2026-12-05).

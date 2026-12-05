@@ -363,6 +363,9 @@ class RoutingConfig(StrictModel):
     replica_scheduling: Literal["off", "least_loaded"] = "off"
     # Backends the administrator may target for capacity-based model placement.
     cluster_workers: tuple[str, ...] = ()
+    cluster_job_lease_s: float = Field(default=30.0, ge=1, le=3600)
+    cluster_max_jobs_per_key: int = Field(default=10_000, ge=1, le=10_000_000)
+    cluster_max_job_records: int = Field(default=100_000, ge=1, le=10_000_000)
 
 
 class CascadeConfig(StrictModel):

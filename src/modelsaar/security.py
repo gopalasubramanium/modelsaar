@@ -41,13 +41,14 @@ class Auth:
         t = token.encode("utf-8", "surrogateescape")
         return any(hmac.compare_digest(t, k.encode("utf-8")) for k in keys)
 
-    def caller(self, headers: dict[str, str]) -> str | None:
+    def caller(self, headers: dict[str, str], *, full: bool = False) -> str | None:
         """Return a stable caller id (hash of the key) or None if unauthenticated."""
         tok = self._bearer(headers)
         if not tok:
             return None
         if self._match(tok, self.api_keys) or self._match(tok, self.admin_keys):
-            return hashlib.sha256(tok.encode()).hexdigest()[:12]
+            digest = hashlib.sha256(tok.encode()).hexdigest()
+            return digest if full else digest[:12]
         return None
 
     def is_admin(self, headers: dict[str, str]) -> bool:
