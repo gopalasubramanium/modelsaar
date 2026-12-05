@@ -1,0 +1,399 @@
+{
+  "runtime": {
+    "runtime": "0.40.21",
+    "models": {
+      "qwen3.6:latest": "a7eb95c53bcf96b4bdd008d0fab4a5dac88047d9c1a7a9ab88ed453423fbd87c",
+      "gemma4:31b": "6316f0629137b426c9d9b853ffc4c8209589f30ee39aebede6285096c0ff47e7"
+    },
+    "scorer": "2026.10.12-3",
+    "fixture_sha256": "84c34596cb64835be9d0407e6ae513e1f4dc8c7a29c5d4c141d0a9030b0a9b5c",
+    "sandbox": "docker",
+    "caps": [
+      400,
+      1600
+    ],
+    "temperature": 0
+  },
+  "results": [
+    {
+      "task": "code-02",
+      "model": "gemma4:31b",
+      "cap": 400,
+      "score": false,
+      "finish": "length",
+      "completion_tokens": 400,
+      "answer_chars": 0,
+      "elapsed_s": 45.55
+    },
+    {
+      "task": "code-02",
+      "model": "gemma4:31b",
+      "cap": 1600,
+      "score": true,
+      "finish": "stop",
+      "completion_tokens": 554,
+      "answer_chars": 336,
+      "elapsed_s": 51.75
+    },
+    {
+      "task": "code-03",
+      "model": "gemma4:31b",
+      "cap": 1600,
+      "score": true,
+      "finish": "stop",
+      "completion_tokens": 479,
+      "answer_chars": 208,
+      "elapsed_s": 45.02
+    },
+    {
+      "task": "code-03",
+      "model": "gemma4:31b",
+      "cap": 400,
+      "score": false,
+      "finish": "length",
+      "completion_tokens": 400,
+      "answer_chars": 0,
+      "elapsed_s": 37.41
+    },
+    {
+      "task": "code-05",
+      "model": "gemma4:31b",
+      "cap": 400,
+      "score": false,
+      "finish": "length",
+      "completion_tokens": 400,
+      "answer_chars": 0,
+      "elapsed_s": 37.43
+    },
+    {
+      "task": "code-05",
+      "model": "gemma4:31b",
+      "cap": 1600,
+      "score": true,
+      "finish": "stop",
+      "completion_tokens": 664,
+      "answer_chars": 312,
+      "elapsed_s": 62.06
+    },
+    {
+      "task": "conv-01",
+      "model": "gemma4:31b",
+      "cap": 1600,
+      "score": true,
+      "finish": "stop",
+      "completion_tokens": 1074,
+      "answer_chars": 2119,
+      "elapsed_s": 101.04
+    },
+    {
+      "task": "conv-01",
+      "model": "gemma4:31b",
+      "cap": 400,
+      "score": false,
+      "finish": "length",
+      "completion_tokens": 400,
+      "answer_chars": 0,
+      "elapsed_s": 37.04
+    },
+    {
+      "task": "conv-02",
+      "model": "gemma4:31b",
+      "cap": 400,
+      "score": false,
+      "finish": "length",
+      "completion_tokens": 400,
+      "answer_chars": 0,
+      "elapsed_s": 36.93
+    },
+    {
+      "task": "conv-02",
+      "model": "gemma4:31b",
+      "cap": 1600,
+      "score": true,
+      "finish": "stop",
+      "completion_tokens": 1420,
+      "answer_chars": 3284,
+      "elapsed_s": 133.62
+    },
+    {
+      "task": "code-01",
+      "model": "qwen3.6:latest",
+      "cap": 1600,
+      "score": false,
+      "finish": "length",
+      "completion_tokens": 1600,
+      "answer_chars": 0,
+      "elapsed_s": 24.44
+    },
+    {
+      "task": "code-01",
+      "model": "qwen3.6:latest",
+      "cap": 400,
+      "score": false,
+      "finish": "length",
+      "completion_tokens": 400,
+      "answer_chars": 0,
+      "elapsed_s": 3.84
+    },
+    {
+      "task": "code-02",
+      "model": "qwen3.6:latest",
+      "cap": 400,
+      "score": false,
+      "finish": "length",
+      "completion_tokens": 400,
+      "answer_chars": 0,
+      "elapsed_s": 3.94
+    },
+    {
+      "task": "code-02",
+      "model": "qwen3.6:latest",
+      "cap": 1600,
+      "score": true,
+      "finish": "stop",
+      "completion_tokens": 1419,
+      "answer_chars": 336,
+      "elapsed_s": 12.75
+    },
+    {
+      "task": "code-03",
+      "model": "qwen3.6:latest",
+      "cap": 1600,
+      "score": false,
+      "finish": "length",
+      "completion_tokens": 1600,
+      "answer_chars": 0,
+      "elapsed_s": 16.77
+    },
+    {
+      "task": "code-03",
+      "model": "qwen3.6:latest",
+      "cap": 400,
+      "score": false,
+      "finish": "length",
+      "completion_tokens": 400,
+      "answer_chars": 0,
+      "elapsed_s": 4.05
+    },
+    {
+      "task": "code-04",
+      "model": "qwen3.6:latest",
+      "cap": 400,
+      "score": false,
+      "finish": "length",
+      "completion_tokens": 400,
+      "answer_chars": 0,
+      "elapsed_s": 4.05
+    },
+    {
+      "task": "code-04",
+      "model": "qwen3.6:latest",
+      "cap": 1600,
+      "score": true,
+      "finish": "stop",
+      "completion_tokens": 1065,
+      "answer_chars": 56,
+      "elapsed_s": 10.04
+    },
+    {
+      "task": "code-05",
+      "model": "qwen3.6:latest",
+      "cap": 1600,
+      "score": false,
+      "finish": "length",
+      "completion_tokens": 1600,
+      "answer_chars": 0,
+      "elapsed_s": 14.95
+    },
+    {
+      "task": "code-05",
+      "model": "qwen3.6:latest",
+      "cap": 400,
+      "score": false,
+      "finish": "length",
+      "completion_tokens": 400,
+      "answer_chars": 0,
+      "elapsed_s": 4.02
+    },
+    {
+      "task": "conv-01",
+      "model": "qwen3.6:latest",
+      "cap": 400,
+      "score": false,
+      "finish": "length",
+      "completion_tokens": 400,
+      "answer_chars": 0,
+      "elapsed_s": 4.23
+    },
+    {
+      "task": "conv-01",
+      "model": "qwen3.6:latest",
+      "cap": 1600,
+      "score": true,
+      "finish": "length",
+      "completion_tokens": 1600,
+      "answer_chars": 500,
+      "elapsed_s": 15.49
+    },
+    {
+      "task": "conv-02",
+      "model": "qwen3.6:latest",
+      "cap": 1600,
+      "score": true,
+      "finish": "stop",
+      "completion_tokens": 1291,
+      "answer_chars": 2244,
+      "elapsed_s": 12.43
+    },
+    {
+      "task": "conv-02",
+      "model": "qwen3.6:latest",
+      "cap": 400,
+      "score": false,
+      "finish": "length",
+      "completion_tokens": 400,
+      "answer_chars": 0,
+      "elapsed_s": 3.8
+    },
+    {
+      "task": "conv-03",
+      "model": "qwen3.6:latest",
+      "cap": 400,
+      "score": false,
+      "finish": "length",
+      "completion_tokens": 400,
+      "answer_chars": 0,
+      "elapsed_s": 3.96
+    },
+    {
+      "task": "conv-03",
+      "model": "qwen3.6:latest",
+      "cap": 1600,
+      "score": true,
+      "finish": "stop",
+      "completion_tokens": 855,
+      "answer_chars": 117,
+      "elapsed_s": 8.21
+    },
+    {
+      "task": "extract-01",
+      "model": "qwen3.6:latest",
+      "cap": 1600,
+      "score": true,
+      "finish": "stop",
+      "completion_tokens": 455,
+      "answer_chars": 78,
+      "elapsed_s": 4.17
+    },
+    {
+      "task": "extract-01",
+      "model": "qwen3.6:latest",
+      "cap": 400,
+      "score": false,
+      "finish": "length",
+      "completion_tokens": 400,
+      "answer_chars": 0,
+      "elapsed_s": 3.66
+    },
+    {
+      "task": "extract-02",
+      "model": "qwen3.6:latest",
+      "cap": 400,
+      "score": true,
+      "finish": "stop",
+      "completion_tokens": 393,
+      "answer_chars": 72,
+      "elapsed_s": 3.97
+    },
+    {
+      "task": "extract-02",
+      "model": "qwen3.6:latest",
+      "cap": 1600,
+      "score": true,
+      "finish": "stop",
+      "completion_tokens": 393,
+      "answer_chars": 72,
+      "elapsed_s": 3.86
+    },
+    {
+      "task": "extract-03",
+      "model": "qwen3.6:latest",
+      "cap": 1600,
+      "score": true,
+      "finish": "stop",
+      "completion_tokens": 656,
+      "answer_chars": 70,
+      "elapsed_s": 6.3
+    },
+    {
+      "task": "extract-03",
+      "model": "qwen3.6:latest",
+      "cap": 400,
+      "score": false,
+      "finish": "length",
+      "completion_tokens": 400,
+      "answer_chars": 0,
+      "elapsed_s": 3.87
+    },
+    {
+      "task": "extract-04",
+      "model": "qwen3.6:latest",
+      "cap": 400,
+      "score": false,
+      "finish": "length",
+      "completion_tokens": 400,
+      "answer_chars": 0,
+      "elapsed_s": 3.74
+    },
+    {
+      "task": "extract-04",
+      "model": "qwen3.6:latest",
+      "cap": 1600,
+      "score": true,
+      "finish": "stop",
+      "completion_tokens": 455,
+      "answer_chars": 71,
+      "elapsed_s": 4.07
+    },
+    {
+      "task": "math-02",
+      "model": "qwen3.6:latest",
+      "cap": 1600,
+      "score": true,
+      "finish": "stop",
+      "completion_tokens": 504,
+      "answer_chars": 2,
+      "elapsed_s": 4.29
+    },
+    {
+      "task": "math-02",
+      "model": "qwen3.6:latest",
+      "cap": 400,
+      "score": false,
+      "finish": "length",
+      "completion_tokens": 400,
+      "answer_chars": 0,
+      "elapsed_s": 3.43
+    },
+    {
+      "task": "math-04",
+      "model": "qwen3.6:latest",
+      "cap": 400,
+      "score": true,
+      "finish": "stop",
+      "completion_tokens": 294,
+      "answer_chars": 2,
+      "elapsed_s": 2.77
+    },
+    {
+      "task": "math-04",
+      "model": "qwen3.6:latest",
+      "cap": 1600,
+      "score": true,
+      "finish": "stop",
+      "completion_tokens": 294,
+      "answer_chars": 2,
+      "elapsed_s": 2.73
+    }
+  ]
+}

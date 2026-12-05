@@ -69,3 +69,5 @@ Stages A–C ran on the GX10. The accepted four-model run routed 30 of 32 held-o
   Ollama has no transport. Still excluded by design: background Responses, exploration (bandits) in
   learning, running commands, fetching remote media, silent backend substitution.
 * [PyPI package](https://pypi.org/project/modelsaar/0.3.0/) and public Linux container images for amd64 and arm64.
+
+The [paired output-budget study](live-runs/2026-12-05-reasoning-budget/README.md) covers all 19 cases flagged in Stage B Pass 1b.
