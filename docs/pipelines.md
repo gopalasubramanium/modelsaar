@@ -143,12 +143,63 @@ model was run.
   `422` otherwise; a text-only embedding model is never handed media.
 * The backend path needs a **verified wire form**. Implemented: vLLM's chat-style embeddings request
   (`POST /v1/embeddings` with `messages`), used automatically for a detected vLLM server or when
-  `backends[].multimodal_embeddings: vllm_chat` is declared. **Ollama: refused (`501 unsupported_backend`)** —
-  its documented embed API accepts text only (docs.ollama.com/openapi.yaml, checked 2026-12-05), so
-  EmbeddingGemma 2's image/audio inputs are not reachable through an Ollama backend today.
+  `backends[].multimodal_embeddings: vllm_chat` is declared. **Ollama, 0.2.0: refused (`501 unsupported_backend`)** —
+  its documented embed API accepts text only (docs.ollama.com, checked 2026-12-05).
+  **Ollama, on `main` after 0.2.0 (unreleased): image and audio through the native `POST /api/embed`**, at
+  Ollama **0.40.16 or later** — see "Image and audio embeddings through Ollama" below. Video through Ollama
+  stays refused.
 * Every vector passes the same validation as text embeddings (dimensions, finite values, unit norm); the
   alias's identity anchoring is unchanged. Inline `video_url` items work the same way (modality `video`,
   capability `video_in`) through the same vLLM request form.
+
+
+### Image and audio embeddings through Ollama (unreleased; after 0.2.0)
+
+*Evidence for the wire form.* The public endpoint page describes text input. The request type in the
+Ollama `v0.40.16` tag (`api/types.go`, `EmbedRequest.Input`) accepts a string, a list of strings, a map with
+`text`, `image` or `audio` (base64), or a list mixing strings and such maps; the owner measured it on the
+GX10 with `embeddinggemma-2` on 2026-12-05 (two images and two audio clips, each two distinct 768-dimensional
+vectors; issue #32). That is a first-party source plus one measurement on one version, so the gateway ties
+the feature to that version.
+
+*What the gateway does.* A `/v1/embeddings` request whose `input` contains at least one `image_url` or
+`input_audio` item, routed to an Ollama deployment, is sent as **one** native request —
+`POST /api/embed {"model", "input": ["text…", {"image": "<base64>"}, {"audio": "<base64>"}, …]}` — so text and
+media in the same request share one code path and one vector space. The answer's `embeddings` are returned
+in the OpenAI shape, one row per item in order. A text-only request keeps using Ollama's documented
+OpenAI-compatible `/v1/embeddings`.
+
+*Gates, all checked before anything is sent unless noted:*
+
+| gate | refusal |
+|---|---|
+| the runtime reports Ollama ≥ 0.40.16 (an older, pre-release or unreadable version does not qualify, whatever the endpoint would accept) | `501 unsupported_backend`, naming the measured version and the reported one |
+| the alias contract lists the modality (`embeddings[].modalities`) | `400 unsupported_contract_option` |
+| the deployment's capability is established: `vision` for images, `audio_in` for audio | `422 no_eligible_deployment` |
+| the alias's identity and dimension contract (as for text) | alias not served / `422` |
+| media is inline base64 (`data:image/…;base64,…`, `input_audio.data`); nothing is fetched | `400` |
+| video | refused on every version: the native request lists text, image and audio only |
+| on the answer: one vector per item, the contract's width, finite values, unit norm when `normalized` | `502 embedding_contract_violation`; a partial list is never returned |
+
+*Establishing the capability.* Ollama's `/api/show` `capabilities` list is read at discovery (`vision` or
+`image` → `vision`; `audio` → `audio_in`). If your embedding model's entry does not list them although the
+model embeds that modality, declare it yourself — an operator statement, recorded as such:
+
+```yaml
+embeddings:
+  - alias: media-index
+    deployments: [ollama/embeddinggemma-2:latest]
+    dimensions: 768
+    modalities: [text, image, audio]     # only if the index was built with this model's multimodal space
+deployments:
+  - backend: ollama
+    model: embeddinggemma-2:latest
+    capabilities: {vision: supported, audio_in: supported}   # only when /api/show does not already say so
+```
+
+*Not established:* anything about retrieval quality or cross-modal alignment; behaviour on Ollama versions
+other than 0.40.16; other embedding models. Fixture-tested (`tests/test_ollama_native_embed.py`); the live
+check through the gateway is the owner's.
 
 ## Bounded ensembles over closed choices
 

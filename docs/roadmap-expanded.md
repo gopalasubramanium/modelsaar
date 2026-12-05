@@ -70,6 +70,9 @@ needs eviction, downloads and worker identity to exist first.
 
 ## E1 — Image and audio embeddings through Ollama's native API
 
+**Status: in review** (fixture-tested; `tests/test_ollama_native_embed.py`; live check through the gateway
+pending). Operator guide: [pipelines.md](pipelines.md), "Image and audio embeddings through Ollama".
+
 **Why now:** Ollama 0.40.16 accepts `input` maps with `text`, `image` or `audio` on `POST /api/embed`
 (`api/types.go` of that tag; the public endpoint page still describes text only). The owner measured it on
 the GX10 with `embeddinggemma-2`: two images and two audio clips each gave distinct 768-dimensional vectors.

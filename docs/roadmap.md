@@ -54,7 +54,8 @@ Stages A–C ran on the GX10. The accepted four-model run routed 30 of 32 held-o
     deletion); inline video input and video embedding items on the vLLM-documented forms; an optional OCR
     layout stage through an operator-run layout service; bounded ensembles over closed choices
     (`POST /v1/vote`, guardrail ensembles); replica scheduling across hosts.
-* **Blocked by the runtime:** multimodal embeddings and video through Ollama (its embed API is text-only and
+* **Blocked by the runtime (0.2.0; image and audio embeddings through Ollama ≥ 0.40.16 are implemented on
+  `main`, see `roadmap-expanded.md` E1):** multimodal embeddings and video through Ollama (its embed API is text-only and
   its OpenAI layer documents no video parts).
 * **Out of scope for 0.2.0, on the roadmap since 2026-12-05** ([roadmap-expanded.md](roadmap-expanded.md),
   issue #32): hosted tools, the Conversations API, a layout model inside the gateway, free-text ensembles,

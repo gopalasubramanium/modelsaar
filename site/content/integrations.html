@@ -49,7 +49,7 @@
   <h2 id="notyet-title">Not supported</h2>
   <ul>
     <li>Legacy <code>/v1/completions</code> and background Responses (explicit <code>501</code> / <code>400</code>).</li>
-    <li>Multimodal embeddings and video through Ollama (its embed API is text-only and its OpenAI layer documents no video parts); remote media of any kind (never fetched).</li>
+    <li>In {{ facts.STABLE_TAG }}: multimodal embeddings and video through Ollama (its documented embed API is text-only and its OpenAI layer documents no video parts). On <code>main</code>, image and audio embeddings go through Ollama's native embed request at Ollama 0.40.16 or later (<a href="{{ href('/docs/pipelines/') }}">guide</a>); video stays unsupported; remote media of any kind (never fetched).</li>
     <li>Not built yet, and on the <a href="{{ href('/docs/roadmap-expanded/') }}">expanded roadmap</a>: hosted tools, the Conversations API, a layout model inside the gateway (the OCR layout stage calls a service you run), free-text ensembles, a cluster scheduler, opt-in model eviction and downloads.</li>
     <li>Native Windows (use WSL2).</li>
   </ul>

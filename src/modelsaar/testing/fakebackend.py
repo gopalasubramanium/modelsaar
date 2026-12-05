@@ -171,6 +171,8 @@ class FakeBackend:
         # True = the OpenAI layer honours logprobs/top_logprobs (as measured on Ollama 0.40.16); False = it
         # ignores them silently, like the versions the public documentation describes.
         self.logprobs_supported = False
+        # True = /api/embed accepts image/audio input maps (Ollama 0.40.16 and later); False = strings only.
+        self.native_media_embed = False
         self.ps_fail = False  # /api/ps answers 500 (a transient failure of the residency query)
         self.ps_extra: list[dict[str, Any]] = []  # resident entries for models /api/tags does not list
         self.ps_requests = 0
@@ -201,6 +203,7 @@ class FakeBackend:
                 Route("/models", self.v1_models, methods=["GET"]),
                 Route("/v1/chat/completions", self.v1_chat, methods=["POST"]),
                 Route("/chat/completions", self.v1_chat, methods=["POST"]),
+                Route("/api/embed", self.api_embed, methods=["POST"]),
                 Route("/v1/embeddings", self.v1_embeddings, methods=["POST"]),
                 Route("/embeddings", self.v1_embeddings, methods=["POST"]),
                 Route("/tokenize", self.tokenize, methods=["POST"]),
@@ -649,6 +652,54 @@ class FakeBackend:
                     "probabilities": {str(i): (1.0 if i == 0 else 0.0) for i in range(len(crit))}, "confidence": 1.0,
                 }
         return JSONResponse({"model": name, "answers": answers, "usage": {"input_tokens": 100, "output_tokens": 1}})
+
+    async def api_embed(self, request: Request) -> Response:
+        """Ollama's native embed endpoint. ``input`` is a string, a list of strings, and — from 0.40.16 —
+        a map with "text", "image" or "audio" (base64), or a list mixing strings and such maps. Older
+        versions answer 400 to a map, as a server that only knows strings would."""
+        import base64
+        import binascii
+
+        body = await request.json()
+        m = self.models.get(body.get("model"))
+        if not m or "embedding" not in m.capabilities:
+            return JSONResponse({"error": "model does not support embeddings"}, status_code=400)
+        inp = body.get("input")
+        items = inp if isinstance(inp, list) else [inp]
+        maps_ok = self.native_media_embed
+        kinds: list[str] = []
+        keys: list[str] = []
+        for it in items:
+            if isinstance(it, str):
+                kinds.append("text")
+                keys.append("text:" + it)
+                continue
+            if not isinstance(it, dict) or not maps_ok:
+                return JSONResponse({"error": "invalid input type"}, status_code=400)
+            fields = set(it) & {"text", "image", "audio"}
+            if len(fields) != 1 or set(it) - {"text", "image", "audio"}:
+                return JSONResponse({"error": f"unsupported input fields {sorted(it)}"}, status_code=400)
+            kind = fields.pop()
+            if kind == "image" and "vision" not in m.capabilities or kind == "audio" and "audio" not in m.capabilities:
+                return JSONResponse({"error": f"model does not support {kind} input"}, status_code=400)
+            if kind != "text":
+                try:
+                    base64.b64decode(it[kind], validate=True)
+                except (binascii.Error, ValueError, TypeError):
+                    return JSONResponse({"error": f"invalid base64 {kind} data"}, status_code=400)
+            kinds.append(kind)
+            keys.append(f"{kind}:{it[kind]}")
+        self.embedding_requests.append({"model": m.name, "form": "native", "kinds": kinds})
+        if m.behaviour == "embed_short":
+            keys = keys[:-1]  # a broken runtime: one vector fewer than inputs
+        vectors = []
+        for key in keys:
+            vec = [((hash((m.name, key, j)) % 1000) / 1000.0 + 0.001) for j in range(m.embedding_dimensions)]
+            if m.normalize_embeddings:
+                norm = sum(v * v for v in vec) ** 0.5
+                vec = [v / norm for v in vec]
+            vectors.append(vec)
+        return JSONResponse({"model": m.name, "embeddings": vectors, "total_duration": 1, "load_duration": 1, "prompt_eval_count": 3 * len(vectors)})
 
     async def v1_embeddings(self, request: Request) -> Response:
         body = await request.json()
