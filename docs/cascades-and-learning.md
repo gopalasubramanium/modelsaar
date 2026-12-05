@@ -55,7 +55,7 @@ session, a tool round trip or a reasoning continuation stays on its deployment. 
 `scheduling.replicas` and the occupancy it saw. Occupancy is what *this gateway* dispatched; load put on a
 host by other clients is invisible to it. This is replica-level load sharing, not a cluster scheduler:
 there is no work stealing, no cross-host batching and no placement of models. Evidence:
-`tests/test_replica_scheduling.py` (3; two fixture backends as two hosts); not run on two real hosts.
+`tests/test_replica_scheduling.py` (3; two fixture backends as two hosts); also exercised on a Mac and a GX10, each serving identical model weights.
 
 ## Adaptive learning from outcomes
 
@@ -102,5 +102,5 @@ not per prompt. This is why activation is an administrator's decision on a visib
 ## Evidence
 
 `tests/test_cascade.py` (6), `tests/test_learning.py` (5) and `tests/test_replica_scheduling.py` (3), real HTTP against the fake backend
-(scripted outcomes). No claim of routing benefit on real traffic is made for either feature: that needs a
-measured run in the style of `docs/plans/measured-routing-quality.md` and has **not** been run.
+(scripted outcomes). A real llama.cpp model also exercised the learning cycle through activation, a routed request and rollback. [Live evidence](live-runs/2026-12-05-gateway-capabilities/README.md). Estimating routing benefit on real traffic requires a
+measured run in the style of `docs/plans/measured-routing-quality.md` on representative traffic.
