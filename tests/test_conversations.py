@@ -543,3 +543,21 @@ def test_an_answer_that_cannot_be_replayed_is_not_stored(fake):
         for m in fake.models.values():
             m.refusal = None
         g.gw.stop()
+
+def test_reasoning_only_incomplete_stream_releases_the_conversation_turn(fake):
+    g = _gw(fake)
+    try:
+        cid = g.client.post("/v1/conversations", json={}).json()["id"]
+        model = fake.models["small:1b"]
+        model.thinking_tokens = 100
+        req = {"model": "ollama/small:1b", "conversation": cid, "input": "Ready?", "max_output_tokens": 8}
+        with g.client.stream("POST", "/v1/responses", json={**req, "stream": True}) as stream:
+            events = list(sse(stream))
+        assert events[-1][0] == "response.incomplete"
+        items = g.client.get(f"/v1/conversations/{cid}/items").json()["data"]
+        assert [it["role"] for it in items] == ["user"]
+        model.thinking_tokens = 0
+        assert g.client.post("/v1/responses", json=req).status_code == 200
+    finally:
+        fake.models["small:1b"].thinking_tokens = 0
+        g.gw.stop()

@@ -178,16 +178,21 @@ Ollama's OpenAI-compatible `/v1/embeddings` remains text-only.
 
 ## E7 — Gateway-side document layout
 
+**Status: step 1 in review** (fixture-tested; `tests/test_layout_builtin.py`). Step 2 is planned.
+Reference: [pipelines.md](pipelines.md), "Layout without a service".
+
 * **Depends on:** the OCR layout stage (0.2), which calls a layout service the operator runs.
 * **Step 1 — classical segmentation (no model):** `pipelines.ocr.layout.engine: builtin` splits a page
   into text blocks by projection profiles (recursive X-Y cut) inside the existing pixel and region
   budgets. It finds blocks and a reading order on clean, axis-aligned pages; it does not classify regions
-  and is labelled `layout: builtin-xycut` in the result.
+  and is labelled `layout.engine: builtin-xycut` in the result.
 * **Step 2 — an optional layout model:** an extra (`modelsaar[layout-onnx]`) running an operator-supplied
   model file with a pinned SHA-256; nothing is downloaded; absent file or digest mismatch → the stage is
   unavailable (`503`), never a silent fallback to step 1.
-* **Outcome:** on synthetic two-column pages the builtin engine returns the columns in reading order;
-  step 2 matches recorded boxes on fixture pages and refuses a wrong digest.
+* **Outcome:** on synthetic pages (one to three columns, a heading and full-width paragraphs between
+  bands of columns) the builtin engine returns the blocks in reading order — done; step 2 matches
+  recorded boxes on fixture pages and refuses a wrong digest — open.
+* **Not yet measured:** scanned or photographed pages; any comparison with a layout model.
 
 ## E8 — Cluster scheduler
 
