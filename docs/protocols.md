@@ -123,6 +123,16 @@ Rules:
 * **A turn joins the conversation only if it produced a response.** A refused or failed turn adds nothing; a
   response cut by the output limit (`status: incomplete`) is stored as it was returned. Instructions
   (`instructions`) are per request and are not stored.
+* **Item ids.** The output items of a response keep, in the conversation, the ids the response carried: an
+  id from `output` can be retrieved, deleted and used as a pagination cursor. Appended items and a turn's
+  input items get their ids from the gateway; an `id` supplied by the caller is not kept.
+* **An answer that cannot be replayed is not stored.** The output of a turn is checked against the same
+  replay contract as appended items before it is committed. A `refusal` part cannot be replayed through
+  chat completions, and a stored one would make every later turn fail; so that turn is not stored —
+  `422 conversation_output_not_replayable` (the message carries the model's refusal text), or a terminal
+  `response.failed` on a stream — and the conversation is unchanged and usable. Outside a conversation a
+  refusal is returned as an ordinary answer. A streaming response carries the refusal fragments in
+  `response.refusal.delta` and the complete refusal in `response.refusal.done`.
 * **One stored representation.** An item is serialised once, as compact UTF-8 JSON; `max_item_bytes` is the
   size of exactly those bytes (three-byte characters count as three), and those bytes are what is stored.
 * **Storable items** are the ones the Responses translation can replay: `message` (text and inline image
@@ -138,7 +148,7 @@ Rules:
 
 Not provided: background runs, hosted tools, items of other types, conversation search or listing across a
 key. The turn hold lives in the gateway process, which matches one gateway process per state database; two
-processes sharing a database would each grant a turn. Evidence: `tests/test_conversations.py` (16, fixture
+processes sharing a database would each grant a turn. Evidence: `tests/test_conversations.py` (18, fixture
 models); live on the GX10 (owner's check, 2026-12-05): a stored fact recalled in a later turn, ownership
 (`404` for another key), stable pagination, delete → `404`.
 
