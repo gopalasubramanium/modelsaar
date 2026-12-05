@@ -142,6 +142,9 @@ Ollama's OpenAI-compatible `/v1/embeddings` remains text-only.
 
 ## E5 — Free-text ensembles
 
+**Status: in review** (fixture-tested; `tests/test_free_text_ensemble.py`). Reference:
+[pipelines.md](pipelines.md), "Free-text ensembles".
+
 * **Depends on:** closed-choice voting and the judge pass (0.2).
 * **Default:** off; explicit endpoint (`POST /v1/ensemble`), never applied to an ordinary chat request.
 * **Method:** N candidates from distinct deployments under one deadline; then an explicit second step the

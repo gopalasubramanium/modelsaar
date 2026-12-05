@@ -56,6 +56,12 @@ additive. Fixture-tested unless a live check is named.
   order and unmodified. A turn is committed in one transaction and only by the request that still owns it;
   a turn overtaken after `turn_timeout_s` without a sign of life is not stored and says so
   (`409 conversation_turn_lost`, or a terminal `response.failed` on a stream). Content at rest.
+* **Free-text ensembles** (expanded roadmap E5; `docs/pipelines.md`): `POST /v1/ensemble`, off by default
+  (`pipelines.free_text_ensemble.enabled`). Candidates from distinct deployments of a chat alias, then an
+  explicit `select` (schema-constrained ballots by judges that are not candidates unless allowed; the
+  winner's text verbatim; a tie is undecided) or `synthesize` (one named or best-ranked deployment). Bounded
+  candidates, judges, tokens, request size and a deadline; every candidate, ballot and failure is returned;
+  a missed quorum is `424` with the partial record. Text is never averaged.
 * **Docs:** README "Limitations" rewritten by kind (code, runtime, evidence, by design);
   `docs/roadmap-expanded.md` puts the formerly out-of-scope features on the roadmap with testable outcomes
   and a dependency order; `docs/roadmap-matrix.md` records the owner's live checks of 2026-12-05 per feature.

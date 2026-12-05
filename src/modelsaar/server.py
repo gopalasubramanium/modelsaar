@@ -26,7 +26,7 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-from . import __version__
+from . import __version__, ensemble_text
 from .adapters.base import AdapterError, UpstreamResponse, UpstreamStream
 from .config import Config
 from .conversations import REPLAYABLE, ConversationError, ConversationStore
@@ -936,6 +936,139 @@ async def vote_endpoint(request: Request) -> Response:
     )
 
 
+def _error_code(resp: Response | None) -> str:
+    try:
+        return str(json.loads(bytes(resp.body))["error"]["code"])  # type: ignore[union-attr]
+    except Exception:  # noqa: BLE001 - a diagnostic label only
+        return "error"
+
+
+async def ensemble_endpoint(request: Request) -> Response:
+    """``POST /v1/ensemble`` (opt-in): candidates from distinct deployments of a chat alias, then an explicit
+    ``select`` (judges vote over the candidate labels; the winner is returned verbatim) or ``synthesize`` (one
+    deployment writes a final answer). Everything that ran is in the response; nothing is hidden or averaged."""
+    state: GatewayState = request.app.state.gw
+    router = state.router
+    cfg = state.cfg.pipelines.free_text_ensemble
+    if not cfg.enabled:
+        return _json(501, error_body("free-text ensembles are disabled on this gateway (pipelines.free_text_ensemble.enabled; docs/pipelines.md)", code="ensemble_disabled"))
+    state.requests_total += 1
+    t_end = time.monotonic() + cfg.deadline_s
+    try:
+        caller = _require_caller(state, request)
+        body = await _read_json(request, state.cfg.server.max_request_bytes)
+        req = ensemble_text.parse_request(body, cfg)
+        parse_chat_request(ensemble_text.candidate_body(req, req["model"]))
+    except ProtocolError as e:
+        state.requests_failed += 1
+        return _json(e.status, e.body())
+    try:
+        dec = await router.route_chat(ensemble_text.candidate_body(req, req["model"]), {}, caller)
+    except NoEligibleDeployment as e:
+        state.requests_failed += 1
+        e.decision.endpoint = "ensemble"
+        return _no_eligible_response(e.decision)
+    dec.endpoint = "ensemble"
+    members = [c["deployment"] for c in dec.candidates][: req["candidates"]]
+    headers = {"X-ModelSaar-Request-Id": dec.request_id, "X-ModelSaar-Deployment": ",".join(members)}
+    usage = {"input_tokens": 0, "output_tokens": 0}
+
+    def fail(status: int, code: str, why: str, **extra: Any) -> Response:
+        state.requests_failed += 1
+        dec.outcome, dec.outcome_detail = code, why
+        router.record(dec)
+        return _json(status, error_body(why, code=code, modelsaar={"request_id": dec.request_id, **extra}), headers)
+
+    if dec.explicit or len(members) < 2:
+        return fail(422, "insufficient_members", "an ensemble needs a chat alias with at least two eligible deployments" + (" (an explicit deployment is one candidate)" if dec.explicit else f" ({len(members)} eligible)"), blockers=dec.exclusions)
+
+    # 1. Candidates, one after another under normal admission. A failure or a missed deadline is recorded.
+    cands: list[dict[str, Any]] = []
+    for i, dep_id in enumerate(members):
+        entry: dict[str, Any] = {"index": i, "label": ensemble_text.LABELS[i], "deployment": dep_id, "status": "ok", "text": None, "finish_reason": None}
+        cands.append(entry)
+        if time.monotonic() >= t_end:
+            entry.update(status="skipped", error="deadline")
+            continue
+        dec.chosen = dep_id
+        chat, err = await _role_call(state, router, dec, ensemble_text.candidate_body(req, dep_id))
+        if err is not None:
+            entry.update(status="failed", error=_error_code(err))
+            continue
+        _sum_usage(usage, chat)
+        text, finish = ensemble_text.answer_text(chat)
+        entry.update(text=text, finish_reason=finish)
+        if text is None:
+            entry.update(status="failed", error="empty_answer")
+    ok = [c for c in cands if c["status"] == "ok"]
+    base = {"object": "ensemble.result", "model": dec.requested_model, "method": req["method"], "candidates": cands, "usage": usage}
+    if len(ok) < req["min_candidates"]:
+        return fail(424, "ensemble_quorum_failed", f"{len(ok)} of {len(members)} candidates answered; min_candidates={req['min_candidates']}", partial={**base, "decided": False, "output_text": None})
+    labelled = [(c["label"], c["text"]) for c in ok]
+    labels = [c["label"] for c in ok]
+
+    if req["method"] == "select":
+        # 2a. Judges: deployments of the same alias with a verified json_schema capability, by default not
+        #     among the candidates. Each casts one closed-choice ballot over the labels.
+        ballot = {"model": req["model"], "choices": labels, "messages": ensemble_text.judge_messages(req, labelled, 0)}
+        try:
+            jdec = await router.route_chat(vote_chat_body(ballot, state.cfg.pipelines.ensemble), {}, caller)
+            pool = [c["deployment"] for c in jdec.candidates]
+        except NoEligibleDeployment:
+            pool = []
+        used = {c["deployment"] for c in cands}
+        judges = [d for d in pool if req["allow_candidate_judges"] or d not in used][: req["judges"]]
+        if not judges:
+            return fail(424, "no_eligible_judge", "no deployment of this alias can judge: a judge needs a verified json_schema capability and, unless allow_candidate_judges is true, must not be one of the candidates", partial={**base, "decided": False, "output_text": None})
+        ballots: list[dict[str, Any]] = []
+        for k, j in enumerate(judges):
+            if time.monotonic() >= t_end:
+                ballots.append({"deployment": j, "choice": None, "valid": False, "error": "deadline"})
+                continue
+            dec.chosen = j
+            jb = vote_chat_body({**ballot, "messages": ensemble_text.judge_messages(req, labelled, k)}, state.cfg.pipelines.ensemble)
+            chat, err = await _role_call(state, router, dec, {**jb, "model": j})
+            if err is not None:
+                ballots.append({"deployment": j, "choice": None, "valid": False, "error": _error_code(err)})
+                continue
+            _sum_usage(usage, chat)
+            choice = parse_ballot(chat, labels)
+            ballots.append({"deployment": j, "choice": choice, "valid": choice is not None})
+        winner, tally = ensemble_decide([b["choice"] for b in ballots], req["policy"])
+        chosen = next((c for c in ok if c["label"] == winner), None)
+        dec.chosen = chosen["deployment"] if chosen else members[0]
+        dec.outcome = "ok"
+        dec.outcome_detail = f"select: {len(ok)} candidates, {len(ballots)} ballots, policy {req['policy']}, {'winner ' + winner if winner else 'undecided'}"
+        dec.reasons.append(f"free-text ensemble (select): candidates {', '.join(c['deployment'] for c in cands)}; judges {', '.join(judges)}")
+        router.record(dec)
+        return _json(
+            200,
+            {**base, "decided": chosen is not None, "selected": chosen["index"] if chosen else None, "output_text": chosen["text"] if chosen else None,
+             "policy": req["policy"], "tally": tally, "judges": ballots, "candidate_judges_allowed": req["allow_candidate_judges"]},
+            headers,
+        )
+
+    # 2b. Synthesis by one deployment: the caller's, or the best-ranked eligible one for the synthesis prompt.
+    sbody = ensemble_text.synth_body(req, labelled, req["synthesizer"] or req["model"])
+    try:
+        sdec = await router.route_chat(sbody, {}, caller)
+    except NoEligibleDeployment as e:
+        return fail(424, "no_eligible_synthesizer", "no eligible deployment can write the synthesis (see blockers)", blockers=e.decision.exclusions, partial={**base, "decided": False, "output_text": None})
+    if time.monotonic() >= t_end:
+        return fail(424, "ensemble_deadline", f"the candidates used the whole deadline (pipelines.free_text_ensemble.deadline_s={cfg.deadline_s:g})", partial={**base, "decided": False, "output_text": None})
+    dec.chosen = sdec.chosen
+    chat, err = await _role_call(state, router, dec, {**sbody, "model": sdec.chosen})
+    if err is not None:
+        return fail(424, "synthesis_failed", f"the synthesiser {sdec.chosen} did not answer ({_error_code(err)})", partial={**base, "decided": False, "output_text": None, "synthesized_by": sdec.chosen})
+    _sum_usage(usage, chat)
+    text, finish = ensemble_text.answer_text(chat)
+    dec.outcome = "ok"
+    dec.outcome_detail = f"synthesize: {len(ok)} candidates, synthesiser {sdec.chosen}"
+    dec.reasons.append(f"free-text ensemble (synthesize): candidates {', '.join(c['deployment'] for c in cands)}; synthesiser {sdec.chosen}")
+    router.record(dec)
+    return _json(200, {**base, "decided": text is not None, "output_text": text, "finish_reason": finish, "synthesized_by": sdec.chosen, "synthesizer_was_candidate": sdec.chosen in {c["deployment"] for c in cands}}, headers)
+
+
 async def ocr_endpoint(request: Request) -> Response:
     """``POST /v1/ocr``: recognition by an OCR-role vision model (task-prefix prompt + one inline image per
     region). No layout analysis, no fetching. Regions are processed one after another under admission."""
@@ -1634,6 +1767,7 @@ def build_app(cfg: Config, router: Router, auth: Auth, store: Store | None) -> S
             Route("/v1/guardrails", guardrails_endpoint, methods=["POST"]),
             Route("/v1/ocr", ocr_endpoint, methods=["POST"]),
             Route("/v1/vote", vote_endpoint, methods=["POST"]),
+            Route("/v1/ensemble", ensemble_endpoint, methods=["POST"]),
             Route("/v1/models", list_models, methods=["GET"]),
             Route("/v1/responses", responses_endpoint, methods=["POST"]),
             Route("/v1/responses/{response_id}", stored_response, methods=["GET", "DELETE"]),

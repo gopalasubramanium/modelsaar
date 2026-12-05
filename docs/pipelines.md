@@ -234,3 +234,66 @@ voting beat the best one on a real task has not been measured.
 `tests/test_pipelines.py` (9), `tests/test_multimodal.py` (7), `tests/test_ocr_layout.py` (9) and
 `tests/test_ensembles.py` (6): real HTTP against scripted fixture
 models that emulate the documented formats. GLM-OCR recognition and native image/audio embeddings have also been exercised on the GX10. Check the [roadmap matrix](roadmap-matrix.md) for the exact model, runtime and validation available for each endpoint.
+
+## Free-text ensembles: `POST /v1/ensemble` (opt-in; unreleased, after 0.2.0)
+
+`/v1/vote` aggregates ballots over a closed set of choices. This endpoint is for free text, and it does not
+aggregate text at all: it produces several candidate answers and then runs an **explicit second step that
+the caller names**. It is never applied to an ordinary chat request.
+
+```yaml
+pipelines:
+  free_text_ensemble:
+    enabled: true          # default false -> 501 ensemble_disabled
+    max_candidates: 3      # 2..5
+    max_judges: 3
+    max_output_tokens: 1024
+    max_request_chars: 20000
+    deadline_s: 300        # for the whole request
+```
+
+```json
+POST /v1/ensemble
+{"model": "auto", "messages": [{"role": "user", "content": "…"}],
+ "method": "select", "candidates": 2, "judges": 1, "policy": "majority"}
+```
+
+| step | what happens |
+|---|---|
+| candidates | the request is routed like a chat request on the alias; the first `candidates` eligible deployments each answer it, one after another under normal admission. An explicit deployment id is refused (`422`): one model is not an ensemble |
+| `method: "select"` | `judges` deployments of the same alias — with a verified `json_schema` capability and, unless `allow_candidate_judges` is true, not among the candidates — each cast one schema-constrained ballot over the candidate labels (`A`, `B`, …). `policy` is `plurality`, `majority` or `unanimous`. The winning candidate's text is returned **verbatim** as `output_text`. A tie, an unmet threshold or only invalid ballots → `decided: false`, `output_text: null`; the gateway never breaks a tie |
+| `method: "synthesize"` | one deployment — `synthesizer` (an explicit deployment id) or, when omitted, the best-ranked eligible deployment for the synthesis prompt — writes a final answer from the request and the candidates. The response names it (`synthesized_by`) and says whether it was also a candidate |
+
+The response always carries every candidate (`index`, `label`, `deployment`, `status` `ok` / `failed` /
+`skipped`, `text`, `finish_reason`, `error`), the ballots with each judge's deployment and validity, the
+tally, the method and the summed usage:
+
+```json
+{"object": "ensemble.result", "method": "select", "decided": true, "selected": 1, "output_text": "…",
+ "candidates": [{"index": 0, "label": "A", "deployment": "ollama/a", "status": "ok", "text": "…"}, …],
+ "judges": [{"deployment": "ollama/c", "choice": "B", "valid": true}], "tally": {"B": 1}, "usage": {…}}
+```
+
+Failures are part of the result, not hidden:
+
+| situation | answer |
+|---|---|
+| a candidate fails or returns nothing | listed as `failed` with the error code; the others continue |
+| fewer than `min_candidates` (default 2) answered | `424 ensemble_quorum_failed`, with the partial record |
+| the deadline passes | remaining candidates are `skipped` (`deadline`); a late judge is an invalid ballot |
+| no eligible judge / synthesiser | `424 no_eligible_judge` / `no_eligible_synthesizer`, with the candidates |
+| tools, streaming, media, tool messages | `400` — a judge or synthesiser is shown the request as text, so the request must be text |
+
+What this is and is not:
+
+* It costs N + judges (or N + 1) inferences and that many times the latency; `usage` is the sum.
+* Selection and synthesis do not make an answer correct. A judge is a model with its own errors and
+  biases; the order in which candidates are presented is rotated per judge, which is a partial control of
+  position bias and nothing more. Whether an ensemble helps on your tasks is a measurement you have to make.
+* Candidate and request text are shown to the judge or synthesiser as data; the prompts say so, but a
+  language model can still be influenced by what it reads. The ballot itself is schema-constrained to the
+  labels, so a judge cannot return anything else.
+* Nothing is averaged, merged by rule, or substituted silently.
+
+Evidence: `tests/test_free_text_ensemble.py` (9, fixture models). Not run on real models.
+
