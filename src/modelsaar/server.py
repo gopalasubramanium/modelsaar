@@ -1144,18 +1144,26 @@ async def unsupported_protocol(request: Request) -> Response:
 # --------------------------------------------------------------------------- #
 # Protocol translations: Responses (stateless subset) and Anthropic Messages
 # --------------------------------------------------------------------------- #
-async def _translated_stream(inner: AsyncIterator[bytes], translator: Any, on_done: Any = None, on_close: Any = None) -> AsyncIterator[bytes]:
+async def _translated_stream(inner: AsyncIterator[bytes], translator: Any, on_done: Any = None, on_close: Any = None, on_tick: Any = None) -> AsyncIterator[bytes]:
     """Re-encode the gateway's own validated chat SSE as another protocol's events. The inner iterator is
     ``_relay``: it owns commitment, occupancy and decision recording; a client disconnect or cancellation
     propagates into it unchanged."""
     parser = SSEParser()
     try:
         async for chunk in inner:
+            if on_tick is not None:
+                on_tick()  # a sign of life: a long stream keeps its conversation turn
             for ev in parser.feed(chunk):
                 if ev.kind == "done":
                     frames = translator.finish()
                     if frames and on_done is not None and not getattr(translator, "failed", False):
-                        on_done(translator.resp)  # persist before the terminal event is sent
+                        try:
+                            on_done(translator.resp)  # persist before the terminal event is sent
+                        except (ResponseStoreError, ConversationError) as e:
+                            # The answer exists but its state could not be committed: the stream must not end
+                            # as "completed" — the terminal event says what happened instead.
+                            log.warning("streamed response not stored: %s", e.message)
+                            frames = [*frames[:-1], *translator.store_failed(e.code, e.message)]
                     for frame in frames:
                         yield frame
                     continue
@@ -1209,7 +1217,7 @@ async def _translated_endpoint(request: Request, protocol: str) -> Response:
                 # What this turn will add: its input items now (validated before any work) and its output later.
                 turn_items = cstore.normalise(input_as_items(body.get("input")), "input")
                 cstore.room(cid, caller, len(turn_items) + 1)
-                turn = (cid, cstore.begin_turn(cid, caller, state.cfg.server.request_timeout_s + 30.0))
+                turn = (cid, cstore.begin_turn(cid, caller))
                 stored = cstore.all_items(cid, caller)
                 history = responses_to_chat({"model": body["model"], "input": stored})[1]["input_messages"] if stored else []
                 sysmsgs = [m for m in chat_body["messages"][:1] if m["role"] == "system" and body.get("instructions") is not None]
@@ -1236,7 +1244,10 @@ async def _translated_endpoint(request: Request, protocol: str) -> Response:
                         # The turn joins the conversation only when it produced a response: its input items,
                         # then the output items the gateway can replay (reasoning items are not stored).
                         out_items = cstore.normalise([it for it in resp_obj.get("output") or [] if isinstance(it, dict) and it.get("type") in REPLAYABLE], "output")
-                        cstore.append(conv_id, caller, [*turn_items, *out_items])
+                        if turn is None:
+                            raise ConversationError(f"this response no longer holds its turn on conversation {conv_id!r}; it was not stored", 409, "conversation_turn_lost", "conversation")
+                        # One transaction, and only while this request still owns the turn.
+                        cstore.commit_turn(conv_id, caller, turn[1], [*turn_items, *out_items])
                     if store_response:
                         rstore.save(caller, resp_obj, ctx["input_messages"], ctx["previous_response_id"], dep)
 
@@ -1262,13 +1273,14 @@ async def _translated_endpoint(request: Request, protocol: str) -> Response:
         if save is not None:
 
             def on_done(resp_obj: dict[str, Any]) -> None:
-                try:
-                    save(resp_obj, keep.get("x-modelsaar-deployment"))
-                except (ResponseStoreError, ConversationError) as e:
-                    log.warning("response not stored: %s", e.message)
+                save(resp_obj, keep.get("x-modelsaar-deployment"))  # a failure ends the stream as response.failed
+
+        def tick() -> None:
+            if turn is not None and cstore is not None:
+                cstore.renew_turn(*turn)
 
         return StreamingResponse(
-            _translated_stream(resp.body_iterator, translator_cls(ctx), on_done, end_turn),
+            _translated_stream(resp.body_iterator, translator_cls(ctx), on_done, end_turn, tick if turn is not None else None),
             status_code=200,
             media_type="text/event-stream",
             headers={**keep, "Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
@@ -1369,14 +1381,11 @@ async def conversations_endpoint(request: Request) -> Response:
             if len(body["items"]) > 20:
                 raise ConversationError("at most 20 items per request", 400, "invalid_request_error", "items")
             items = cs.normalise(body["items"], "items")
-            # Adding items must not be possible in the middle of a running turn for the same conversation.
-            token = cs.begin_turn(cid, caller, 5.0)
-            try:
-                existing = cs.all_items(cid, caller)
-                replayable([*existing, *items])  # the whole history must still be replayable in order
-                added = cs.append(cid, caller, items)
-            finally:
-                cs.end_turn(cid, token)
+            # The whole history must still be replayable in order. The check reads the stored items; the append
+            # itself is atomic and is refused while a turn is running, so the history it was checked against
+            # is the history it is added to (no suspension point between the two in this handler).
+            replayable([*cs.all_items(cid, caller), *items])
+            added = cs.append(cid, caller, items)
             return _json(200, {"object": "list", "data": added, "first_id": added[0]["id"], "last_id": added[-1]["id"], "has_more": False})
         q = request.query_params
         try:

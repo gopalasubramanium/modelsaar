@@ -11,9 +11,19 @@ A conversation is an ordered list of *items* — the same item shapes ``POST /v1
   input, in order and unmodified — no summarising, no truncation — and afterwards appends that turn's
   input and output items. A history that does not fit a deployment's context is a routing refusal, not
   something the gateway shortens;
-* one turn at a time per conversation: a second response for the same conversation while one is running
-  is refused with ``409`` instead of interleaving two histories. The turn lock expires on its own, so a
-  request that dies without cleaning up cannot block a conversation forever.
+* one writer at a time per conversation. A response that names a conversation holds its *turn* from
+  before the history is read until its items are committed; a second response, an append, an item
+  delete or the conversation's own delete during that time is refused with ``409`` — nothing can alter
+  the history a running response was given. A streaming turn renews its hold with every frame, so a long
+  stream keeps it; the hold expires ``turn_timeout_s`` after the last sign of life, so a request that
+  dies cannot block a conversation forever;
+* a turn is committed atomically and only by its owner: the turn's input and output items are inserted
+  in one transaction, after checking that this request still owns the turn. A turn whose hold was lost
+  to another writer is **not** stored and the response says so (``409 conversation_turn_lost`` /
+  ``response.failed``) — a committed turn is never interleaved with another and never dropped silently;
+* a conversation with a turn in progress does not expire under it;
+* one stored representation: an item is serialised once (compact UTF-8 JSON); ``max_item_bytes`` is the
+  size of exactly those bytes, and those bytes are what is stored.
 
 This is **content at rest** (prompts, answers, tool arguments and results) in the gateway's state database,
 which is why it is opt-in, time-limited and deletable. Not provided: background runs, hosted tools, items
@@ -25,6 +35,8 @@ from __future__ import annotations
 import json
 import time
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 from .config import ConversationsConfig
@@ -48,6 +60,16 @@ class ConversationError(Exception):
     def __init__(self, message: str, status: int, code: str, param: str | None = None) -> None:
         super().__init__(message)
         self.message, self.status, self.code, self.param = message, status, code, param
+
+
+def encode_item(item: dict[str, Any]) -> str:
+    """The one stored representation of an item: compact JSON, non-ASCII kept as is (UTF-8 on disk)."""
+    return json.dumps(item, ensure_ascii=False, separators=(",", ":"))
+
+
+def stored_bytes(blob: str) -> int:
+    """Size of the stored representation in bytes (UTF-8), which is what ``max_item_bytes`` limits."""
+    return len(blob.encode("utf-8"))
 
 
 def _not_found(cid: str) -> ConversationError:
@@ -83,11 +105,31 @@ class ConversationStore:
             self.store._conn.commit()  # type: ignore[union-attr]
             return rows
 
+    @contextmanager
+    def _tx(self) -> Iterator[Any]:
+        """One atomic unit of work on the state database: everything inside commits together or not at all."""
+        with self.store._lock:  # type: ignore[union-attr]
+            conn = self.store._conn  # type: ignore[union-attr]
+            try:
+                yield conn
+                conn.commit()
+            except BaseException:
+                conn.rollback()
+                raise
+
+    def _active(self) -> set[str]:
+        now = time.monotonic()
+        return {cid for cid, (_, exp) in self._turns.items() if exp > now}
+
     def _expire(self) -> None:
-        dead = [r[0] for r in self._q("SELECT id FROM conversations WHERE expires_at < ?", (time.time(),))]
+        active = self._active()  # a conversation does not expire under a turn in progress
+        with self._tx() as conn:
+            dead = [r[0] for r in conn.execute("SELECT id FROM conversations WHERE expires_at < ?", (time.time(),)).fetchall() if r[0] not in active]
+            for cid in dead:
+                conn.execute("DELETE FROM conversation_items WHERE conversation_id=?", (cid,))
+                conn.execute("DELETE FROM conversations WHERE id=?", (cid,))
         for cid in dead:
-            self._q("DELETE FROM conversation_items WHERE conversation_id=?", (cid,))
-            self._q("DELETE FROM conversations WHERE id=?", (cid,))
+            self._turns.pop(cid, None)
 
     def _row(self, cid: str, caller: str) -> tuple:
         self._expire()
@@ -125,8 +167,12 @@ class ConversationStore:
             item = {k: v for k, v in it.items() if k not in ("id", "status")}
             item["type"] = t
             item["id"] = f"{_PREFIX[t]}_{uuid.uuid4().hex[:24]}"
-            if len(json.dumps(item, ensure_ascii=False)) > self.cfg.max_item_bytes:
-                raise ConversationError(f"{loc}: item is larger than protocols.conversations.max_item_bytes={self.cfg.max_item_bytes}", 413, "conversation_item_too_large", loc)
+            size = stored_bytes(encode_item(item))  # the bytes that would be stored, not a character count
+            if size > self.cfg.max_item_bytes:
+                raise ConversationError(
+                    f"{loc}: the item is {size} bytes as stored (UTF-8); the limit is protocols.conversations.max_item_bytes={self.cfg.max_item_bytes}",
+                    413, "conversation_item_too_large", loc,
+                )  # fmt: skip
             out.append(item)
         return out
 
@@ -139,8 +185,9 @@ class ConversationStore:
         if len(items) > self.cfg.max_items:
             raise ConversationError(f"a conversation holds at most protocols.conversations.max_items={self.cfg.max_items} items", 400, "conversation_full", "items")
         cid, now = "conv_" + uuid.uuid4().hex[:24], time.time()
-        self._q("INSERT INTO conversations VALUES (?,?,?,?,?)", (cid, caller, now, now + self.cfg.ttl_s, json.dumps(md)))
-        self._insert(cid, items)
+        with self._tx() as conn:  # the conversation and its initial items exist together or not at all
+            conn.execute("INSERT INTO conversations VALUES (?,?,?,?,?)", (cid, caller, now, now + self.cfg.ttl_s, json.dumps(md)))
+            self._insert(conn, cid, items)
         return {"id": cid, "object": "conversation", "created_at": int(now), "metadata": md}
 
     def get(self, cid: str, caller: str) -> dict[str, Any]:
@@ -153,17 +200,20 @@ class ConversationStore:
         return self.get(cid, caller)
 
     def delete(self, cid: str, caller: str) -> dict[str, Any]:
-        self._row(cid, caller)
-        self._q("DELETE FROM conversation_items WHERE conversation_id=?", (cid,))
-        self._q("DELETE FROM conversations WHERE id=?", (cid,))
-        self._turns.pop(cid, None)
+        with self.exclusive(cid, caller), self._tx() as conn:  # never under a running turn
+            conn.execute("DELETE FROM conversation_items WHERE conversation_id=?", (cid,))
+            conn.execute("DELETE FROM conversations WHERE id=?", (cid,))
         return {"id": cid, "object": "conversation.deleted", "deleted": True}
 
     # ------------------------------------------------------------------ #
-    def _insert(self, cid: str, items: list[dict[str, Any]]) -> None:
+    def _insert(self, conn: Any, cid: str, items: list[dict[str, Any]]) -> None:
+        """Insert items inside the caller's transaction, in the one stored representation."""
         now = time.time()
         for it in items:
-            self._q("INSERT INTO conversation_items (conversation_id, item_id, created_at, item) VALUES (?,?,?,?)", (cid, it["id"], now, json.dumps(it, ensure_ascii=False)))
+            blob = encode_item(it)
+            if stored_bytes(blob) > self.cfg.max_item_bytes:
+                raise ConversationError(f"item {it.get('id')!r} exceeds protocols.conversations.max_item_bytes={self.cfg.max_item_bytes}", 413, "conversation_item_too_large")
+            conn.execute("INSERT INTO conversation_items (conversation_id, item_id, created_at, item) VALUES (?,?,?,?)", (cid, it["id"], now, blob))
 
     def count(self, cid: str) -> int:
         return int(self._q("SELECT COUNT(*) FROM conversation_items WHERE conversation_id=?", (cid,))[0][0])
@@ -172,17 +222,46 @@ class ConversationStore:
         """Refuse before any work when ``adding`` more items would exceed the conversation's bound."""
         self._row(cid, caller)
         if self.count(cid) + adding > self.cfg.max_items:
-            raise ConversationError(
-                f"conversation {cid!r} would exceed protocols.conversations.max_items={self.cfg.max_items}; "
-                "start a new conversation (the gateway does not truncate or summarise history)",
-                400, "conversation_full", "conversation",
-            )  # fmt: skip
+            raise self._full(cid)
+
+    def _full(self, cid: str) -> ConversationError:
+        return ConversationError(
+            f"conversation {cid!r} would exceed protocols.conversations.max_items={self.cfg.max_items}; "
+            "start a new conversation (the gateway does not truncate or summarise history)",
+            400, "conversation_full", "conversation",
+        )  # fmt: skip
+
+    def _commit(self, cid: str, caller: str, items: list[dict[str, Any]]) -> None:
+        """All of ``items`` or none: existence and ownership of the conversation, the item bound, the inserts
+        and the TTL renewal are one transaction."""
+        with self._tx() as conn:
+            if not conn.execute("SELECT 1 FROM conversations WHERE id=? AND caller=?", (cid, caller)).fetchall():
+                raise _not_found(cid)
+            n = conn.execute("SELECT COUNT(*) FROM conversation_items WHERE conversation_id=?", (cid,)).fetchall()[0][0]
+            if n + len(items) > self.cfg.max_items:
+                raise self._full(cid)
+            self._insert(conn, cid, items)
+            conn.execute("UPDATE conversations SET expires_at=? WHERE id=?", (time.time() + self.cfg.ttl_s, cid))
 
     def append(self, cid: str, caller: str, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        self.room(cid, caller, len(items))
-        self._insert(cid, items)
-        self._touch(cid)
+        """Append outside a response (the items route). Refused while a turn is running."""
+        with self.exclusive(cid, caller):
+            self._commit(cid, caller, items)
         return items
+
+    def commit_turn(self, cid: str, caller: str, token: str, items: list[dict[str, Any]]) -> None:
+        """Store a finished turn (its input and output items) atomically — only if this request still owns
+        the conversation's turn. A hold that was lost to another writer means the history this response was
+        given may no longer be the stored one: the turn is not stored and the caller is told."""
+        cur = self._turns.get(cid)
+        if cur is None or cur[0] != token:
+            raise ConversationError(
+                f"this response lost its turn on conversation {cid!r} (it outlived protocols.conversations.turn_timeout_s="
+                f"{self.cfg.turn_timeout_s:g}s without a sign of life and another request used the conversation); "
+                "the answer was produced but NOT stored — retry the turn",
+                409, "conversation_turn_lost", "conversation",
+            )  # fmt: skip
+        self._commit(cid, caller, items)
 
     def all_items(self, cid: str, caller: str) -> list[dict[str, Any]]:
         self._row(cid, caller)
@@ -212,31 +291,52 @@ class ConversationStore:
         return json.loads(rows[0][0])
 
     def delete_item(self, cid: str, caller: str, item_id: str) -> dict[str, Any]:
-        self.get_item(cid, caller, item_id)
-        self._q("DELETE FROM conversation_items WHERE conversation_id=? AND item_id=?", (cid, item_id))
-        self._touch(cid)
+        with self.exclusive(cid, caller):  # never under a running turn: its history must not change mid-response
+            self.get_item(cid, caller, item_id)
+            with self._tx() as conn:
+                conn.execute("DELETE FROM conversation_items WHERE conversation_id=? AND item_id=?", (cid, item_id))
+                conn.execute("UPDATE conversations SET expires_at=? WHERE id=?", (time.time() + self.cfg.ttl_s, cid))
         return self.get(cid, caller)
 
     # ------------------------------------------------------------------ #
-    # One turn at a time
+    # One writer at a time
     # ------------------------------------------------------------------ #
-    def begin_turn(self, cid: str, caller: str, hold_s: float) -> str:
-        """Take the conversation's turn lock for at most ``hold_s`` seconds. ``404`` for a conversation that is
-        not this caller's; ``409`` while another response for it is running."""
+    def begin_turn(self, cid: str, caller: str, hold_s: float | None = None) -> str:
+        """Take the conversation's turn. ``404`` for a conversation that is not this caller's; ``409`` while
+        another writer holds it. The hold expires ``hold_s`` (default ``turn_timeout_s``) after the last
+        ``renew_turn``; check-and-set has no suspension point, so two requests cannot both get it."""
         self._row(cid, caller)
         now = time.monotonic()
         cur = self._turns.get(cid)
         if cur is not None and cur[1] > now:
             raise ConversationError(
-                f"conversation {cid!r} has a response in progress; one turn runs at a time so that two histories are never "
-                "interleaved. Retry when it has finished",
+                f"conversation {cid!r} has a response or a change in progress; one writer runs at a time so that two "
+                "histories are never interleaved. Retry when it has finished",
                 409, "conversation_locked", "conversation",
             )  # fmt: skip
         token = uuid.uuid4().hex
-        self._turns[cid] = (token, now + hold_s)
+        self._turns[cid] = (token, now + (self.cfg.turn_timeout_s if hold_s is None else hold_s))
         return token
+
+    def renew_turn(self, cid: str, token: str, hold_s: float | None = None) -> bool:
+        """A sign of life from the turn's owner (every stream frame): push the expiry out. False when the turn
+        is no longer this request's — the owner finds out for certain at ``commit_turn``."""
+        cur = self._turns.get(cid)
+        if cur is None or cur[0] != token:
+            return False
+        self._turns[cid] = (token, time.monotonic() + (self.cfg.turn_timeout_s if hold_s is None else hold_s))
+        return True
 
     def end_turn(self, cid: str, token: str) -> None:
         cur = self._turns.get(cid)
         if cur is not None and cur[0] == token:
             self._turns.pop(cid, None)
+
+    @contextmanager
+    def exclusive(self, cid: str, caller: str) -> Iterator[None]:
+        """A short write outside a response (append, delete): holds the turn for its duration."""
+        token = self.begin_turn(cid, caller, 30.0)
+        try:
+            yield
+        finally:
+            self.end_turn(cid, token)

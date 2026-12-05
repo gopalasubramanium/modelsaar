@@ -565,6 +565,15 @@ class ResponsesStreamTranslator:
         self.closed = True
         return out
 
+    def store_failed(self, code: str, message: str) -> list[bytes]:
+        """The terminal event when the answer was produced but its state could not be committed (a
+        conversation turn that was lost, a response too large to store): ``response.failed`` in place of
+        ``response.completed``, carrying the output that was streamed."""
+        self.failed = True
+        self.resp["status"] = "failed"
+        self.resp["error"] = {"code": code, "message": message}
+        return [self._ev("response.failed", response=dict(self.resp))]
+
     def finish(self) -> list[bytes]:
         if self.closed:
             return []

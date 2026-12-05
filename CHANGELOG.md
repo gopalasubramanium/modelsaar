@@ -51,8 +51,11 @@ additive. Fixture-tested unless a live check is named.
 * **Conversations API** (expanded roadmap E4; `docs/protocols.md`): `protocols.conversations.enabled`
   (default off; needs the response store). `POST /v1/conversations`, retrieve / update / delete, items with
   cursor pagination, and `conversation` on `POST /v1/responses`. Caller-scoped (`404` for another key),
-  bounded (items, bytes, conversations per key, TTL), one turn at a time (`409 conversation_locked`), history
-  replayed in order and unmodified, a turn stored only when it produced a response. Content at rest.
+  bounded (items, UTF-8 bytes of the stored item, conversations per key, TTL), one writer at a time
+  (`409 conversation_locked` for a second response, an append or a delete during a turn), history replayed in
+  order and unmodified. A turn is committed in one transaction and only by the request that still owns it;
+  a turn overtaken after `turn_timeout_s` without a sign of life is not stored and says so
+  (`409 conversation_turn_lost`, or a terminal `response.failed` on a stream). Content at rest.
 * **Docs:** README "Limitations" rewritten by kind (code, runtime, evidence, by design);
   `docs/roadmap-expanded.md` puts the formerly out-of-scope features on the roadmap with testable outcomes
   and a dependency order; `docs/roadmap-matrix.md` records the owner's live checks of 2026-12-05 per feature.

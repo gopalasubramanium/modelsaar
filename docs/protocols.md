@@ -82,8 +82,9 @@ protocols:
     enabled: true                        # default false -> every /v1/conversations route is 501, `conversation` is 400
     ttl_s: 604800                        # since the last write; expiry removes the conversation and its items
     max_items: 500                       # per conversation
-    max_item_bytes: 200000
+    max_item_bytes: 200000               # UTF-8 bytes of the item as it is stored
     max_conversations_per_key: 1000
+    turn_timeout_s: 600                  # a response's hold on its conversation, counted from its last sign of life
 ```
 
 A conversation is an ordered list of items — the item shapes `POST /v1/responses` takes as `input` and
@@ -105,12 +106,25 @@ Rules:
 * **History is replayed as stored.** In order and unmodified: no summarising, no truncation. A history that
   no longer fits a deployment's context is an ordinary routing refusal (`422`); a conversation at
   `max_items` refuses the next turn with `400 conversation_full` before anything is dispatched.
-* **One turn at a time.** A second response for the same conversation while one is running, or an append
-  during a turn, is `409 conversation_locked` — two histories are never interleaved. The lock is released
-  when the turn ends, however it ends, and expires on its own after the request timeout so a dead request
-  cannot block a conversation.
-* **A turn joins the conversation only if it produced a response.** A refused, failed or truncated turn adds
-  nothing. Instructions (`instructions`) are per request and are not stored.
+* **One writer at a time.** A response holds its conversation's *turn* from before the history is read
+  until its items are committed. A second response, an append, an item delete or the conversation's delete
+  during that time is `409 conversation_locked` — nothing can change the history a running response was
+  given. The hold is released when the turn ends, however it ends.
+* **Long streams keep their turn; dead requests do not block.** Every stream frame renews the hold; it
+  expires `turn_timeout_s` after the last sign of life. A conversation does not expire (TTL) under a turn in
+  progress.
+* **Atomic, owner-only commit.** A turn's input and output items are inserted in one transaction together
+  with the bound check and the TTL renewal — all of them or none. Before that the gateway checks that this
+  request still owns the turn. If its hold ran out *and* another writer used the conversation meanwhile,
+  the history it was given is no longer the stored one: the turn is **not** stored and the caller is told —
+  `409 conversation_turn_lost` for a non-streamed response, a terminal `response.failed` with that code
+  for a stream (never `response.completed`). A hold that ran out without anyone else using the conversation
+  still commits. A turn is never interleaved with another and never dropped silently.
+* **A turn joins the conversation only if it produced a response.** A refused or failed turn adds nothing; a
+  response cut by the output limit (`status: incomplete`) is stored as it was returned. Instructions
+  (`instructions`) are per request and are not stored.
+* **One stored representation.** An item is serialised once, as compact UTF-8 JSON; `max_item_bytes` is the
+  size of exactly those bytes (three-byte characters count as three), and those bytes are what is stored.
 * **Storable items** are the ones the Responses translation can replay: `message` (text and inline image
   parts), `function_call`, `function_call_output`. `reasoning` items, files, audio, `item_reference` and
   hosted-tool items are refused at the door (`400 unsupported_conversation_item`), not at the next turn.
@@ -123,8 +137,10 @@ Rules:
   TTL passes or you delete them (`docs/privacy.md`).
 
 Not provided: background runs, hosted tools, items of other types, conversation search or listing across a
-key. Evidence: `tests/test_conversations.py` (9, fixture models). Not run on a real model or with a client
-that uses the Conversations API.
+key. The turn hold lives in the gateway process, which matches one gateway process per state database; two
+processes sharing a database would each grant a turn. Evidence: `tests/test_conversations.py` (16, fixture
+models); live on the GX10 (owner's check, 2026-12-05): a stored fact recalled in a later turn, ownership
+(`404` for another key), stable pagination, delete → `404`.
 
 ## `POST /v1/messages` — Anthropic Messages
 

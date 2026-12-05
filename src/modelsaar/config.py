@@ -480,6 +480,10 @@ class ConversationsConfig(StrictModel):
     max_items: int = Field(default=500, ge=2, le=20_000)
     max_item_bytes: int = Field(default=200_000, ge=256, le=16_000_000)
     max_conversations_per_key: int = Field(default=1000, ge=1, le=1_000_000)
+    # A response's hold on its conversation expires this long after its last sign of life (the start, or a
+    # stream frame). Longer than any non-streaming request should take; a turn that outlives it and is
+    # overtaken by another writer is not stored and says so.
+    turn_timeout_s: float = Field(default=600.0, ge=0.05, le=86400)
 
 
 class ProtocolsConfig(StrictModel):
