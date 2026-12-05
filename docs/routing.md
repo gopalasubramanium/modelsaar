@@ -399,3 +399,17 @@ default) for a model that is not loaded. Two operator options replace the 4096 a
 Evidence: `tests/test_tokenization_context.py` against fixture servers that emulate the documented endpoint
 shapes (vLLM `/tokenize`, llama.cpp `/props`, `/apply-template`, `/tokenize`, Ollama `/api/ps`). A real vLLM
 or llama.cpp server has **not** been run.
+
+## Multiple chat choices
+
+For an OpenAI-compatible backend that can generate several alternatives in one request, set
+`backends[].max_chat_choices` to the largest batch you have verified (1–16, default 1). For example,
+a two-slot llama.cpp server with this setting at 2 can serve `"n": 2` through
+`POST /v1/chat/completions`. Each alternative has its own choice index. Streaming may interleave
+indices. The response finishes after every alternative has a finish reason. A missing alternative
+produces a gateway error. A backend whose configured limit is too low is excluded before dispatch.
+
+The backend generates the alternatives in one native request. Configure its parallel capacity and
+memory accordingly. Per-request ModelSaar admission still counts one HTTP request. Cascades are
+skipped for these batches; session and tool-result affinity continue to use the selected deployment.
+Ollama's adapter continues to exclude the multi-choice field.

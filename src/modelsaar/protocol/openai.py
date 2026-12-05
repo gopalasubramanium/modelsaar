@@ -207,19 +207,12 @@ class ChatRequest(BaseModel):
     max_tokens: int | None = Field(default=None, ge=1, le=10_000_000)
     max_completion_tokens: int | None = Field(default=None, ge=1, le=10_000_000)
     reasoning_effort: str | None = None
-    n: int | None = None
+    n: int | None = Field(default=None, strict=True, ge=1, le=16)
     user: str | None = None
     prompt_cache_key: str | None = None
     modelsaar: dict[str, Any] | None = None  # per-request routing hints (session, profile)
     session_id: Any = None  # client-compat conversation id (validated below; consumed, never forwarded)
     cache_prompt: Any = None  # client-compat advisory cache hint (validated below; consumed, never forwarded)
-
-    @field_validator("n")
-    @classmethod
-    def _n(cls, v: int | None) -> int | None:
-        if v is not None and v != 1:
-            raise ValueError("n > 1 is not supported by the gateway")
-        return v
 
     @field_validator("session_id")
     @classmethod
