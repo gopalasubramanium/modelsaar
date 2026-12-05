@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=86208217">
+<link rel="stylesheet" href="/assets/site.css?v=b105a1ac">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Managed model lifecycle", "description": "Load and unload models under leases and inspect which deployment is resident.", "url": "https://modelsaar.com/docs/lifecycle/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Managed model lifecycle", "item": "https://modelsaar.com/docs/lifecycle/"}]}</script>
 </head>
 <body>
@@ -49,7 +49,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 </header>
 <main id="main" class="docs">
 <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Managed model lifecycle</li></ol></nav>
-<article class="doc"><header class="doc-head"><h1>Managed model lifecycle</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/86208217fe0885b901d4ca642a3c6f4a2dc6f9f2/docs/lifecycle.md"><code>docs/lifecycle.md</code></a> at commit <code>86208217fe08</code>. The repository file is authoritative.</p></header><p>By default ModelSaar cooperates with inference servers that the user manages: it observes what is loaded
+<article class="doc"><header class="doc-head"><h1>Managed model lifecycle</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/b105a1acb357a63acca0195bf9fe20e00fa6ff0d/docs/lifecycle.md"><code>docs/lifecycle.md</code></a> at commit <code>b105a1acb357</code>. The repository file is authoritative.</p></header><p>By default ModelSaar cooperates with inference servers that the user manages: it observes what is loaded
 and never loads, unloads or downloads anything. This page describes the <strong>optional</strong> managed mode. It
 exists for operators who want to preload a model before a session, or free memory explicitly, through the
 gateway's own admission rules instead of talking to the runtime behind its back.</p>
@@ -162,7 +162,7 @@ load/unload and llama-swap's <code>/running</code> and unload): unmanaged refusa
 release, active-model protection, draining, memory-budget refusal, serialised concurrent operations, the
 CLI, llama-swap residency and per-model unload. On the GX10, real Ollama protected a leased model
 from unload, and llama-swap v279 started a real llama.cpp model on demand and confirmed its unload.
-<a href="https://github.com/gopalasubramanium/modelsaar/blob/86208217fe0885b901d4ca642a3c6f4a2dc6f9f2/docs/live-runs/2026-12-05-gateway-capabilities/README.md">Live evidence</a>.</p>
+<a href="https://github.com/gopalasubramanium/modelsaar/blob/b105a1acb357a63acca0195bf9fe20e00fa6ff0d/docs/live-runs/2026-12-05-gateway-capabilities/README.md">Live evidence</a>.</p>
 <h2 id="opt-in-automatic-eviction-unreleased-after-020">Opt-in automatic eviction (unreleased; after 0.2.0)</h2>
 <p>Off by default, and a second switch on top of <code>managed</code>:</p>
 <pre tabindex="0"><code class="language-yaml">backends:
@@ -223,7 +223,7 @@ models at what the runtime reports, the candidate at its cold figure.</p>
 still a budget), or protection against thrash — two workloads that alternate between models that do not
 fit together will swap on every switch; <code>evict_min_idle_s</code> turns that into refusals instead. The runtime
 may also evict on its own (Ollama's keep-alive); the gateway only sees that at the next residency refresh.</p>
-<p>Hardware validation covered two aliases of one real Ollama deployment. A lease taken under either name protected the resident model. Releasing the lease allowed eviction and dispatch of its replacement. <a href="https://github.com/gopalasubramanium/modelsaar/blob/86208217fe0885b901d4ca642a3c6f4a2dc6f9f2/docs/live-runs/2026-12-05-gateway-capabilities/README.md">Live evidence</a>.</p>
+<p>Hardware validation covered two aliases of one real Ollama deployment. A lease taken under either name protected the resident model. Releasing the lease allowed eviction and dispatch of its replacement. <a href="https://github.com/gopalasubramanium/modelsaar/blob/b105a1acb357a63acca0195bf9fe20e00fa6ff0d/docs/live-runs/2026-12-05-gateway-capabilities/README.md">Live evidence</a>.</p>
 <h2 id="opt-in-model-downloads-unreleased-after-020">Opt-in model downloads (unreleased; after 0.2.0)</h2>
 <p>Off by default, and a separate switch from <code>auto_evict</code>. With it an <strong>administrator</strong> can ask a managed
 backend's runtime to download a model that the operator has named on that backend's allowlist.</p>
@@ -320,15 +320,49 @@ there; <code>POST /admin/lifecycle/pull-cancel {"backend"}</code>; progress in <
 <p>Runtimes: Ollama (<code>/api/tags</code>, <code>/api/pull</code>). Other backend types answer <code>501</code>.</p>
 <p>Tests cover authentication, the opt-in switch, concurrent requests, cancellation before transfer and
 during verification, budget accounting, digest checks, and recovery after restart. The
-<a href="https://github.com/gopalasubramanium/modelsaar/blob/86208217fe0885b901d4ca642a3c6f4a2dc6f9f2/docs/live-runs/2026-12-05-gateway-capabilities/README.md#controlled-downloads-on-a-disposable-ollama">real Ollama trial</a>
-also checked cancellation and retry using a separate store with two small models.</p></article>
+<a href="https://github.com/gopalasubramanium/modelsaar/blob/b105a1acb357a63acca0195bf9fe20e00fa6ff0d/docs/live-runs/2026-12-05-gateway-capabilities/README.md#controlled-downloads-on-a-disposable-ollama">real Ollama trial</a>
+also checked cancellation and retry using a separate store with two small models.</p>
+<h2 id="place-a-verified-model-on-a-worker">Place a verified model on a worker</h2>
+<p>On the development branch, an administrator can select an identical model on any of a set of configured workers. List the backend IDs in <code>routing.cluster_workers</code>. Each eligible backend needs <code>lifecycle.managed: true</code>, support for managed loading and a resource pool with a memory budget. An empty worker list disables placement.</p>
+<pre tabindex="0"><code class="language-sh">modelsaar lifecycle place gpu-a/my-model:latest --hold 120
+</code></pre>
+<p>The deployment ID identifies the desired weights and role. Other workers must supply the same verified identity. The gateway refreshes residency, checks locality and health, and excludes pools with unknown or insufficient capacity. Among workers that fit, it prefers a resident model, then lower occupancy, then more spare memory. A placement never downloads a missing model. Admission checks the selected worker again before submitting the load.</p>
+<p>The admin API is <code>POST /admin/lifecycle/place</code> with <code>{"deployment": "gpu-a/my-model:latest", "hold_s": 120}</code>. A confirmed result is HTTP 200 and names the worker, selected deployment and projected pool usage. HTTP 202 means the runtime accepted the load but its residency listing did not confirm it. A supplied hold uses the existing residency lease and can be released with <code>modelsaar lifecycle release &lt;lease-id&gt;</code>. A placement lease protects weights from gateway eviction. Job execution and ownership are a separate part of the scheduler.</p>
+<h2 id="cluster-inference-jobs">Cluster inference jobs</h2>
+<p>Enable <code>routing.cluster_workers</code> and run a gateway with its regular persistent state database. Send
+a non-streaming chat-completions body to <code>POST /v1/cluster/jobs</code> with the usual API key and a unique
+<code>Idempotency-Key</code> (1–128 letters, digits, dots, underscores, colons or hyphens). Choose <code>auto</code> for
+worker selection. Explicit deployments, session pins, tool round trips and reasoning continuity retain
+their routing constraints. Jobs use single-stage inference; requests selecting a cascade or streaming
+receive a validation error. The ordinary chat and Responses APIs retain their existing retry policy.</p>
+<p>The scheduler ranks eligible configured workers with the same model identity and role by occupancy,
+then residency and deployment ID. It acquires admission against the selected worker and pool, checks
+health while queued, and checks the selected deployment again before inference. If a queued worker
+disappears, or a connection provably fails before transmission, the scheduler can move the job to
+another eligible replica. Immediately before dispatch it writes a durable submission marker. If the
+worker stops after that boundary and its result cannot be determined, the client receives
+<code>503 worker_outcome_unknown</code>. The scheduler will not execute that job again.</p>
+<p>The submitting request receives the completion, <code>X-ModelSaar-Job-Id</code> and a <code>Location</code> for
+<code>GET /v1/cluster/jobs/{id}</code>. A repeated identical POST with the same caller and key returns its
+receipt (202 while active, 200 after a known terminal outcome, 503 on uncertain submission).
+A changed payload or routing headers under an existing key returns 409. Receipts contain the state,
+selected worker deployment, request ID and outcome; answer text and prompts are not stored. A caller
+can read only its own receipts. Use a unique key per intended inference and preserve it across retries.</p>
+<p>Ownership renews during execution (<code>routing.cluster_job_lease_s</code>, default 30 seconds). After a gateway
+restart the caller can repeat the original input to reclaim an expired queued job. An expired submitted
+job becomes uncertain. A fresh owner token fences out the old claimant. Keys remain in the local
+SQLite database, which must be preserved for retries across restarts. A ledger at its configured
+capacity refuses new keys; it retains old keys for deduplication. Defaults are 10,000 records per
+caller and 100,000 total (<code>cluster_max_jobs_per_key</code> and <code>cluster_max_job_records</code> under <code>routing</code>).
+One gateway manages admission across its configured backend machines. Separate gateways with separate
+state folders cannot deduplicate one another's work.</p></article>
 </main>
 <footer class="foot">
   <div class="foot-grid">
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/86208217fe0885b901d4ca642a3c6f4a2dc6f9f2">86208217fe08</a> on 2026-12-05. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0">v0.2.0</a> (commit 31b8dc68de6a), which the installer pins.</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/b105a1acb357a63acca0195bf9fe20e00fa6ff0d">b105a1acb357</a> on 2026-12-05. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0">v0.2.0</a> (commit 31b8dc68de6a), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -340,6 +374,6 @@ also checked cancellation and retry using a separate store with two small models
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=86208217" defer></script>
+<script src="/assets/site.js?v=b105a1ac" defer></script>
 </body>
 </html>
