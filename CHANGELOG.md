@@ -42,8 +42,12 @@ additive. Fixture-tested unless a live check is named.
   (default off, requires `managed`). A request or admin load that does not fit the pool's memory budget may
   unload idle models — least recently used first, at most `max_evictions_per_request`, never a busy, leased
   or foreign model, never a model of a backend that did not opt in, and nothing at all if that cannot free
-  enough — through the ordinary guarded unload, confirmed by the runtime's residency listing. The decision
-  record lists `evictions`. Not yet run on a real runtime.
+  enough — through the ordinary guarded unload. Rules apply to the physical model (endpoint + name) across
+  every backend entry that names it: one alias in use, queued for, leased, mid-operation or not opted in
+  protects it, and all aliases drain together. Memory counts as free only on confirmed absence — a
+  successful residency listing taken after the unload call; a failed, missing, stale or still-listing
+  observation keeps the model counted (`unconfirmed`). The same confirmation now applies to an explicit
+  `unload`, which reports `absence_confirmed`. The decision record lists `evictions`.
 * **Docs:** README "Limitations" rewritten by kind (code, runtime, evidence, by design);
   `docs/roadmap-expanded.md` puts the formerly out-of-scope features on the roadmap with testable outcomes
   and a dependency order; `docs/roadmap-matrix.md` records the owner's live checks of 2026-12-05 per feature.

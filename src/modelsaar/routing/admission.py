@@ -176,6 +176,9 @@ class Admission:
         self._backend_pool: dict[str, str | None] = {b.id: b.resource_pool for b in backends}
         # Monotonic time of the last completed reservation per deployment (for least-recently-used eviction).
         self.last_used: dict[str, float] = {}
+        # Requests currently inside acquire() for a deployment and not yet holding it: queued for a slot, or
+        # between the slot and the hold. A model somebody is waiting for is not an eviction victim.
+        self.pending: dict[str, int] = {}
         # Set by the lifecycle manager when a backend opted into automatic eviction:
         #   eviction_plan(dep) -> ids that would be unloaded to fit dep (None: no admissible plan);
         #   make_room(dep) -> ids actually unloaded (awaited while dep's slots are held).
@@ -210,9 +213,21 @@ class Admission:
         return max(((s.used + s.waiting) / max(1, s.limit) for s in self._slots_for(dep)), default=0.0)
 
     def forget_resident(self, dep: Deployment) -> None:
-        """An unload was confirmed by the runtime: the weights are no longer assumed resident."""
+        """An unload was confirmed by the runtime's own residency listing: the weights are no longer assumed
+        resident. Call it only on confirmed absence — never on the unload call's answer alone."""
         for s in self._slots_for(dep):
             s.assumed_resident.pop(dep.id, None)
+
+    def assume_resident(self, dep: Deployment) -> None:
+        """Keep counting ``dep`` against its pool until a residency observation says otherwise (used when an
+        unload could not be confirmed: unconfirmed memory is never credited as free)."""
+        for s in self._slots_for(dep):
+            if s.memory_gb is not None:
+                s.assumed_resident[dep.id] = time.monotonic()
+
+    def waiting(self, dep: Deployment) -> int:
+        """Requests currently in admission for ``dep`` that do not hold it yet (queued or about to hold)."""
+        return self.pending.get(dep.id, 0)
 
     def feasibility(self, dep: Deployment) -> str | None:
         """Non-reserving check; returns a blocker string or None."""
@@ -365,6 +380,7 @@ class Admission:
     async def acquire(self, dep: Deployment, timeout: float | None = None) -> Reservation:
         slots = self._slots_for(dep)
         acquired: list[_Slot] = []
+        self.pending[dep.id] = self.pending.get(dep.id, 0) + 1
         try:
             for s in slots:
                 t = timeout if timeout is not None else s.queue_timeout_s
@@ -396,6 +412,12 @@ class Admission:
                     s.active = max(0, s.active - 1)
                     s.cond.notify_all()
             raise
+        finally:
+            n = self.pending.get(dep.id, 0) - 1
+            if n > 0:
+                self.pending[dep.id] = n
+            else:
+                self.pending.pop(dep.id, None)
         res = Reservation(self, acquired, dep.id)
         res.evicted = evicted
         return res

@@ -39,7 +39,8 @@ is an explicit administrator action on an explicitly managed backend.
 | explicit leases | `load … --hold N` records a lease (bounded by `max_lease_s`) and sends `keep_alive ≥ N`; while it is live, unload → `409 deployment_leased`; `release` or expiry ends it |
 | no race with dispatch | during an unload the deployment is *draining*: admission admits no new request for it (the request is refused with the reason, not queued behind the unload) |
 | budgets | a load passes the same atomic admission as an inference request (slots, pool `memory_gb`); a load that does not fit → `503 admission_rejected`. It never evicts another model unless the backend opted into `auto_evict` (below; unreleased) |
-| observation | residency is re-read from the runtime after every operation; the answer reports `loaded_observed` |
+| observation | residency is re-read from the runtime after every operation; the answer reports `loaded_observed`. After 0.2.0 an unload also reports `absence_confirmed` — true only when a listing taken after the call shows the model gone on every backend that knows it — and `outcome: unconfirmed` otherwise; an unconfirmed unload keeps the model counted against its pool |
+| one model, several names (after 0.2.0) | busy, queued-for and lease checks, the lock and the draining state apply to the physical model (endpoint + model name), so `unload a/m` is refused while `b/m` — the same model on the same server — is in use or leased |
 
 What a lease does **not** do: it cannot stop the runtime's own keep-alive expiry, an `ollama stop` typed by
 someone else, or another client that talks to the runtime directly. The runtime stays authoritative.
@@ -90,10 +91,12 @@ models at what the runtime reports, the candidate at its cold figure.
 | rule | detail |
 |---|---|
 | who can be evicted | a registry deployment that is resident in the same pool, on a backend that itself set `managed` and `auto_evict` and can unload |
-| never evicted | a model with an in-flight or uncertain request; one held by an explicit lease; one with a load or unload in progress; one used less than `evict_min_idle_s` ago; the candidate itself; a resident model the registry does not know (it is counted, not touched) |
+| one model, several names | two `backends[]` entries can point at the same server, so one resident model can be `a/m` and `b/m`. Every rule here is applied to the **physical** model (endpoint + model name): it is evictable only if *every* name's backend opted in and nothing protects it under *any* name |
+| never evicted | a model with an in-flight or uncertain request, a request queued for it, an explicit lease, or a load or unload in progress — under any of its names; one used less than `evict_min_idle_s` ago; the candidate itself; a resident model the registry does not know (it is counted, not touched) |
 | order and amount | least recently used first (a model never used through this gateway counts as oldest); as few as needed; at most `max_evictions_per_request`; if the admissible set cannot free enough, **nothing** is unloaded and the request is refused |
-| how | the ordinary guarded `unload` (same `409` rules, the deployment drains first); the runtime's residency listing must confirm the unload before the memory counts as free |
-| failure | an unload the runtime refuses, or a model it still reports loaded, stops the eviction; the request is refused and the accounting is unchanged |
+| how | the ordinary guarded `unload` (same `409` rules); all names of the model drain in one step and stay draining until the outcome is known |
+| when memory counts as free | only on **confirmed absence**: a successful residency listing taken *after* the unload call, from every backend that knows the model, without the model in it. The unload call's own answer is not evidence |
+| failure | an unload the runtime refuses, a listing that fails, is missing or predates the call, or a model the runtime still lists: the eviction stops, the model stays counted (`unconfirmed` in the history), and the request is refused |
 | audit | the decision record lists `evictions`; `/admin/lifecycle` history has an `evict` entry per victim with the request's deployment |
 
 What it is not: a scheduler (it reacts to one request), a guarantee against out-of-memory (the budget is

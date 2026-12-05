@@ -99,10 +99,12 @@ Ollama's OpenAI-compatible `/v1/embeddings` remains text-only.
 * **Default:** off (`backends[].lifecycle.auto_evict: false`). Without it a load or dispatch that does not
   fit the pool is refused, as today.
 * **Rules:** only on a managed backend that also set `auto_evict`, and only victims on such a backend;
-  only models with no in-flight request, no uncertain hold, no explicit lease and no lifecycle operation
-  in progress; least-recently-used first; at most `max_evictions_per_request`, and nothing at all if that
-  cannot free enough; each eviction is an unload confirmed by the runtime's residency listing before the
-  memory is treated as free; the decision record lists what was evicted.
+  only models with no in-flight request, no uncertain hold, no queued request, no explicit lease and no
+  lifecycle operation in progress — judged per physical model (endpoint + name), across every backend
+  entry that names it; least-recently-used first; at most `max_evictions_per_request`, and nothing at all
+  if that cannot free enough; memory counts as free only on confirmed absence (a successful residency
+  listing taken after the unload, from every backend that knows the model); the decision record lists
+  what was evicted.
 * **Outcome:** with a 2-model budget and three models, a request for the third unloads the idle
   least-recently-used one and is served; a leased or busy model is never evicted and the request is
   refused instead; a failed unload leaves accounting unchanged.

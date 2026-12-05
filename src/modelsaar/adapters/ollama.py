@@ -161,6 +161,7 @@ class OllamaAdapter(BaseAdapter):
                     "context_length": m.get("context_length"),
                 }
         self.last_loaded = out
+        self.last_residency_observed_at = time.monotonic()
         return out
 
     async def discover(self) -> list[Deployment]:
