@@ -154,3 +154,13 @@ Rotating the same synthetic page eight degrees produced two column-sized regions
 recognition still recovered the four lines in order. This one tilted sample does not establish
 accuracy on camera captures or arbitrary scans. No external layout service or hand-provided
 boxes were used by this engine.
+
+## Code evaluation on the Mac
+
+On macOS 27.2.1, the opt-in `sandbox-exec` profile passed all five controls in
+`MODELSAAR_MACOS_SANDBOX=verify modelsaar sandbox check`. The trusted reference program
+completed, a synthetic host file stayed unreadable, an attempted write outside the working
+directory failed, the host listener received no connection, and the time limit stopped
+the test program. The evaluator and operator test files passed all 52 tests with that
+environment. These results cover this machine and profile. Operators can run the same
+check on their own evaluation host before scoring generated code.
