@@ -1,10 +1,8 @@
 # Changelog
 
-## Unreleased (after 0.2.0)
+## 0.3.0 — 2026-12-05
 
-Work on the README's limitations and the first step of the expanded roadmap
-(`docs/roadmap-expanded.md`, issue #32). Defaults that change behaviour are called out; everything else is
-additive. Fixture-tested unless a live check is named.
+This release delivers the expanded roadmap in [issue #32](https://github.com/gopalasubramanium/modelsaar/issues/32). The [release notes](docs/releases/v0.3.0.md) explain the upgrade and the [acceptance matrix](docs/roadmap-matrix.md) identifies the hardware and scope of each verification.
 
 * The authenticated cluster jobs API accepts a caller-scoped idempotency key, records job ownership in SQLite and moves work between verified replicas only while submission can be ruled out.
 * `modelsaar lifecycle place` loads verified model weights on a configured worker with available capacity and can hold them under a residency lease.
