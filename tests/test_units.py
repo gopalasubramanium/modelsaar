@@ -85,9 +85,12 @@ def test_short_hard_vs_long_easy_not_judged_by_length():
     assert long.tokens.input_estimate > short.tokens.input_estimate * 20
 
 
-def test_request_validation_rejects_n_and_unknown_fields():
-    with pytest.raises(ProtocolError):
-        parse_chat_request({"model": "auto", "messages": [{"role": "user", "content": "x"}], "n": 2})
+def test_request_validation_bounds_n_and_rejects_unknown_fields():
+    base = {"model": "auto", "messages": [{"role": "user", "content": "x"}]}
+    assert parse_chat_request({**base, "n": 2}).n == 2
+    for invalid in [0, 17, True, "2", 1.5]:
+        with pytest.raises(ProtocolError):
+            parse_chat_request({**base, "n": invalid})
     with pytest.raises(ProtocolError):
         parse_chat_request({"model": "auto", "messages": []})
     with pytest.raises(ProtocolError) as e:
