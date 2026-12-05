@@ -1,17 +1,14 @@
 <section class="hero" aria-labelledby="hero-title">
   <div>
     <p class="status">Stable · open source · version {{ facts.STABLE_TAG }}</p>
-    <h1 id="hero-title">One address for your local AI.</h1>
-    <p class="lede">Point every AI app at one local address. For each request, ModelSaar picks one of your own models that can actually do the job — and shows you why.</p>
-    <p>No model setting to change in every app. No guessing which model answered.</p>
+    <h1 id="hero-title">Stop switching models. See why each one answers.</h1>
+    <p class="lede">ModelSaar gives every AI app one local address. Each request goes to one of your own models that can actually do the job — and you can read the reason.</p>
     <div class="actions">
       <a class="btn primary" href="{{ href('/get-started/') }}">Get started locally</a>
-      <a class="btn" href="#auto-title">What happens for <code>auto</code></a>
     </div>
-    <p class="small">Needs an inference server you already run, with at least one model (Ollama is detected automatically). On macOS, Linux and WSL2:</p>
-    {{ cmd(facts.INSTALL_ONE_LINER) }}
-    <p class="cmd-note">On Windows, or to read the script first: <a href="{{ href('/get-started/#install-title') }}">pick your install path</a>. The installer pins one released commit and never downloads models.</p>
-    <p class="small"><a href="{{ href(facts.SOURCE_NOTES_PATH) }}">What’s new in {{ facts.SOURCE_MINOR }}</a> — an admin console that explains every routing decision, and research requests routed on your own evidence.</p>
+    <p class="small" id="demo"><strong>No models or GPU to spare?</strong> Try it now with simulated models, clearly labelled as such:</p>
+    {{ cmd(facts.DEMO_TRY.format(v=facts.PYPI_VERSION)) }}
+    <p class="cmd-note">It prints an address, keys and a page to open. On Windows, see <a href="{{ href('/get-started/#windows') }}">Get started</a>. <a href="{{ href(facts.SOURCE_NOTES_PATH) }}">What’s new in {{ facts.SOURCE_MINOR }}</a>: an admin console that explains every routing decision, and research requests routed on your own evidence.</p>
     {{ c.release_gap() }}
   </div>
   <div>
@@ -45,7 +42,7 @@
     <li><strong>Remove every model that cannot do it.</strong> A capability is supported, unsupported or unknown, and unknown never qualifies. Nothing is cut, dropped or weakened to make a model fit. If nothing qualifies, the app gets an error that names each blocker and what to change.</li>
     <li><strong>Rank the rest on evidence.</strong> Measurements from your own machine come first; otherwise assumptions, labelled as assumptions. Estimated wait and memory use count too, labelled as estimates.</li>
     <li><strong>Send it, and keep it there.</strong> The request is forwarded as it came. The results of a tool call go back to the model that asked for them, and a pinned conversation stays on its model.</li>
-    <li><strong>Record why.</strong> Every response carries a request id. The admin console and the command line explain the decision in sentences. Your prompts and the answers are not recorded.</li>
+    <li><strong>Record why.</strong> Every response carries a request id, and the admin console and the command line explain the decision in sentences. The routing record is metadata only: no prompt, no answer. (Storing responses for the Responses API is a separate feature, off unless you turn it on.)</li>
   </ol>
   <p>The full pipeline — requirements, hard filters, ranking, continuity — is in <a href="{{ href('/how-it-works/') }}">How it works</a>.</p>
 </section>
@@ -60,8 +57,8 @@
       <dt>Settings</dt><dd>The configuration your gateway is actually running, without secrets. A short list of routing settings can be changed here: preview the change, try it against a sample request, apply it, undo it.</dd>
     </dl>
     <div>
-      <p>The card at the top of this page is what one such explanation contains, for one real request: two models tied on measured quality, so the estimates decided — and the console says exactly that.</p>
-      <p>The console shows routing metadata only. It signs in with a key kept in the browser tab, sets no cookie and loads nothing from another site. <a href="{{ href('/docs/admin-console/') }}">What each view shows, and its limits</a>.</p>
+      <p>The card at the top of this page is what one such explanation contains, for one real request: two models tied on measured quality, so the estimates decided — and the console says so in one sentence.</p>
+      <p>The console shows routing metadata only — no prompts and no answers. It signs in with a key kept in the browser tab, sets no cookie and loads nothing from another site. <a href="{{ href('/docs/admin-console/') }}">What each view shows, and its limits</a>.</p>
     </div>
   </div>
 </section>
@@ -98,7 +95,7 @@
   {{ cmd(facts.KEY_COMMAND) }}
   {{ cmd('Base URL:  ' + facts.GATEWAY_URL + '\nModel:     auto\nAPI key:   ' + facts.KEY_PLACEHOLDER, lang='text') }}
   <p class="small">One command per app prints its exact settings: <code>modelsaar client-config open-webui</code>, <code>modelsaar client-config opencode</code>, <code>modelsaar client-config openclaw</code> or <code>modelsaar client-config hermes</code>.</p>
-  <p><strong>No models yet?</strong> <code>modelsaar demo</code> starts a clearly labelled simulated backend and prints an address and keys, so you can try the commands without downloading anything. <code>{{ facts.FIRST_USE_CHECK }}</code> first identifies the gateway on the configured port (an unrelated service there is reported as a collision and receives no key). Full details, including Docker and remote hosts, in <a href="{{ href('/get-started/') }}">Get started</a>.</p>
+  <p><code>{{ facts.FIRST_USE_CHECK }}</code> first identifies the gateway on the configured port (an unrelated service there is reported as a collision and receives no key). Full details, including Docker and remote hosts, in <a href="{{ href('/get-started/') }}">Get started</a>.</p>
 </section>
 
 <section aria-labelledby="expert-title">
@@ -135,7 +132,7 @@
 <section class="faq" aria-labelledby="faq-title">
   <h2 id="faq-title">Practical questions</h2>
   <details><summary>What hardware do I need?</summary><p>Whatever your inference backend needs to run the models you want; ModelSaar adds a small Python process and no GPU requirement of its own. It has been run on a MacBook Air talking to an ASUS GX10 over a private network, and on a plain Linux container against a test backend.</p></details>
-  <details><summary>Do I need models already?</summary><p>Yes. ModelSaar never downloads models and never accepts model licences on your behalf. Pull them with your backend (for example <code>ollama pull gemma4:e4b</code>) first. <code>modelsaar demo</code> starts a clearly labelled simulated backend if you want to try the commands without any model.</p></details>
+  <details><summary>Do I need models already?</summary><p>For real answers, yes. ModelSaar does not download models when it serves requests and never accepts model licences on your behalf (an administrator can switch on downloads of allow-listed models; that is off by default). Pull them with your backend (for example <code>ollama pull gemma4:e4b</code>) first. <code>modelsaar demo</code> starts a clearly labelled simulated backend if you want to try the commands without any model.</p></details>
   <details><summary>Does it use the internet?</summary><p>Not for routing. The gateway binds to loopback, talks only to the backend addresses you configure, sends no telemetry and never fetches remote media. The installer downloads the ModelSaar source from GitHub at a pinned commit, and your package tool downloads its Python dependencies.</p></details>
   <details><summary>What about cloud models my backend forwards to?</summary><p>By default (<code>locality_mode: local_only</code>) deployments that Ollama marks as cloud-forwarded are excluded, even when a client asks for them by name. Set <code>allow_remote</code> deliberately if you want them; the decision record shows the locality evidence either way.</p></details>
   <details><summary>I only have one model.</summary><p>Then <code>auto</code> uses that model whenever it qualifies for the request, and you still get one address, generated keys, a health check and a decision record. Adding a second model later changes nothing in your apps.</p></details>
@@ -144,7 +141,7 @@
   <details><summary>What happens when nothing qualifies?</summary><p>You get an HTTP 422 with the blocker for every deployment and a remedy — never a silently truncated history, a dropped image or a weakened schema.</p></details>
   <details><summary>What does it cost? What is the licence?</summary><p>ModelSaar is free, Apache-2.0 licensed open source. Model weights keep their own licences, which you accept through your backend.</p></details>
   <details><summary>How do I update or uninstall?</summary><p>Re-run the installer: it installs the pinned release and keeps your config, keys and state. <code>modelsaar uninstall</code> removes only the files ModelSaar created and lists anything it left in place; then remove the package with your package tool. Details in <a href="{{ href('/docs/installation/') }}">Installation</a>.</p></details>
-  <details><summary>How do I see why a model was chosen?</summary><p>Every response carries <code>X-ModelSaar-Request-Id</code> and <code>X-ModelSaar-Deployment</code>. The admin console at <code>/admin/ui</code>{{ c.release_gap_inline() }} explains each request in sentences; <code>modelsaar decisions</code> lists recent decisions and <code>modelsaar explain -m "…"</code> dry-runs a request. Records hold metadata only, never your prompts.</p></details>
+  <details><summary>How do I see why a model was chosen?</summary><p>Every response carries <code>X-ModelSaar-Request-Id</code> and <code>X-ModelSaar-Deployment</code>. The admin console at <code>/admin/ui</code>{{ c.release_gap_inline() }} explains each request in sentences; <code>modelsaar decisions</code> lists recent decisions and <code>modelsaar explain -m "…"</code> dry-runs a request. Routing records hold metadata only, never your prompts or the answers; the opt-in response store of the Responses API is a separate feature.</p></details>
 </section>
 
 <section aria-labelledby="close-title">

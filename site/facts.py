@@ -46,8 +46,7 @@ ADMIN_KEY_COMMAND = "cat ~/.modelsaar/keys/admin_key"
 # ---- one real request, shown on the home page (components.real_decision) --------------------------
 # Supplied by the maintainer from the production gateway after the research-routing fix was deployed.
 # Only what is listed here is published: no host name or address, no request id, no key, no text of the
-# conversation. `chosen` names the model that answered, or stays None while that is not recorded here;
-# the two candidates are then shown as tied, without marking either.
+# conversation. `chosen` names the model that answered (None would show the two as tied without marking either).
 PRODUCTION_EXAMPLE = {
     "when": "December 2026",
     "client": "Hermes Agent",
@@ -57,7 +56,7 @@ PRODUCTION_EXAMPLE = {
         {"label": "Qwen3.8", "trials": 5, "joint": "1.0"},
         {"label": "Qwen4", "trials": 5, "joint": "1.0"},
     ],
-    "chosen": None,
+    "chosen": "Qwen3.8",
     "decided_by": "estimated latency and memory footprint",
     "tool": "web_search",
     "links": [("RFC 9110", "https://www.rfc-editor.org/rfc/rfc9110"), ("RFC 9111", "https://www.rfc-editor.org/rfc/rfc9111")],
@@ -101,6 +100,8 @@ DOCKER_RUN = (
     "  ghcr.io/gopalasubramanium/modelsaar:{tag}\n"
     "docker exec modelsaar modelsaar keys show --reveal"
 )
+# No models and no GPU: the package's simulated backend. Uses the recorded release so the command works today.
+DEMO_TRY = "python3 -m venv .venv && . .venv/bin/activate\npip install modelsaar=={v}\nmodelsaar demo"
 FIRST_USE = "modelsaar serve"
 FIRST_USE_MANUAL = "modelsaar init\nmodelsaar serve"
 FIRST_USE_CHECK = "modelsaar test"

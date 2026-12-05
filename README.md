@@ -1,13 +1,23 @@
 # ModelSaar
 
-**One address for your local AI.** Point every AI app at one local endpoint. For each request,
-ModelSaar picks one of *your own* models that can actually do the job — and shows you why.
+**Stop switching models. See why each one answers.**
+
+ModelSaar gives every AI app one local address. Each request goes to one of *your own* models that can
+actually do the job — and you can read the reason.
+
+**Try it now, without models or a GPU:**
+
+```bash
+pip install modelsaar==1.1.0      # inside a virtual environment
+modelsaar demo                    # simulated models, clearly labelled; prints an address, keys and the console URL
+```
+
+[Run it on your own models in five minutes](#try-it-on-your-own-models) ·
+[one real routing decision](#one-real-request) · [what's new in 1.1](docs/releases/v1.1.0.md) ·
+[website](https://modelsaar.com) · [documentation](#documentation)
 
 [![ci](https://github.com/gopalasubramanium/modelsaar/actions/workflows/ci.yml/badge.svg)](https://github.com/gopalasubramanium/modelsaar/actions/workflows/ci.yml)
-
-**[ModelSaar 1.1.0](https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.1.0)** ·
-[what's new](docs/releases/v1.1.0.md) · [website](https://modelsaar.com) ·
-[documentation](#documentation) · Apache-2.0 · runs on Linux, macOS and Windows
+[ModelSaar 1.1.0](https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.1.0) · Apache-2.0 · Linux, macOS, Windows
 
 ```
 your apps ──/v1/chat/completions (model: auto)──▶ ModelSaar ──▶ ollama/qwen3.8:27b
@@ -18,17 +28,16 @@ your apps ──/v1/chat/completions (model: auto)──▶ ModelSaar ──▶ 
 
 ## The problem
 
-Once you run more than one local model, something has to choose between them. One writes code, one
-reads images, one is small enough to answer at once. Every app still has a single model setting, so you
-choose by hand — in each app, again whenever you change a model.
+Once you run more than one local model, something has to choose between them: one writes code, one
+reads images, one is small enough to answer at once. Every app has a single model setting, so you choose
+by hand — in each app, and again whenever you change a model.
 
-Agent clients make the choice harder to automate: they send the same tool list whether you ask for a bug
-fix or for web research. A router that looks only at the shape of a request sends both to the coding
-model. That happened on the maintainer's gateway, and it is why 1.1 reads what the user actually asked for.
+Agent clients make that harder to automate. They send the same tool list whether you ask for a bug fix or
+for web research, so a router that looks only at the shape of a request sends both to the coding model.
+That happened on the maintainer's gateway; 1.1 reads what the user actually asked for.
 
 ModelSaar is a small gateway between your apps and the inference servers you already run (Ollama, vLLM,
-llama.cpp and other OpenAI-compatible servers). It does not replace them, ship models or need a GPU of its
-own.
+llama.cpp, other OpenAI-compatible servers). It does not replace them, ship models or need a GPU.
 
 ## What happens when an app asks for `auto`
 
@@ -41,8 +50,9 @@ own.
    assumptions. Estimated wait and memory use count too, and are labelled as estimates.
 4. **Send it, and keep it there.** The request is forwarded as it came. A tool call's results go back to
    the model that asked for them; a pinned conversation stays on its model.
-5. **Record why.** Every response carries a request id. The admin console and the CLI explain the decision
-   in sentences. Prompts and answers are not recorded.
+5. **Record why.** Every response carries a request id, and the admin console and the CLI explain the
+   decision in sentences. The routing record is metadata only: no prompt, no answer. (Storing responses for
+   the Responses API is a separate feature, off unless you turn it on.)
 
 ## One real request
 
@@ -53,20 +63,21 @@ ids and the conversation are withheld):
 >
 > * The request was labelled **research**, from the user's words — not from the tool list Hermes sends
 >   with every request.
-> * Two models, a Qwen3.8 and a Qwen4, were tied on quality: each had a measured research score of
+> * Two models, Qwen3.8 and Qwen4, were tied on quality: each had a measured research score of
 >   **1.0 from five imported trials**.
-> * **Estimated latency and memory footprint decided** between them. For a tie like this the admin console
->   says so in one sentence.
-> * The chosen model called `web_search`. The results went back to the **same model**, and its answer
->   carried both RFC Editor links, which the operator checked.
+> * **Estimated latency and memory footprint decided, and Qwen3.8 answered.** For a tie like this the
+>   admin console says so in one sentence.
+> * Qwen3.8 called `web_search`. The results went back to the **same model**, and its answer carried both
+>   RFC Editor links, which the operator checked.
 
 One request on one machine: an example of the mechanism, not a measurement of answer quality. ModelSaar
 does not check the citations of an answer; the trial counts are ones the operator ran and imported.
 
-## Try it in five minutes
+## Try it on your own models
 
 You need Python 3.10+ and an inference server with at least one model — for example `ollama serve` after
-`ollama pull <a model>`. ModelSaar never downloads models.
+`ollama pull <a model>`. ModelSaar does not download models when it serves requests (an administrator can
+switch on downloads of allow-listed models; that is off by default).
 
 **macOS, Linux, WSL2**
 
@@ -103,8 +114,6 @@ One command per client
 prints its exact settings: `modelsaar client-config open-webui`, `modelsaar client-config opencode` (or
 `opencode-v2`), `modelsaar client-config openclaw`, `modelsaar client-config hermes`.
 
-* **No models yet?** `modelsaar demo` starts a clearly labelled *simulated* backend and prints a URL and
-  keys, so you can try the commands and the console without downloading anything.
 * **Prefer a guided install?** The [installer on modelsaar.com](https://modelsaar.com/get-started/) sets
   up an isolated environment and upgrades an existing one. It installs the commit it pins; the page shows
   which release that is.
@@ -146,19 +155,16 @@ or classifier model required.
 
 ## Proof, and its limits
 
-* **Every claim names its evidence.** The [support matrix](#tested-support-matrix) and the
-  [acceptance matrix](docs/roadmap-matrix.md) say for each feature whether it was run on real models, tested
-  against the controlled fixture backend, or only documented.
-* **Tested on every push** on Linux, macOS and Windows, including the installed package end to end, an
-  upgrade from the previous release, and the admin console in a real browser — [platforms](docs/platforms.md).
-* **Run on real hardware**, dated and recorded: [verification report](docs/verification-report.md),
-  [live runs](docs/live-runs/).
+* **Every claim names its evidence** — run on real models, tested against the controlled fixture backend,
+  or only documented: [support matrix](#tested-support-matrix), [acceptance matrix](docs/roadmap-matrix.md).
+* **Tested on every push** on Linux, macOS and Windows: the installed package end to end, an upgrade from
+  the previous release, and the admin console in a real browser — [platforms](docs/platforms.md).
+* **Run on real hardware**, dated: [verification report](docs/verification-report.md), [live runs](docs/live-runs/).
 * **Measured, not promised.** In three small evaluation runs on one machine, automatic routing scored
   the same as the strongest single model within the uncertainty of the data — it has not been shown to
   beat it. Method, numbers and raw records: [benchmarks](https://modelsaar.com/benchmarks/).
-* **What it does not do:** it does not judge the quality of each answer, check citations, or make a model
-  better than it is. It chooses among the models you run, on the evidence it has, and tells you which
-  evidence that was.
+* **What it does not do:** judge the quality of each answer, check citations, or make a model better
+  than it is. It chooses among the models you run, on the evidence it has, and says which evidence that was.
 
 ## Share it, or tell us where it is wrong
 

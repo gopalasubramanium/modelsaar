@@ -3,7 +3,7 @@
   <p class="lede">ModelSaar is one Python process that speaks the OpenAI Chat Completions API on one side and talks to your inference backends on the other. In between, every request passes through the same deterministic pipeline, and every outcome is written down.</p>
   <figure class="fits-figure">
     <div class="fits" aria-describedby="fits-desc">
-      <p id="fits-desc" class="sr-only">Apps on the left send OpenAI-compatible requests for the model auto to ModelSaar in the middle, which reads the request's requirements, crosses out deployments that cannot do the job, ranks the rest on evidence, routes the request to the winner while preserving conversation continuity, and records the decision without the prompt. The inference backends on the right (Ollama, vLLM, llama.cpp server) keep the model weights, licences and hardware; ModelSaar never downloads a model.</p>
+      <p id="fits-desc" class="sr-only">Apps on the left send OpenAI-compatible requests for the model auto to ModelSaar in the middle, which reads the request's requirements, crosses out deployments that cannot do the job, ranks the rest on evidence, routes the request to the winner while preserving conversation continuity, and records the decision without the prompt. The inference backends on the right (Ollama, vLLM, llama.cpp server) keep the model weights, licences and hardware; ModelSaar downloads no model unless an administrator has switched that on.</p>
       <div class="fits-col fits-apps">
         <h3 class="fits-head">Apps you already use</h3>
         <ul class="fits-cards">
@@ -34,7 +34,7 @@
           <li>Ollama <span class="small">your pulled models</span></li>
           <li>vLLM · llama.cpp server <span class="small">declared models</span></li>
         </ul>
-        <p class="fits-note">Weights, licences and hardware stay here. ModelSaar never downloads a model.</p>
+        <p class="fits-note">Weights, licences and hardware stay here. ModelSaar downloads no model unless an administrator has switched that on.</p>
       </div>
     </div>
     <figcaption>Where ModelSaar fits. Apps keep their tools, memory and loops; backends keep the weights and the hardware; ModelSaar selects, routes and explains. Decision records: <code>modelsaar decisions</code> · <code>modelsaar explain</code> · <code>/admin/ui</code>. <a href="{{ href('/assets/where-it-fits.svg') }}" download>Download this diagram as SVG</a>.</figcaption>
