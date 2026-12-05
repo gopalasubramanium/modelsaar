@@ -418,9 +418,11 @@ class Admission:
         try:
             for s in slots:
                 t = timeout if timeout is not None else s.queue_timeout_s
+                by_deadline = False
                 if deadline is not None:
-                    t = min(t, deadline - time.monotonic())
-                await self._acquire_one(s, t)
+                    left = deadline - time.monotonic()
+                    by_deadline, t = left <= t, min(t, left)
+                await self._acquire_one(s, t, by_deadline)
                 acquired.append(s)
             # Atomic with the slot: the memory check runs after the pool slot is held, so two
             # concurrent admissions cannot both pass against the same free budget.
@@ -445,7 +447,7 @@ class Admission:
                         evicted = await asyncio.wait_for(asyncio.shield(room), left)
                     except asyncio.TimeoutError:
                         room.add_done_callback(lambda t: t.cancelled() or t.exception())  # runs on; its result is in the lifecycle log
-                        raise AdmissionRejected(why + " (the caller's deadline passed while making room; the unload in progress finishes and is recorded)", status=503) from None
+                        raise AdmissionRejected(why + " (the caller's deadline passed while making room; the unload in progress finishes and is recorded)", status=503, deadline=True) from None
                 if dep.id in self.draining:
                     raise AdmissionRejected("deployment is being unloaded by the lifecycle manager", status=503)
                 why = self.memory_blocker(dep)
@@ -469,7 +471,10 @@ class Admission:
         res.evicted = evicted
         return res
 
-    async def _acquire_one(self, s: _Slot, timeout: float) -> None:
+    async def _acquire_one(self, s: _Slot, timeout: float, by_deadline: bool = False) -> None:
+        """``by_deadline``: the bound in ``timeout`` is the caller's deadline, not the slot's queue timeout.
+        The rejection says so itself, because re-reading the clock afterwards is not reliable: an event-loop
+        timer may fire up to one clock tick (about 16 ms on Windows) before ``time.monotonic()`` reaches it."""
         async with s.cond:
             if s.used >= s.limit:
                 if s.waiting >= s.max_queue:
@@ -482,12 +487,12 @@ class Admission:
                         remaining = deadline - time.monotonic()
                         if remaining <= 0:
                             self.queue_timeouts += 1
-                            raise AdmissionRejected("admission queue timeout", status=503)
+                            raise AdmissionRejected("admission queue timeout", status=503, deadline=by_deadline)
                         try:
                             await asyncio.wait_for(s.cond.wait(), timeout=remaining)
                         except asyncio.TimeoutError:
                             self.queue_timeouts += 1
-                            raise AdmissionRejected("admission queue timeout", status=503)
+                            raise AdmissionRejected("admission queue timeout", status=503, deadline=by_deadline) from None
                 finally:
                     s.waiting -= 1
             s.active += 1
@@ -525,7 +530,11 @@ class Admission:
 
 
 class AdmissionRejected(Exception):
-    def __init__(self, message: str, status: int = 503) -> None:
+    """``deadline``: the wait ended because the caller's own deadline (``acquire(deadline=...)``) passed,
+    not because of the slot's queue limits."""
+
+    def __init__(self, message: str, status: int = 503, deadline: bool = False) -> None:
         super().__init__(message)
         self.message = message
         self.status = status
+        self.deadline = deadline

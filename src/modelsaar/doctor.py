@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import os
-import socket
 import stat
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -14,6 +13,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from .config import Config, read_keys
+from .localaddr import port_state
 from .routing.router import Router
 
 
@@ -44,15 +44,6 @@ def _in_container() -> bool:
     return Path("/.dockerenv").exists() or os.environ.get("MODELSAAR_IN_CONTAINER") == "1"
 
 
-def _port_in_use(host: str, port: int) -> bool:
-    s = socket.socket()
-    s.settimeout(0.5)
-    try:
-        return s.connect_ex((host, port)) == 0
-    finally:
-        s.close()
-
-
 async def run_doctor(cfg: Config | None, cfg_error: str | None, path: Path) -> DoctorReport:
     rep = DoctorReport()
     if cfg is None:
@@ -68,7 +59,17 @@ async def run_doctor(cfg: Config | None, cfg_error: str | None, path: Path) -> D
         if os.name == "nt":
             # POSIX permission bits say nothing on Windows (every file reads as 0o666). Who can read the
             # file is decided by its ACL, which it inherits from its folder; this check does not inspect ACLs.
-            rep.add("ok", "auth", f"{label} present ({p}); on Windows access follows the folder's ACL — keep it inside your user profile (not inspected here)")
+            try:
+                in_profile = p.resolve().is_relative_to(Path.home().resolve())
+            except (OSError, RuntimeError):
+                in_profile = False
+            if in_profile:
+                rep.add("ok", "auth", f"{label} present ({p}); inside your user profile, whose ACL decides who can read it (ACLs are not inspected)")
+            else:
+                rep.add(
+                    "warn", "auth", f"{label} file {p} is outside your user profile; its folder's ACL decides who can read it (ACLs are not inspected)",
+                    "keep the ModelSaar home inside your user profile, or restrict the keys folder to your account (icacls)",
+                )
             continue
         mode = stat.S_IMODE(p.stat().st_mode)
         if mode & 0o077:
@@ -86,13 +87,16 @@ async def run_doctor(cfg: Config | None, cfg_error: str | None, path: Path) -> D
         )
     else:
         rep.add("ok", "network", f"gateway binds to loopback {cfg.server.host}:{cfg.server.port}")
-    if _port_in_use(cfg.server.host if cfg.server.host != "0.0.0.0" else "127.0.0.1", cfg.server.port):
+    port, port_why = port_state(cfg.server.host, cfg.server.port)
+    if port == "listening":
         rep.add(
             "warn",
             "network",
             f"port {cfg.server.port} is already accepting connections (a running gateway or another service)",
             "stop the other service or change server.port",
         )
+    elif port == "unknown":
+        rep.add("warn", "network", f"could not establish whether port {cfg.server.port} is free ({port_why})", "check what holds the port, or change server.port")
     if cfg.security.log_prompts:
         rep.add("warn", "privacy", "security.log_prompts is enabled: raw prompts/responses will be logged", "disable unless debugging")
     if cfg.security.locality_mode == "allow_remote":
