@@ -24,7 +24,7 @@ from .affinity import AffinityStore
 from .classifier import LocalClassifier
 from .decision import Decision
 from .eligibility import filter_deployments
-from .latency import LatencyTracker
+from .latency import LatencyTracker, ms_up
 from .requirements import Requirements, analyze_chat
 from .scoring import rank
 from .tokens import estimate_chat_tokens
@@ -933,12 +933,12 @@ class Router:
 
         def describe(c) -> str:  # type: ignore[no-untyped-def]
             e = est[c.deployment.id]
-            parts = [f"service ~{e.service_ms:.0f} ms ({e.service_source})"]
+            parts = [f"service ~{ms_up(e.service_ms)} ms ({e.service_source})"]
             if e.wait_ms:
-                parts.insert(0, f"queue ~{e.wait_ms:.0f} ms ({e.queue})")
+                parts.insert(0, f"queue ~{ms_up(e.wait_ms)} ms ({e.queue})")
             if e.load_ms:
-                parts.insert(0, f"model load ~{e.load_ms:.0f} ms (not resident)")
-            return f"{c.deployment.id} ~{e.eta_ms:.0f} ms: " + ", ".join(parts)
+                parts.insert(0, f"model load ~{ms_up(e.load_ms)} ms (not resident)")
+            return f"{c.deployment.id} ~{ms_up(e.eta_ms)} ms: " + ", ".join(parts)
 
         # Candidates a move may target: quality within the configured drop of the ranking's first choice,
         # and resident (a move must not cost a model load or an eviction) unless allow_cold is set.

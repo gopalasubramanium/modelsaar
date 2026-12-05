@@ -21,6 +21,7 @@ What the numbers are, and are not:
 
 from __future__ import annotations
 
+import math
 import time
 from dataclasses import dataclass, field
 from typing import Any
@@ -61,6 +62,11 @@ class ServiceStats:
         return out
 
 
+def ms_up(ms: float) -> int:
+    """Milliseconds as reported: rounded up to a whole number (see ``Estimate.as_dict``)."""
+    return math.ceil(ms - 1e-9)
+
+
 @dataclass
 class Estimate:
     """Estimated time until an answer starts to arrive for one candidate, with where each part comes from."""
@@ -77,9 +83,11 @@ class Estimate:
         return self.wait_ms + self.load_ms + self.service_ms
 
     def as_dict(self) -> dict[str, Any]:
+        """Whole milliseconds, rounded up: a reported estimate never looks smaller than the number that was
+        compared with a budget (1.4 ms against a 1 ms budget is reported as 2, not as a 1 that "fits")."""
         return {
-            "service_ms": round(self.service_ms), "service_source": self.service_source, "expected_wait_ms": round(self.wait_ms),
-            "load_ms": round(self.load_ms), "eta_ms": round(self.eta_ms), "queue": self.queue,
+            "service_ms": ms_up(self.service_ms), "service_source": self.service_source, "expected_wait_ms": ms_up(self.wait_ms),
+            "load_ms": ms_up(self.load_ms), "eta_ms": ms_up(self.eta_ms), "queue": self.queue,
         }  # fmt: skip
 
 

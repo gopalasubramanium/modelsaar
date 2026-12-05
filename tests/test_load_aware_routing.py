@@ -508,7 +508,11 @@ def test_alias_budget_and_request_hints(hosts):
         t = occupy(g, A, 1.0, a)
         t0 = time.monotonic()
         r = ask(g)  # no hint: the alias's budget applies
-        assert r.status_code == 503 and r.json()["error"]["code"] == "wait_budget_exceeded" and time.monotonic() - t0 < 0.9
+        elapsed = time.monotonic() - t0
+        dec = decision(g, r)
+        assert r.status_code == 503 and r.json()["error"]["code"] == "wait_budget_exceeded", r.text
+        # The bound the gateway promises is on admission waiting; it is asserted where the gateway measures it.
+        assert 280 <= dec["timing"]["admission_wait_ms"] < 600 and elapsed < 0.95, (elapsed, dec["timing"], dec["overhead_ms"])
         t.join()
         n = len(a.requests)
         for bad in ({"max_wait_ms": -1}, {"max_wait_ms": "300"}, {"max_latency_ms": 0}, {"on_miss": "maybe"}, {"deadline": 5}, 5, [300]):
@@ -528,6 +532,7 @@ def test_alias_budget_and_request_hints(hosts):
 def test_latency_budget_picks_the_best_ranked_candidate_estimated_to_meet_it(hosts):
     a, b = hosts
     a.models["alpha:8b"].latency_s = 0.5
+    b.models["beta:8b"].latency_s = 0.02  # controlled: the fast deployment takes 20 ms, never "about 1 ms"
     g = _gw(a, b)
     try:
         warm(g)
@@ -548,7 +553,9 @@ def test_latency_budget_picks_the_best_ranked_candidate_estimated_to_meet_it(hos
         r = ask(g, modelsaar={"budget": {"max_latency_ms": 1, "on_miss": "reject"}})
         err = r.json()["error"]
         assert r.status_code == 503 and err["code"] == "latency_budget_unmeetable" and "retry-after" in r.headers
-        assert {c["deployment"] for c in err["modelsaar"]["candidates"]} == {A, B} and all(c["eta_ms"] > 1 and c["service_source"].startswith("observed") for c in err["modelsaar"]["candidates"])
+        timing = {c["deployment"]: c for c in err["modelsaar"]["candidates"]}
+        assert set(timing) == {A, B} and all(c["service_source"].startswith("observed") for c in timing.values()), timing
+        assert timing[A]["eta_ms"] >= 500 and 20 <= timing[B]["eta_ms"] < 400, timing
         assert (len(a.requests), len(b.requests)) == (na, nb) and g.decision(r.headers["x-modelsaar-request-id"])["outcome"] == "latency_budget_unmeetable"
         # An explicit deployment is never swapped for a faster one: it is used, or refused.
         r = ask(g, A, modelsaar={"budget": {"max_latency_ms": 250}})
@@ -690,3 +697,12 @@ def test_an_alias_budget_is_recorded_as_not_applied_to_a_cluster_job(hosts):
         assert r.status_code == 503 and r.json()["error"]["code"] in ("latency_budget_unmeetable", "wait_budget_exceeded"), r.text
     finally:
         g.gw.stop()
+
+
+def test_reported_estimates_are_rounded_up_never_down():
+    """1.4 ms against a 1 ms budget does not fit, and must not be reported as a 1 that looks as if it did."""
+    from modelsaar.routing.latency import Estimate, ms_up
+
+    assert [ms_up(x) for x in (0, 0.2, 1.0, 1.4, 249.999, 250)] == [0, 1, 1, 2, 250, 250]
+    e = Estimate(service_ms=1.4, service_source="observed:3", hold_ms=1.4, wait_ms=0.0, load_ms=0.0, queue="free slot")
+    assert e.as_dict()["eta_ms"] == 2 and e.as_dict()["service_ms"] == 2 and e.as_dict()["expected_wait_ms"] == 0

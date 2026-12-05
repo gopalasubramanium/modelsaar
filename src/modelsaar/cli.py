@@ -26,7 +26,7 @@ from .config import (
     write_config_atomic,
     write_key_file,
 )
-from .localaddr import local_url, port_listening
+from .localaddr import local_url, port_state
 
 
 def _out(obj: Any, as_json: bool = False) -> None:
@@ -163,13 +163,19 @@ def cmd_discover(args: argparse.Namespace) -> None:
 
 def _gateway_listening(cfg: Config) -> str | None:
     """'gateway' when a ModelSaar gateway answers /healthz on the configured address, 'other' when
-    something else holds the port, None when the port is free."""
-    if not port_listening(cfg.server.host, cfg.server.port):
-        return None  # asked at the socket first: a closed port answers "refused" or (Windows) only times out
+    something else holds the port — or when that could not be ruled out — and None only when the port is
+    known to be free (an exclusive local bind succeeded, or the connection was definitely refused).
+
+    Offline probing and live evaluation run inference outside a gateway's admission control, so this
+    check is conservative: a connection that merely times out is not proof that nobody is there."""
+    state, why = port_state(cfg.server.host, cfg.server.port)
+    if state == "free":
+        return None
+    if state == "unknown":
+        print(f"note: could not establish that {cfg.server.host}:{cfg.server.port} is free ({why}); treating it as in use", file=sys.stderr)
+        return "other"
     try:
         r = httpx.get(f"{local_url(cfg)}/healthz", timeout=2.0)
-    except httpx.ConnectError:
-        return None
     except httpx.HTTPError:
         return "other"
     try:
@@ -510,8 +516,8 @@ def gateway_identity(base_url: str, timeout: float = 5.0) -> tuple[str, dict[str
     200 is not enough — an unrelated service must be treated as a port collision)."""
     try:
         r = httpx.get(base_url.rstrip("/") + "/healthz", timeout=timeout, headers={"Accept": "application/json"})
-    except (httpx.ConnectError, httpx.ConnectTimeout):
-        return "none", None  # no TCP handshake: refused, or (a closed loopback port on Windows) only timed out
+    except httpx.ConnectError:
+        return "none", None
     except httpx.HTTPError:
         return "other", None
     try:

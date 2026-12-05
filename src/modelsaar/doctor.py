@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import os
-import socket
 import stat
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -14,6 +13,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from .config import Config, read_keys
+from .localaddr import port_state
 from .routing.router import Router
 
 
@@ -42,15 +42,6 @@ class DoctorReport:
 
 def _in_container() -> bool:
     return Path("/.dockerenv").exists() or os.environ.get("MODELSAAR_IN_CONTAINER") == "1"
-
-
-def _port_in_use(host: str, port: int) -> bool:
-    s = socket.socket()
-    s.settimeout(0.5)
-    try:
-        return s.connect_ex((host, port)) == 0
-    finally:
-        s.close()
 
 
 async def run_doctor(cfg: Config | None, cfg_error: str | None, path: Path) -> DoctorReport:
@@ -96,13 +87,16 @@ async def run_doctor(cfg: Config | None, cfg_error: str | None, path: Path) -> D
         )
     else:
         rep.add("ok", "network", f"gateway binds to loopback {cfg.server.host}:{cfg.server.port}")
-    if _port_in_use(cfg.server.host if cfg.server.host != "0.0.0.0" else "127.0.0.1", cfg.server.port):
+    port, port_why = port_state(cfg.server.host, cfg.server.port)
+    if port == "listening":
         rep.add(
             "warn",
             "network",
             f"port {cfg.server.port} is already accepting connections (a running gateway or another service)",
             "stop the other service or change server.port",
         )
+    elif port == "unknown":
+        rep.add("warn", "network", f"could not establish whether port {cfg.server.port} is free ({port_why})", "check what holds the port, or change server.port")
     if cfg.security.log_prompts:
         rep.add("warn", "privacy", "security.log_prompts is enabled: raw prompts/responses will be logged", "disable unless debugging")
     if cfg.security.locality_mode == "allow_remote":

@@ -47,26 +47,91 @@ def test_cli_reaches_a_gateway_bound_to_all_interfaces_over_loopback(fake):
         g.gw.stop()
 
 
-def test_a_closed_port_is_free_whether_the_connection_is_refused_or_only_times_out(monkeypatch):
-    """A refused connection to a closed loopback port is immediate on Linux and macOS; on Windows the
-    stack retries for about two seconds, so a short timeout reports a timeout instead. Neither is a listener:
-    `modelsaar probe` and `modelsaar evaluate` must not refuse to run because of it."""
+def test_a_free_port_is_recognised_without_waiting_for_a_refusal():
+    """A refused connection to a closed loopback port is immediate on Linux and macOS and takes about two
+    seconds on Windows. Asking the OS for an exclusive bind answers at once everywhere."""
     port = free_port()
-    assert localaddr.port_listening("127.0.0.1", port) is False
+    t0 = time.monotonic()
+    assert localaddr.port_state("127.0.0.1", port)[0] == "free"
+    assert localaddr.port_state("0.0.0.0", port)[0] == "free"
     assert cli._gateway_listening(_cfg("127.0.0.1", port)) is None
+    assert time.monotonic() - t0 < 1.5
+    s = socket.socket()  # the check itself left nothing bound
+    s.bind(("127.0.0.1", port))
+    s.close()
 
-    def times_out(*a, **k):
-        raise TimeoutError("timed out")
 
-    monkeypatch.setattr(socket, "create_connection", times_out)
-    assert localaddr.port_listening("127.0.0.1", port) is False
-    assert cli._gateway_listening(_cfg("127.0.0.1", port)) is None
+def _held_without_accepting():
+    """A socket that owns a port but does not accept connections yet (bound, not listening)."""
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    return s, s.getsockname()[1]
 
+
+def test_a_definite_refusal_means_free_but_a_timeout_never_does(monkeypatch, capsys):
+    """The protection for offline probing and live evaluation: "the connection timed out" is not proof that
+    the configured port is free (a busy or filtered listener times out too). Only a successful exclusive
+    bind or a definite refusal counts; anything else is treated as in use."""
+    holder, port = _held_without_accepting()
+    try:
+        real = socket.create_connection
+
+        def refused(*a, **k):
+            raise ConnectionRefusedError(111, "Connection refused")
+
+        def timed_out(*a, **k):
+            raise TimeoutError("timed out")
+
+        def unreachable(*a, **k):
+            raise OSError(101, "Network is unreachable")
+
+        monkeypatch.setattr(socket, "create_connection", refused)
+        assert localaddr.port_state("127.0.0.1", port) == ("free", "the connection was refused")
+        assert cli._gateway_listening(_cfg("127.0.0.1", port)) is None
+        for ambiguous in (timed_out, unreachable):
+            monkeypatch.setattr(socket, "create_connection", ambiguous)
+            state, why = localaddr.port_state("127.0.0.1", port)
+            assert state == "unknown" and "without a refusal" in why
+            assert cli._gateway_listening(_cfg("127.0.0.1", port)) == "other", "kept conservative"
+            assert "could not establish" in capsys.readouterr().err
+        monkeypatch.setattr(socket, "create_connection", real)
+    finally:
+        holder.close()
+
+
+def test_an_ambiguous_port_blocks_offline_probing_unless_the_operator_accepts_it(fake, tmp_path, monkeypatch):
+    """End to end through the CLI: with the port's state unknown, `modelsaar probe` refuses to run inference
+    next to a gateway it cannot rule out, and says how to proceed."""
+    home = tmp_path / "home"
+    env = {**__import__("os").environ, "MODELSAAR_HOME": str(home)}
+    run = lambda *a: subprocess.run([sys.executable, "-m", "modelsaar.cli", *a], capture_output=True, text=True, env=env, check=False)  # noqa: E731
+    holder, port = _held_without_accepting()
+    try:
+        assert run("init", "--endpoint", f"http://127.0.0.1:{fake.port}", "--type", "ollama", "--port", str(port)).returncode == 0
+        n = len(fake.requests)
+        state = localaddr.port_state("127.0.0.1", port)[0]
+        r = run("probe", "ollama/big:27b", "--which", "json_schema")
+        if state == "free":
+            # Linux and macOS refuse a connection to a bound, non-listening socket outright: definite.
+            assert r.returncode == 0, r.stdout + r.stderr
+        else:
+            assert r.returncode != 0 and "--allow-concurrent" in r.stderr and len(fake.requests) == n, r.stdout + r.stderr
+            assert run("probe", "ollama/big:27b", "--which", "json_schema", "--allow-concurrent").returncode == 0
+    finally:
+        holder.close()
+
+
+def test_identity_check_keeps_a_connect_timeout_as_a_collision(monkeypatch):
     def connect_timeout(*a, **k):
         raise httpx.ConnectTimeout("timed out")
 
+    def refused(*a, **k):
+        raise httpx.ConnectError("refused")
+
     monkeypatch.setattr(httpx, "get", connect_timeout)
-    assert cli.gateway_identity(f"http://127.0.0.1:{port}")[0] == "none"
+    assert cli.gateway_identity("http://127.0.0.1:9")[0] == "other"
+    monkeypatch.setattr(httpx, "get", refused)
+    assert cli.gateway_identity("http://127.0.0.1:9")[0] == "none"
 
 
 def test_a_listener_that_is_not_a_gateway_is_still_a_collision():
@@ -75,7 +140,7 @@ def test_a_listener_that_is_not_a_gateway_is_still_a_collision():
     s.listen(1)
     try:
         port = s.getsockname()[1]
-        assert localaddr.port_listening("127.0.0.1", port) is True
+        assert localaddr.port_state("127.0.0.1", port)[0] == "listening"
         assert cli._gateway_listening(_cfg("127.0.0.1", port)) == "other"  # accepts TCP, never answers HTTP
     finally:
         s.close()
