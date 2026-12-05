@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=4ba87991">
+<link rel="stylesheet" href="/assets/site.css?v=d014cb27">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "ModelSaar 1.0", "description": "Supported platforms, routing changes, compatibility and upgrade instructions.", "url": "https://modelsaar.com/docs/releases/v1.0.0/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "releases", "item": "https://modelsaar.com/docs/releases/"}, {"@type": "ListItem", "position": 4, "name": "ModelSaar 1.0", "item": "https://modelsaar.com/docs/releases/v1.0.0/"}]}</script>
 </head>
 <body>
@@ -49,10 +49,10 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 </header>
 <main id="main" class="docs">
 <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">ModelSaar 1.0</li></ol></nav>
-<article class="doc"><header class="doc-head"><h1>ModelSaar 1.0</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/4ba879915d56317530e1396b41c39d8c51908bc1/docs/releases/v1.0.0.md"><code>docs/releases/v1.0.0.md</code></a> at commit <code>4ba879915d56</code>. The repository file is authoritative.</p></header><p>An application connects to one gateway. It can request a concrete deployment or a virtual model such as <code>auto</code>. For every successful routed request the gateway reports the deployment it selected. The decision record identifies the requirements, evidence and admission result.</p>
+<article class="doc"><header class="doc-head"><h1>ModelSaar 1.0</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/d014cb274e8325a4f2b7d8b06ef719601c0c7fe5/docs/releases/v1.0.0.md"><code>docs/releases/v1.0.0.md</code></a> at commit <code>d014cb274e83</code>. The repository file is authoritative.</p></header><p>An application connects to one gateway. It can request a concrete deployment or a virtual model such as <code>auto</code>. For every successful routed request the gateway reports the deployment it selected. The decision record identifies the requirements, evidence and admission result.</p>
 <h2 id="routing-under-load">Routing under load</h2>
 <p>The default observation mode records serving latency and expected admission wait on each eligible deployment. Operators can choose <code>routing.load.mode: prefer</code> to move an unpinned chat request to another eligible model within their configured quality margin. A request can tighten the alias’s admission wait or estimated response-time budget. The gateway reports its choice in the decision record. For example, add <code>"modelsaar": {"budget": {"max_wait_ms": 120}}</code> to a compatible chat request to allow up to 120 ms of admission waiting. Model generation and transport add to the caller’s elapsed time. A strict estimated latency target can refuse a request before dispatch. Context, capabilities, privacy and continuity still take precedence.</p>
-<p>A <a href="https://github.com/gopalasubramanium/modelsaar/blob/4ba879915d56317530e1396b41c39d8c51908bc1/docs/live-runs/2026-12-05-load-routing/README.md">two-host check</a> sent a chat to a free Mac CPU model while the preferred GX10 deployment was handling another request. An explicitly addressed request to the same busy GX10 honored its own wait limit.</p>
+<p>A <a href="https://github.com/gopalasubramanium/modelsaar/blob/d014cb274e8325a4f2b7d8b06ef719601c0c7fe5/docs/live-runs/2026-12-05-load-routing/README.md">two-host check</a> sent a chat to a free Mac CPU model while the preferred GX10 deployment was handling another request. An explicitly addressed request to the same busy GX10 honored its own wait limit.</p>
 <h2 id="stable-interfaces">Stable interfaces</h2>
 <ul>
 <li><strong>Installation and upgrade.</strong> The Python wheel supplies the <code>modelsaar</code> command on Windows, macOS and Linux. The POSIX installer supports macOS, Linux and WSL2. The server can run in the foreground on all three systems. The packaged Linux service and the Docker image have separate installation instructions.</li>
@@ -65,8 +65,8 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <p>Native operating-system checks exercise the packaged gateway. A separate native CPU check uses a pinned llama.cpp binary and a real SmolLM2 model to generate text and stream it on Windows, macOS and Linux. The project also has real Ollama and vLLM runs on specific deployments. The matrix gives the version and evidence for each claim. A GPU, model or backend release can add or remove a capability independently of the gateway.</p>
 <p>On an ARM64 GX10, candidate commit <code>8ae087660a88</code> discovered a real vLLM deployment’s 2,048-token served context for Qwen2.5-0.5B-Instruct. Its chat-template counts of 32, 684 and 722 matched the backend’s reported prompt usage on three English and Chinese inputs. The router recorded three completed latency observations for that deployment.</p>
 <p>The built-in evaluator isolation check passed all five checks on the Apple silicon Mac with the native backend explicitly enabled. It verified the evaluator runner, file read and write restrictions, network isolation and the wall-clock timeout.</p>
-<p>OpenCode, OpenClaw and Hermes each read a synthetic file through their own tools and returned the retrieved value through ModelSaar. Those sessions used a macOS client and the GX10 as the Ollama host. See the <a href="https://github.com/gopalasubramanium/modelsaar/blob/4ba879915d56317530e1396b41c39d8c51908bc1/docs/live-runs/2026-12-05-agent-clients/README.md">client record</a>. Historical routing-quality studies report mixed results over 32 tasks. No published study establishes a universal best router.</p>
-<p>The <a href="https://github.com/gopalasubramanium/modelsaar/blob/4ba879915d56317530e1396b41c39d8c51908bc1/docs/live-runs/2026-12-05-reasoning-budget/README.md">output-budget follow-up</a> repeated 19 model/task pairs previously flagged for short answers. Two passed at 400 output tokens and sixteen at 1,600. This was a targeted study of prior failures on the GX10.</p>
+<p>OpenCode, OpenClaw and Hermes each read a synthetic file through their own tools and returned the retrieved value through ModelSaar. Those sessions used a macOS client and the GX10 as the Ollama host. See the <a href="https://github.com/gopalasubramanium/modelsaar/blob/d014cb274e8325a4f2b7d8b06ef719601c0c7fe5/docs/live-runs/2026-12-05-agent-clients/README.md">client record</a>. Historical routing-quality studies report mixed results over 32 tasks. No published study establishes a universal best router.</p>
+<p>The <a href="https://github.com/gopalasubramanium/modelsaar/blob/d014cb274e8325a4f2b7d8b06ef719601c0c7fe5/docs/live-runs/2026-12-05-reasoning-budget/README.md">output-budget follow-up</a> repeated 19 model/task pairs previously flagged for short answers. Two passed at 400 output tokens and sixteen at 1,600. This was a targeted study of prior failures on the GX10.</p>
 <h2 id="upgrade-and-rollback">Upgrade and rollback</h2>
 <p>Install into the existing environment with <code>python -m pip install --upgrade modelsaar==1.0.0</code>, or use the guided installer for installations managed by that installer. Keep a private backup of the configuration, keys and state database and use the same home when changing environments. The <a href="/docs/release/">release procedure</a> describes the Linux service upgrade and rollback. The previous production version was 0.3.0.</p></article>
 </main>
@@ -75,7 +75,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/4ba879915d56317530e1396b41c39d8c51908bc1">4ba879915d56</a> on 2026-12-05. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.1.0">v1.1.0</a> (commit a1a541ba6eed), which the installer pins.</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/d014cb274e8325a4f2b7d8b06ef719601c0c7fe5">d014cb274e83</a> on 2026-12-05. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.1.0">v1.1.0</a> (commit a1a541ba6eed), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -87,6 +87,6 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=4ba87991" defer></script>
+<script src="/assets/site.js?v=d014cb27" defer></script>
 </body>
 </html>

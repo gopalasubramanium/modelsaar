@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=4ba87991">
+<link rel="stylesheet" href="/assets/site.css?v=d014cb27">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Hermes Agent", "description": "Connecting NousResearch Hermes Agent to ModelSaar.", "url": "https://modelsaar.com/docs/clients/hermes/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "clients", "item": "https://modelsaar.com/docs/clients/"}, {"@type": "ListItem", "position": 4, "name": "Hermes Agent", "item": "https://modelsaar.com/docs/clients/hermes/"}]}</script>
 </head>
 <body>
@@ -49,8 +49,8 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 </header>
 <main id="main" class="docs">
 <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Hermes Agent</li></ol></nav>
-<article class="doc"><header class="doc-head"><h1>Hermes Agent</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/4ba879915d56317530e1396b41c39d8c51908bc1/docs/clients/hermes.md"><code>docs/clients/hermes.md</code></a> at commit <code>4ba879915d56</code>. The repository file is authoritative.</p></header><p>Verified against hermes-agent.nousresearch.com docs and <code>cli-config.yaml.example</code> on 2026-10-11
-(sources in <a href="https://github.com/gopalasubramanium/modelsaar/blob/4ba879915d56317530e1396b41c39d8c51908bc1/docs/research/clients-2026-10-11.md">research/clients-2026-10-11.md</a>, §4). Hermes Agent 0.22.0 on macOS completed a file-read tool round trip on a real GX10 Ollama model. A thinking model may require the <code>continuation</code> probe for the tool-result turn. Hermes can also make secondary requests requiring <code>json_schema</code>. Run <code>modelsaar probe &lt;deployment-id&gt; --which continuation json_schema</code> and read both outcomes. <a href="https://github.com/gopalasubramanium/modelsaar/blob/4ba879915d56317530e1396b41c39d8c51908bc1/docs/live-runs/2026-12-05-agent-clients/README.md">Run record</a></p>
+<article class="doc"><header class="doc-head"><h1>Hermes Agent</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/d014cb274e8325a4f2b7d8b06ef719601c0c7fe5/docs/clients/hermes.md"><code>docs/clients/hermes.md</code></a> at commit <code>d014cb274e83</code>. The repository file is authoritative.</p></header><p>Verified against hermes-agent.nousresearch.com docs and <code>cli-config.yaml.example</code> on 2026-10-11
+(sources in <a href="https://github.com/gopalasubramanium/modelsaar/blob/d014cb274e8325a4f2b7d8b06ef719601c0c7fe5/docs/research/clients-2026-10-11.md">research/clients-2026-10-11.md</a>, §4). Hermes Agent 0.22.0 on macOS completed a file-read tool round trip on a real GX10 Ollama model. A thinking model may require the <code>continuation</code> probe for the tool-result turn. Hermes can also make secondary requests requiring <code>json_schema</code>. Run <code>modelsaar probe &lt;deployment-id&gt; --which continuation json_schema</code> and read both outcomes. <a href="https://github.com/gopalasubramanium/modelsaar/blob/d014cb274e8325a4f2b7d8b06ef719601c0c7fe5/docs/live-runs/2026-12-05-agent-clients/README.md">Run record</a></p>
 <p>Generate the snippet: <code>modelsaar client-config hermes</code> (<code>--apply</code> merges into <code>~/.hermes/config.yaml</code>
 with a backup, preserving unrelated keys).</p>
 <h2 id="key-facts">Key facts</h2>
@@ -126,7 +126,7 @@ documented, so set <code>context_length</code> in <code>config.yaml</code> expli
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/4ba879915d56317530e1396b41c39d8c51908bc1">4ba879915d56</a> on 2026-12-05. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.1.0">v1.1.0</a> (commit a1a541ba6eed), which the installer pins.</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/d014cb274e8325a4f2b7d8b06ef719601c0c7fe5">d014cb274e83</a> on 2026-12-05. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.1.0">v1.1.0</a> (commit a1a541ba6eed), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -138,6 +138,6 @@ documented, so set <code>context_length</code> in <code>config.yaml</code> expli
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=4ba87991" defer></script>
+<script src="/assets/site.js?v=d014cb27" defer></script>
 </body>
 </html>

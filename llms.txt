@@ -9,13 +9,13 @@ The source tree this site is built from is version 1.1.0, the current release. V
 ## Pages
 
 - [ModelSaar — one address for your local AI](https://modelsaar.com/): ModelSaar is an open-source gateway that connects the AI apps you already use to the models you already run. Each request goes to a suitable available model, chosen from the task, verified model capabilities and the limits you set — with a decision you can inspect.
-- [Get started](https://modelsaar.com/get-started/): Prerequisites, installation, first request and client connection for ModelSaar on macOS, Linux and WSL.
+- [Get started](https://modelsaar.com/get-started/): Install ModelSaar on Linux, macOS or Windows and connect your first app.
 - [How it works](https://modelsaar.com/how-it-works/): How ModelSaar turns a chat request into a routing decision: requirements, hard filters, evidence-based ranking, continuity and the decision record.
 - [Integrations](https://modelsaar.com/integrations/): Which clients and inference backends ModelSaar supports, and what kind of evidence backs each claim.
 - [Benchmarks and evidence](https://modelsaar.com/benchmarks/): Methodology, actual results and limitations of the ModelSaar evaluation, with links to the raw per-request records.
 - [Privacy](https://modelsaar.com/privacy/): What the ModelSaar gateway does with your requests, and what this website collects (nothing beyond the host's access logs).
-- [Roadmap and status](https://modelsaar.com/roadmap/): Current status of ModelSaar and clearly identified future work.
-- [Release candidate: decision models](https://modelsaar.com/preview/decision-models/): Decision-model requests, classifier configuration and live checks, including reproduction instructions for the historical release candidate.
+- [Product roadmap](https://modelsaar.com/roadmap/): Priorities after 1.1, starting with cited research, route replay and portable compatibility checks.
+- [Decision models and their original trials](https://modelsaar.com/preview/decision-models/): Decision-model requests, classifier configuration and live checks, including reproduction instructions for the historical release candidate.
 - [Documentation](https://modelsaar.com/docs/): ModelSaar documentation: installation, configuration, routing, API, operations, evaluation, clients.
 - [Say thanks](https://modelsaar.com/thanks/): Meet ModelSaar's creator, share useful feedback, or offer optional appreciation via PayPal.
 - [Installation, upgrade, rollback, uninstall](https://modelsaar.com/docs/installation/): Install ModelSaar from source, configure it, run it under Docker Compose, upgrade, roll back and uninstall.
@@ -41,8 +41,8 @@ The source tree this site is built from is version 1.1.0, the current release. V
 - [ModelSaar 1.0](https://modelsaar.com/docs/releases/v1.0.0/): Supported platforms, routing changes, compatibility and upgrade instructions.
 - [Release notes: 0.3.0](https://modelsaar.com/docs/releases/v0.3.0/): ModelSaar 0.3.0 features, hardware checks, upgrade behaviour and rollback.
 - [Release notes: 0.2.0](https://modelsaar.com/docs/releases/v0.2.0/): What ModelSaar 0.2.0 adds, how to upgrade and roll back, and what was and was not verified.
-- [Expanded roadmap](https://modelsaar.com/docs/roadmap-expanded/): The features delivered in 0.3.0, their configuration, hardware checks and operating limits.
-- [Roadmap (repository)](https://modelsaar.com/docs/roadmap-detail/): Planned work as recorded in the repository.
+- [0.3 delivery record](https://modelsaar.com/docs/roadmap-expanded/): The features delivered in 0.3.0, their configuration, hardware checks and operating limits.
+- [Product plan and research](https://modelsaar.com/docs/roadmap-detail/): Milestones, release targets, dependencies and the research behind the product direction.
 - [Plan: Measured Routing Quality](https://modelsaar.com/docs/plans/measured-routing-quality/): The measured-routing milestone, completed in October 2026: the current revision's routing evaluated on the GX10 with separate calibration and held-out splits and fixed-model, rule, random and oracle baselines; the optional classifier comparison was run once on 2026-10-25 — the tested configuration failed its timeout criteria and stays off (not a causal on-versus-off result).
 - [Release process and readiness](https://modelsaar.com/docs/release/): How releases are built, published, verified and rolled back.
 - [Open WebUI](https://modelsaar.com/docs/clients/open-webui/): Connecting Open WebUI to ModelSaar.

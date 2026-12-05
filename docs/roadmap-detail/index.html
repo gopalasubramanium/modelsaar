@@ -7,23 +7,23 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Roadmap (repository) · ModelSaar</title>
-<meta name="description" content="Planned work as recorded in the repository.">
+<title>Product plan and research · ModelSaar</title>
+<meta name="description" content="Milestones, release targets, dependencies and the research behind the product direction.">
 <meta name="author" content="Gopala Subramanium">
 <link rel="canonical" href="https://modelsaar.com/docs/roadmap-detail/">
 
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="ModelSaar">
-<meta property="og:title" content="Roadmap (repository) · ModelSaar">
-<meta property="og:description" content="Planned work as recorded in the repository.">
+<meta property="og:title" content="Product plan and research · ModelSaar">
+<meta property="og:description" content="Milestones, release targets, dependencies and the research behind the product direction.">
 <meta property="og:url" content="https://modelsaar.com/docs/roadmap-detail/">
 <meta property="og:image" content="https://modelsaar.com/assets/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="ModelSaar — one address for your local AI">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Roadmap (repository) · ModelSaar">
-<meta name="twitter:description" content="Planned work as recorded in the repository.">
+<meta name="twitter:title" content="Product plan and research · ModelSaar">
+<meta name="twitter:description" content="Milestones, release targets, dependencies and the research behind the product direction.">
 <meta name="twitter:image" content="https://modelsaar.com/assets/og.png">
 <meta name="theme-color" content="#0f5c50">
 <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
@@ -32,8 +32,8 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=4ba87991">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Roadmap (repository)", "description": "Planned work as recorded in the repository.", "url": "https://modelsaar.com/docs/roadmap-detail/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Roadmap (repository)", "item": "https://modelsaar.com/docs/roadmap-detail/"}]}</script>
+<link rel="stylesheet" href="/assets/site.css?v=d014cb27">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Product plan and research", "description": "Milestones, release targets, dependencies and the research behind the product direction.", "url": "https://modelsaar.com/docs/roadmap-detail/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Product plan and research", "item": "https://modelsaar.com/docs/roadmap-detail/"}]}</script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -48,81 +48,74 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
   </nav>
 </header>
 <main id="main" class="docs">
-<nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Roadmap (repository)</li></ol></nav>
-<article class="doc"><header class="doc-head"><h1>Roadmap (repository)</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/4ba879915d56317530e1396b41c39d8c51908bc1/docs/roadmap.md"><code>docs/roadmap.md</code></a> at commit <code>4ba879915d56</code>. The repository file is authoritative.</p></header><h2 id="current-delivery-2026-12-06">Current delivery, 2026-12-06</h2>
-<p>The <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.1.0">1.1.0 release</a> adds the <a href="/docs/admin-console/">admin console</a> and research routing on imported evidence to 1.0; it is distributed through PyPI and the container registry, and through the public installer once its pin names this release (the <a href="https://modelsaar.com/get-started/">get-started page</a> shows the pinned commit). <a href="/docs/releases/v1.1.0/">Release notes</a> describe upgrade and rollback. The <a href="/docs/roadmap-matrix/">acceptance matrix</a> records implementation, live checks and remaining hardware coverage for each roadmap item.</p>
-<p>In version 1.1 (PRs #64, #65): research requests recognised from the current user message and ranked on
-operator-imported search-execution and citation-accuracy counts
-(<a href="/docs/routing/#research-requests-routingresearch">routing</a>), and the admin console at <code>/admin/ui</code>.</p>
-<p>In version 1.0 (PR #58): latency- and load-aware selection with time budgets
-(<a href="/docs/routing/#slow-and-saturated-deployments-routingload-time-budgets">routing</a>), native Linux, macOS and
-Windows checks (<a href="/docs/platforms/">platforms</a>), the <a href="/docs/stable-contract/">stable contract</a>, and a comparison of
-the original design with the code (<a href="/docs/roadmap-matrix/">acceptance matrix § 4</a>).</p>
-<h2 id="october-2026-baseline">October 2026 baseline</h2>
-<p>Done (evidence in <code>CHANGELOG.md</code>, <code>docs/verification-report.md</code> and the repository's CI runs):</p>
-<ul>
-<li>Hardening accepted and merged on 2026-10-13 (PR #1); the three independent reviews covered
-  <code>1122e1f</code> (F01–F18), <code>80276bb</code> (R1–R8) and <code>5cb7443</code> (alpha closure). Everything merged after that —
-  website (PR #2), isolated installer (PR #3), Odysseus <code>session_id</code>/<code>cache_prompt</code> compatibility (PR #4),
-  atomic environment switch (PR #5), one-command upgrades (PR #6) — was verified by the project's test
-  suite and CI (installer cases against a real systemd user unit on x86_64 and arm64) and by live checks
-  on the owner's hardware, not by an independent reviewer.</li>
-<li>Website published from the <code>gh-pages</code> output branch with a recorded build identity; the public
-  installer pins gateway <code>cf56cdd3416d8c853b64111b9b40211e5b126031</code>, which the owner's GX10 runs.</li>
-<li>Owner-reported: Odysseus chat through ModelSaar on the GX10 is working, reported by the owner in
-  conversation on 2026-10-14. Owner-reported use, not a project-recorded workflow; no client version or
-  transcript is recorded and tool, vision, streaming and agent workflows through Odysseus were not reported.</li>
-</ul>
-<p>At the October baseline, the published benchmark used scorer <code>2026.10.11-2</code> at an earlier
-revision; the optional live classifier was disabled; real-model embeddings, vLLM/llama.cpp backends and
-the other client workflows were unverified, and the macOS code-evaluation profile awaited verification.
-See the <a href="https://github.com/gopalasubramanium/modelsaar/blob/4ba879915d56317530e1396b41c39d8c51908bc1/docs/live-runs/2026-12-05-gateway-capabilities/README.md">current hardware results</a> and the
-<a href="/docs/evaluation/">operator evaluation guide</a> for subsequent checks.</p>
-<h2 id="measured-routing-quality-completed-october-2026">Measured Routing Quality, completed October 2026</h2>
-<p>Stages A–C ran on the GX10. The accepted four-model run routed 30 of 32 held-out tasks successfully. The later eight-model run chose the same model as the fixed-strong baseline on every task. See the <a href="https://modelsaar.com/benchmarks/">results and limitations</a>.</p>
-<h2 id="features-delivered-in-020">Features delivered in 0.2.0</h2>
-<ul>
-<li>Native decision-model adapters (Ollama <code>/v1/systemone</code>: clef, nimble, laya): <strong>as routing
-  classifiers — implemented, opt-in (<code>routing.classifier.mode: decision</code>; see <code>docs/routing.md</code> §C)</strong>;
-  <strong>as <code>POST /v1/decisions</code> — implemented (contract in <code>docs/routing.md</code> "Decisions")</strong>. Both are
-  fixture-tested; one bounded live smoke test (three requests, 2026-10-28, <code>nimble-v3</code> on the GX10;
-  <code>docs/live-runs/2026-10-28-decision-preview-smoke/</code>) exercised the wire contract and routing — not
-  answer quality, not the classifier decision rule. Offered as the opt-in GitHub-only release candidates
-  <code>v0.1.0-rc.1</code> (pre-release tag; code identical to <code>6075cdcf…</code>) and <code>v0.1.0-rc.2</code> (adds the
-  <code>continuation</code> probe and the corrected <code>422</code> remedy; README "Release candidate: decision
-  models"; modelsaar.com/preview/decision-models/); the stable installer now includes these features.</li>
-<li><strong>Shipped in 0.2.0</strong> (<a href="/docs/roadmap-matrix/">evidence by feature</a>):</li>
-<li>Responses API (stateless subset) and Anthropic Messages as fail-closed translations (<code>docs/protocols.md</code>).</li>
-<li>Exact chat-template tokenization for vLLM and llama.cpp; served-context detection (vLLM, llama.cpp, Ollama
-    <code>/api/ps</code> on the residency refresh, <code>default_context_length</code>, opt-in <code>remember_served_context</code>).</li>
-<li>Managed model lifecycle under leases and locks (opt-in per backend); llama-swap composition (<code>docs/lifecycle.md</code>).</li>
-<li>Guardrail and OCR pipelines as separate results; audio input with an <code>audio_in</code> probe; image/audio
-    embedding items through vLLM's chat-style embeddings request (<code>docs/pipelines.md</code>).</li>
-<li>Cascades (opt-in per alias) and opt-in adaptive learning with versioning, holdout gate, privacy controls
-    and rollback (<code>docs/cascades-and-learning.md</code>).</li>
-<li>Optional LLM-judge pass as a separate report (<code>docs/evaluation.md</code>).</li>
-<li>Stateful Responses through an opt-in local response store (<code>store</code>, <code>previous_response_id</code>, retrieval,
-    deletion); inline video input and video embedding items on the vLLM-documented forms; an optional OCR
-    layout stage through an operator-run layout service; bounded ensembles over closed choices
-    (<code>POST /v1/vote</code>, guardrail ensembles); replica scheduling across hosts.</li>
-<li><strong>Blocked by the runtime (0.2.0; image and audio embeddings through Ollama ≥ 0.40.16 are implemented on
-  <code>main</code>, see <code>roadmap-expanded.md</code> E1):</strong> multimodal embeddings and video through Ollama (its embed API is text-only and
-  its OpenAI layer documents no video parts).</li>
-<li><strong>Out of scope for 0.2.0, on the roadmap since 2026-12-05</strong> (<a href="/docs/roadmap-expanded/">roadmap-expanded.md</a>,
-  issue #32): hosted tools, the Conversations API, a layout model inside the gateway, free-text ensembles,
-  a cluster scheduler, opt-in model eviction and downloads, routes for video and multimodal embeddings where
-  Ollama has no transport. Still excluded by design: background Responses, exploration (bandits) in
-  learning, running commands, fetching remote media, silent backend substitution.</li>
-<li><a href="https://pypi.org/project/modelsaar/1.1.0/">PyPI package</a> and public Linux container images for amd64 and arm64.</li>
-</ul>
-<p>The <a href="https://github.com/gopalasubramanium/modelsaar/blob/4ba879915d56317530e1396b41c39d8c51908bc1/docs/live-runs/2026-12-05-reasoning-budget/README.md">paired output-budget study</a> covers all 19 cases flagged in Stage B Pass 1b.</p></article>
+<nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Product plan and research</li></ol></nav>
+<article class="doc"><header class="doc-head"><h1>Product plan and research</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/d014cb274e8325a4f2b7d8b06ef719601c0c7fe5/docs/roadmap.md"><code>docs/roadmap.md</code></a> at commit <code>d014cb274e83</code>. The repository file is authoritative.</p></header><p>Reviewed 6 December 2026. <strong>Current release: <a href="/docs/releases/v1.1.0/">1.1.0</a>.</strong> The milestones below are proposed product work. Their order expresses priority. The thresholds are release targets, not benchmark results or promised delivery dates.</p>
+<h2 id="what-success-looks-like">What success looks like</h2>
+<p>A person connects their assistant once. When they ask for research, they can see which sources were read and which claims those sources support. When they ask for a code fix, the relevant evidence is a passing test. When they ask a question about a scanned form, it is the field and page where the answer came from. An operator can change models, hardware or serving software and find out which of those outcomes still hold.</p>
+<p>Today the gateway filters deployments by capability and policy, measures task performance, preserves tool-call continuity and explains each choice in the <a href="/docs/admin-console/">admin console</a>. For research it can rank using imported counts of search execution and citation support. Those counts describe <strong>past trials</strong>. A search can run today, the page reader can fail, and the answer can still sound certain. Closing that gap comes first.</p>
+<h2 id="now-make-a-research-answer-checkable">Now · Make a research answer checkable</h2>
+<p><strong>R1. Receipts for research.</strong> Connect a client’s tool run to the answer that followed it. In Requests &amp; Logs, distinguish a requested search, an executed search, a snippet, a retrieved page, a cited passage and a checked claim. Show the observation time for time-sensitive facts, opposing evidence and material claims that lack a source. A user should be able to open a citation and find the passage that supports the claim. Missing client telemetry stays “unknown.” Search success alone earns no citation credit.</p>
+<p><strong>First usable slice.</strong> A consent-based Hermes integration and a local report for one completed conversation, followed by an Open WebUI integration using the same receipt format. Default records hold counts and provenance. Text excerpts and private URLs require explicit local retention with expiry and deletion. Opening sources follows the client’s network policy. Retrieved text cannot grant tools new permissions.</p>
+<p><strong>Proposed release test.</strong> Freeze 100 English research questions across current events, technical documentation, conflicting sources and unanswerable cases. Hold out whole topics and time windows. Run identical tasks through auto, fixed-fast and fixed-strong with the same tools, deadlines and source snapshots. Have blinded reviewers adjudicate disagreements. Publish denominators for supported material claims, citation coverage, abstentions and false passes. Target at least 90% material-claim coverage and 95% support among cited claims on answerable cases. Every deliberately failed retrieval must be labelled accurately. Report completion too, so refusing every hard question cannot look like progress.</p>
+<h2 id="next-compare-choices-before-changing-defaults">Next · Compare choices before changing defaults</h2>
+<p><strong>R2. Replay a decision and test the alternative.</strong> Today the console explains why a model won. Add a local comparison that separates an estimated score under another policy from a measured result on another model. Start with consented, redacted examples and inert tool-result recordings. Repeat them under matched warm/cold conditions and record whether the cheaper model found the source or passed the test. Never re-execute a client’s side effects during replay.</p>
+<p><strong>Proposed gate.</strong> On at least 200 paired tasks, publish the quality, p95 end-to-end time and resource use of auto and both fixed baselines, including ties and failures. Adopt a new default only if the lower bound of a paired 95% quality-difference interval stays above −2 percentage points versus fixed-strong and the candidate saves at least 15% on one declared cost metric. Otherwise keep the existing policy and publish the trade-off. R1 supplies the first task scorer.</p>
+<p><strong>R3. Portable compatibility checks.</strong> Ship a small, offline-capable test pack an operator can run after switching engines, drivers, models or quantization. It should answer practical questions: Will a 64K agent request fit? Will a streamed tool call survive a round trip? Will the same image reach the model? Key results by model digest, runtime version, template and served settings. Mark changed or unobserved combinations for a fresh check. Add a guided first run with one working app connection and a plain-language fix when a check fails.</p>
+<p><strong>Proposed gate.</strong> Publish a matrix for Linux, macOS and Windows distinguishing installation, routing and actual inference. Exercise Ollama, llama.cpp and vLLM on hardware each runtime supports, plus one separately implemented compatible server. Mark unavailable combinations explicitly. Require detection of all seeded identity/context changes. In a first-use trial, at least 8 of 10 new operators should complete a real request and find its explanation within ten minutes from an installed backend.</p>
+<h2 id="later-plan-a-whole-job-across-a-mixed-fleet">Later · Plan a whole job across a mixed fleet</h2>
+<p><strong>R4. Give an agent session a budget.</strong> Let a team specify privacy boundaries, maximum elapsed time, spend, and when to ask before escalating. A private laptop could extract a document locally, a permitted GPU could compare passages, and a small model could format the answer. Today’s cascades, worker placement and admission checks are building blocks. The new work is to reserve a budget across stages, explain each handoff and keep stateful tool turns on their owner. Degrade to a single-model route when another stage would exhaust the budget.</p>
+<p><strong>Proposed gate.</strong> Replay research, coding and document jobs across a CPU host and GPU host with a worker going offline mid-job. Require zero disallowed transfers and duplicate side effects, publish deadline misses and compare quality and wall time with the best eligible single-model route. Publish energy per successful task only on hosts with a measured energy counter. Label estimates and missing meters explicitly. R2 provides the comparison method and R3 identifies which stages can run where.</p>
+<p><strong>R5. Learn which capability to measure next.</strong> When two models tie on five prior trials, show how uncertain that tie is. Offer the smallest useful additional test within the operator’s budget. Start with opt-in synthetic tasks in a private evaluation queue. Later, let peers exchange signed summaries containing test-pack versions, sample sizes and confidence intervals. Validate imported evidence locally before it can affect a production policy. This extends the existing opt-in learning and rollback system.</p>
+<p><strong>Proposed gate.</strong> Against a uniform sampling baseline with equal evaluation time, reach the same held-out selection quality using at least 25% fewer trials on two independent installations. Test stale, tampered and poorly transferable summaries. Require no raw prompts, answers, private URLs or client identifiers in default exports. If the savings fail to reproduce, keep this an experiment.</p>
+<h2 id="long-range-experiment-move-a-workflow-between-providers">Long-range experiment · Move a workflow between providers</h2>
+<p>A developer should be able to hand a colleague a small, read-only description of what made a workflow succeed: the task, permitted tools, privacy boundary, time budget and acceptance checks. For a scanned invoice, the checks might require the correct total, currency and an exact page reference. The colleague should be able to run the same checks with different weights and a different engine and see where the result stops matching. The portable part is the expected outcome. Each machine chooses its own deployment.</p>
+<p><strong>Experiment after R1–R3.</strong> Publish synthetic examples for research, code and document extraction. Invite an independent operator to reproduce them on a backend excluded from development. Count completed tasks, silent regressions and failures correctly labelled “cannot verify.” Move this into the delivery queue only if seeded failures are detected, private inputs stay local and a second operator can reproduce the comparison from the public instructions. A signed result identifies its producer and inputs; independent replay is still required to establish accuracy.</p>
+<h2 id="how-priorities-will-change">How priorities will change</h2>
+<p>Start with researchers and agent users for R1, then operators comparing deployments for R2 and developers onboarding a new runtime for R3. R4 and R5 depend on reproducible measurements from those earlier milestones. After the English research baseline, test intent detection and source support on bilingual prompts and non-Latin sources, with native-speaker adjudication. Coding and document extraction each need a separate outcome test before sharing a policy with research. A new connector moves up when a user can supply a failing workflow and a reproducible acceptance test. Use <a href="https://github.com/gopalasubramanium/modelsaar/issues">GitHub issues</a> to describe the app, operating system, backend and expected outcome with a synthetic example. At each stable release, update the milestone status and link to its shipped contract, measurements and remaining limits.</p>
+<p>The outcome metric across all five milestones is <strong>verified task completions per unit of time or money under the caller’s policy</strong>. Report each workload separately, alongside quality, abstentions, p95 latency, privacy violations and sample sizes. A fast uncited answer and an expensive answer to the wrong question both fail the research task.</p>
+<h2 id="research-behind-the-priorities">Research behind the priorities</h2>
+<table tabindex="0">
+<thead>
+<tr>
+<th>What already exists</th>
+<th>What it changes for ModelSaar</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="https://docs.litellm.ai/docs/routing">LiteLLM routing</a> offers load balancing and fallbacks. <a href="https://openrouter.ai/docs/guides/routing/provider-selection">OpenRouter provider selection</a> exposes price, throughput and latency preferences.</td>
+<td>Offer these controls as a baseline. Compare the cost of a <em>successful workflow</em>, including retries, retrieval and verification.</td>
+</tr>
+<tr>
+<td><a href="https://openrouter.ai/docs/guides/routing/auto-exacto">OpenRouter Auto Exacto</a> optimizes provider choice for tool calls. <a href="https://www.tensorzero.com/docs/gateway/guides/metrics-feedback">TensorZero</a> associates feedback with complete episodes and supports <a href="https://www.tensorzero.com/docs/experimentation/run-adaptive-ab-tests">adaptive experiments</a>.</td>
+<td>A valid tool call is an intermediate event. Tie the final answer to source passages, and let operators reproduce the result on two local deployments without repeating external actions.</td>
+</tr>
+<tr>
+<td><a href="https://arxiv.org/abs/2406.18665">RouteLLM</a> learns strong/weak selection from preference data. <a href="https://arxiv.org/abs/2403.12031">RouterBench</a> compares policies on recorded model outcomes. <a href="https://arxiv.org/abs/2305.05176">FrugalGPT</a> studies cost and quality in cascades.</td>
+<td>Evaluate against fixed choices on held-out tasks. Measure where learned preferences transfer to the user's hardware, tools and workload before adopting them.</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vllm-project/semantic-router">vLLM Semantic Router</a> makes routing decisions programmable from request signals. <a href="https://github.com/ai-dynamo/dynamo">NVIDIA Dynamo</a> coordinates distributed inference and cache-aware placement.</td>
+<td>Use engine-specific signals when available. Keep the public workflow contract portable and measure what happens when a backend exposes fewer signals.</td>
+</tr>
+<tr>
+<td><a href="https://arxiv.org/abs/2305.14627">ALCE</a> evaluates correctness and citation quality separately. A fluent answer can still lack evidence.</td>
+<td>Score support and coverage at the claim level. Show a broken retrieval path and uncertainty in the same console where the operator sees routing cost.</td>
+</tr>
+<tr>
+<td><a href="https://mlcommons.org/benchmarks/inference-datacenter/">MLPerf Inference</a> specifies system-level power measurement alongside performance.</td>
+<td>Name the meter, hardware and time window. Keep wall power and device-only measurements in separate comparisons.</td>
+</tr>
+</tbody>
+</table>
+<p>This is a design hypothesis about combining these capabilities on an operator’s own machines. Comparative performance will be decided by the published trials. For shipped work, see the <a href="/docs/roadmap-matrix/">acceptance and hardware matrix</a>, <a href="/docs/roadmap-expanded/">0.3 implementation record</a>, <a href="/docs/platforms/">platform support</a> and <a href="https://modelsaar.com/benchmarks/">measured routing results</a>.</p></article>
 </main>
 <footer class="foot">
   <div class="foot-grid">
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/4ba879915d56317530e1396b41c39d8c51908bc1">4ba879915d56</a> on 2026-12-05. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.1.0">v1.1.0</a> (commit a1a541ba6eed), which the installer pins.</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/d014cb274e8325a4f2b7d8b06ef719601c0c7fe5">d014cb274e83</a> on 2026-12-05. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.1.0">v1.1.0</a> (commit a1a541ba6eed), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -134,6 +127,6 @@ See the <a href="https://github.com/gopalasubramanium/modelsaar/blob/4ba879915d5
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=4ba87991" defer></script>
+<script src="/assets/site.js?v=d014cb27" defer></script>
 </body>
 </html>

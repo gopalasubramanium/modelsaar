@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=4ba87991">
+<link rel="stylesheet" href="/assets/site.css?v=d014cb27">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Responses and Messages APIs", "description": "Supported request and response fields for the OpenAI and Anthropic clients, including the optional local response store.", "url": "https://modelsaar.com/docs/protocols/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Responses and Messages APIs", "item": "https://modelsaar.com/docs/protocols/"}]}</script>
 </head>
 <body>
@@ -49,7 +49,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 </header>
 <main id="main" class="docs">
 <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Responses and Messages APIs</li></ol></nav>
-<article class="doc"><header class="doc-head"><h1>Responses and Messages APIs</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/4ba879915d56317530e1396b41c39d8c51908bc1/docs/protocols.md"><code>docs/protocols.md</code></a> at commit <code>4ba879915d56</code>. The repository file is authoritative.</p></header><p>ModelSaar's native surface is OpenAI Chat Completions (<code>POST /v1/chat/completions</code>). Two further
+<article class="doc"><header class="doc-head"><h1>Responses and Messages APIs</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/d014cb274e8325a4f2b7d8b06ef719601c0c7fe5/docs/protocols.md"><code>docs/protocols.md</code></a> at commit <code>d014cb274e83</code>. The repository file is authoritative.</p></header><p>ModelSaar's native surface is OpenAI Chat Completions (<code>POST /v1/chat/completions</code>). Two further
 protocols are accepted as <strong>stateless, fail-closed translations onto that same path</strong>: the request is
 translated, then routed, admitted, dispatched and committed by exactly the code that serves chat
 completions (<code>server.py::_chat_core</code>), and the answer is translated back. No protocol gets a second,
@@ -149,8 +149,7 @@ Chat Completions fields". It is therefore implemented as actual state, and only 
 </code></pre>
 <ul>
 <li><code>store: true</code> persists the finished response object and that turn's input in the gateway's state
-  database, scoped to the calling API key. This is the one place where the gateway keeps prompts and
-  answers at rest; it is per request (<code>store</code> omitted = not stored), time-limited and deletable.</li>
+  database, scoped to the calling API key. Response storage is per request (<code>store</code> omitted = not stored), time-limited and deletable.</li>
 <li><code>previous_response_id</code> continues from a stored response of the same key: the stored turns are replayed
   as ordinary history (text and tool calls) before the new <code>input</code>, and the request is routed and filtered
   like any other. A chain is one affinity session, so follow-up turns prefer the deployment that answered
@@ -330,7 +329,7 @@ an exact client, gateway and deployment combination.</p></article>
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/4ba879915d56317530e1396b41c39d8c51908bc1">4ba879915d56</a> on 2026-12-05. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.1.0">v1.1.0</a> (commit a1a541ba6eed), which the installer pins.</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/d014cb274e8325a4f2b7d8b06ef719601c0c7fe5">d014cb274e83</a> on 2026-12-05. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.1.0">v1.1.0</a> (commit a1a541ba6eed), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -342,6 +341,6 @@ an exact client, gateway and deployment combination.</p></article>
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=4ba87991" defer></script>
+<script src="/assets/site.js?v=d014cb27" defer></script>
 </body>
 </html>

@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=4ba87991">
+<link rel="stylesheet" href="/assets/site.css?v=d014cb27">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Linux, macOS and Windows", "description": "What is checked on each operating system on every push, where the systems behave differently, and what has not been checked.", "url": "https://modelsaar.com/docs/platforms/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Linux, macOS and Windows", "item": "https://modelsaar.com/docs/platforms/"}]}</script>
 </head>
 <body>
@@ -49,7 +49,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 </header>
 <main id="main" class="docs">
 <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Linux, macOS and Windows</li></ol></nav>
-<article class="doc"><header class="doc-head"><h1>Linux, macOS and Windows</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/4ba879915d56317530e1396b41c39d8c51908bc1/docs/platforms.md"><code>docs/platforms.md</code></a> at commit <code>4ba879915d56</code>. The repository file is authoritative.</p></header><p>The gateway is one Python package with no compiled code of its own. It runs on Linux, macOS and Windows
+<article class="doc"><header class="doc-head"><h1>Linux, macOS and Windows</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/d014cb274e8325a4f2b7d8b06ef719601c0c7fe5/docs/platforms.md"><code>docs/platforms.md</code></a> at commit <code>d014cb274e83</code>. The repository file is authoritative.</p></header><p>The gateway is one Python package with no compiled code of its own. It runs on Linux, macOS and Windows
 with Python 3.10–3.13. This page says what is checked on each system on every push, where the systems
 behave differently, and what has not been checked.</p>
 <h2 id="what-ci-runs-on-each-system">What CI runs on each system</h2>
@@ -194,7 +194,7 @@ console output, the CLI — on each system. It is not evidence about any inferen
 <p>Source files are checked out with LF line endings on every system (<code>.gitattributes</code>); two evaluator
 files are pinned by checksum and scripts run under bash on Windows as well.</p>
 <h2 id="real-inference-on-native-operating-systems">Real inference on native operating systems</h2>
-<p>A separate <a href="https://github.com/gopalasubramanium/modelsaar/blob/4ba879915d56317530e1396b41c39d8c51908bc1/.github/workflows/native-inference.yml">native inference workflow</a> installs the candidate wheel and a checksum-pinned llama.cpp executable on Windows x64, macOS arm64 and Linux x64. A pinned SmolLM2 model answers a local authenticated chat and streamed chat through the gateway.</p>
+<p>A separate <a href="https://github.com/gopalasubramanium/modelsaar/blob/d014cb274e8325a4f2b7d8b06ef719601c0c7fe5/.github/workflows/native-inference.yml">native inference workflow</a> installs the candidate wheel and a checksum-pinned llama.cpp executable on Windows x64, macOS arm64 and Linux x64. A pinned SmolLM2 model answers a local authenticated chat and streamed chat through the gateway.</p>
 <h2 id="what-has-not-been-checked">What has not been checked</h2>
 <ul>
 <li><strong>Other runtime and OS combinations.</strong> The native real-model CI job exercises llama.cpp on each platform. Ollama and vLLM have separate hardware checks.
@@ -220,7 +220,7 @@ network access to PyPI for the dependencies (and for the previous release in the
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/4ba879915d56317530e1396b41c39d8c51908bc1">4ba879915d56</a> on 2026-12-05. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.1.0">v1.1.0</a> (commit a1a541ba6eed), which the installer pins.</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/d014cb274e8325a4f2b7d8b06ef719601c0c7fe5">d014cb274e83</a> on 2026-12-05. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.1.0">v1.1.0</a> (commit a1a541ba6eed), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -232,6 +232,6 @@ network access to PyPI for the dependencies (and for the previous release in the
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=4ba87991" defer></script>
+<script src="/assets/site.js?v=d014cb27" defer></script>
 </body>
 </html>
