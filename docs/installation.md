@@ -17,7 +17,7 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\modelsaar.exe serve
 ```
 
-Configure your inference endpoint during setup or pass its URL to the documented init command. The Python wheel runs in the foreground. WSL2 supports the Linux installation path.
+Configure your inference endpoint during setup or pass its URL to the documented init command. The Python wheel runs in the foreground. Keep the configuration and generated keys under your own Windows user profile. Folder access controls determine who can read them. WSL2 supports the Linux installation path.
 
 ## Install from source
 
