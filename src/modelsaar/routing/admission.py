@@ -377,13 +377,19 @@ class Admission:
                 if d is None or d.backend_id in observed_backends:
                     s.assumed_resident.pop(did, None)
 
-    async def acquire(self, dep: Deployment, timeout: float | None = None) -> Reservation:
+    async def acquire(self, dep: Deployment, timeout: float | None = None, deadline: float | None = None) -> Reservation:
+        """``deadline`` (``time.monotonic()`` value, optional) bounds the whole acquisition for callers with a
+        wall-clock budget: queue waits never run past it, and an eviction that is still running when it
+        passes is left to finish on its own (an unload is never cancelled half-way: its outcome must be
+        confirmed before memory is credited) while this request is refused and its slots are freed."""
         slots = self._slots_for(dep)
         acquired: list[_Slot] = []
         self.pending[dep.id] = self.pending.get(dep.id, 0) + 1
         try:
             for s in slots:
                 t = timeout if timeout is not None else s.queue_timeout_s
+                if deadline is not None:
+                    t = min(t, deadline - time.monotonic())
                 await self._acquire_one(s, t)
                 acquired.append(s)
             # Atomic with the slot: the memory check runs after the pool slot is held, so two
@@ -398,7 +404,18 @@ class Admission:
                 # Opt-in eviction. The slots are already held, so the room that is made cannot be taken by a
                 # request that arrives meanwhile on this pool's last slot; the budget is re-checked afterwards
                 # in the same step as the hold.
-                evicted = await self.make_room(dep)
+                if deadline is None:
+                    evicted = await self.make_room(dep)
+                else:
+                    left = deadline - time.monotonic()
+                    if left <= 0:
+                        raise AdmissionRejected(why + " (no time left to make room before the caller's deadline)", status=503)
+                    room = asyncio.ensure_future(self.make_room(dep))
+                    try:
+                        evicted = await asyncio.wait_for(asyncio.shield(room), left)
+                    except asyncio.TimeoutError:
+                        room.add_done_callback(lambda t: t.cancelled() or t.exception())  # runs on; its result is in the lifecycle log
+                        raise AdmissionRejected(why + " (the caller's deadline passed while making room; the unload in progress finishes and is recorded)", status=503) from None
                 if dep.id in self.draining:
                     raise AdmissionRejected("deployment is being unloaded by the lifecycle manager", status=503)
                 why = self.memory_blocker(dep)

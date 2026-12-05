@@ -26,7 +26,7 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-from . import __version__
+from . import __version__, ensemble_text
 from .adapters.base import AdapterError, UpstreamResponse, UpstreamStream
 from .config import Config
 from .conversations import REPLAYABLE, ConversationError, ConversationStore
@@ -759,21 +759,54 @@ async def decisions(request: Request) -> Response:
 # --------------------------------------------------------------------------- #
 # Pipelines with separate results: guardrail verdicts, OCR recognition
 # --------------------------------------------------------------------------- #
-async def _role_call(state: GatewayState, router: Router, dec: Decision, chat_body: dict[str, Any]) -> tuple[dict[str, Any] | None, Response | None]:
+async def _role_call(
+    state: GatewayState, router: Router, dec: Decision, chat_body: dict[str, Any], deadline: float | None = None
+) -> tuple[dict[str, Any] | None, Response | None]:
     """One non-streaming inference on the role deployment chosen in ``dec`` under normal admission.
-    Returns (chat completion, None) or (None, error response). The decision is NOT recorded here."""
+    Returns (chat completion, None) or (None, error response). The decision is NOT recorded here.
+
+    ``deadline`` (``time.monotonic()`` value, optional) is a wall-clock bound on this call: nothing is
+    dispatched once it has passed (error code ``deadline``: no slot was used, nothing reached a backend),
+    the admission queue wait ends at it, and a call still in flight when it passes is cut (error code
+    ``deadline_in_flight``). A cut call may still be generating upstream, so its slot becomes an uncertain
+    hold for ``admission.uncertain_hold_s`` exactly as after an upstream timeout; the circuit breaker is not
+    charged, because the backend did not fail — the caller's budget ran out."""
     dep = router.registry.get(dec.chosen)  # type: ignore[arg-type]
     adapter = router.adapters[dep.backend_id]
     headers = {"X-ModelSaar-Request-Id": dec.request_id, "X-ModelSaar-Deployment": dep.id}
     diag = {"request_id": dec.request_id, "deployment": dep.id}
+
+    def late(code: str, why: str) -> tuple[None, Response]:
+        dec.outcome, dec.outcome_detail = "deadline", why
+        return None, _json(504, error_body(why, code=code, modelsaar=diag), headers)
+
+    if deadline is not None and time.monotonic() >= deadline:
+        return late("deadline", "the deadline passed before this call was dispatched")
     try:
-        reservation = await router.admission.acquire(dep)
+        reservation = await router.admission.acquire(dep, deadline=deadline)
     except AdmissionRejected as e:
+        if deadline is not None and time.monotonic() >= deadline:
+            return late("deadline", f"the deadline passed while waiting for admission ({e.message}); nothing was dispatched")
         dec.outcome, dec.outcome_detail = "admission_rejected", e.message
         return None, _json(e.status, error_body(e.message, code="admission_rejected", modelsaar=diag), {**headers, "Retry-After": "2"})
     circuit = router.admission.circuit(dep.backend_id)
     try:
-        resp = await adapter.chat(dep, chat_body, stream=False, timeout=state.cfg.server.request_timeout_s)
+        call = adapter.chat(dep, chat_body, stream=False, timeout=state.cfg.server.request_timeout_s)
+        if deadline is None:
+            resp = await call
+        else:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                call.close()
+                await reservation.release(submitted=False)
+                return late("deadline", "the deadline passed while waiting for admission; nothing was dispatched")
+            resp = await asyncio.wait_for(call, left)
+    except asyncio.TimeoutError:
+        await reservation.mark_uncertain()  # dispatched and cut: the runtime may still be generating
+        return late("deadline_in_flight", f"the deadline passed while {dep.id} was answering; the call was cut and its slot is held as uncertain")
+    except asyncio.CancelledError:
+        await reservation.mark_uncertain()
+        raise
     except AdapterError as e:
         if e.kind == "timeout":
             await reservation.mark_uncertain()
@@ -946,6 +979,190 @@ async def vote_endpoint(request: Request) -> Response:
         {"object": "vote.result", "model": dec.requested_model, "policy": req["policy"], "choices": req["choices"], "decided": winner is not None, "winner": winner, "tally": tally, "ballots": ballots, "usage": usage},
         headers,
     )
+
+
+def _error_code(resp: Response | None) -> str:
+    try:
+        return str(json.loads(bytes(resp.body))["error"]["code"])  # type: ignore[union-attr]
+    except Exception:  # noqa: BLE001 - a diagnostic label only
+        return "error"
+
+
+class _EnsembleDeadline(Exception):
+    pass
+
+
+async def ensemble_endpoint(request: Request) -> Response:
+    """``POST /v1/ensemble`` (opt-in): candidates from distinct deployments of a chat alias, then an explicit
+    ``select`` (judges vote over the candidate labels; the winner is returned verbatim) or ``synthesize`` (one
+    deployment writes a final answer). Everything that ran is in the response; nothing is hidden or averaged.
+
+    Every stage is routed on the caller's alias with the caller's profile hint, so the alias's restrictions
+    (and the gateway's locality policy) bind candidates, judges and the synthesiser alike — an explicit
+    synthesiser included. ``deadline_s`` is a wall-clock bound on the whole request: routing, admission
+    waits and every upstream call run against what is left of it."""
+    state: GatewayState = request.app.state.gw
+    router = state.router
+    cfg = state.cfg.pipelines.free_text_ensemble
+    if not cfg.enabled:
+        return _json(501, error_body("free-text ensembles are disabled on this gateway (pipelines.free_text_ensemble.enabled; docs/pipelines.md)", code="ensemble_disabled"))
+    state.requests_total += 1
+    t_end = time.monotonic() + cfg.deadline_s
+    hdrs = dict(request.headers)
+    try:
+        caller = _require_caller(state, request)
+        body = await _read_json(request, state.cfg.server.max_request_bytes)
+        # A session hint (header or body) asks for one pinned deployment; an ensemble cannot honour it.
+        pinned = [src for src, _ in router.affinity.session_hints(hdrs, body if isinstance(body, dict) else {})]
+        if pinned:
+            raise ProtocolError(
+                f"session affinity cannot be honoured by an ensemble (it calls several deployments by design); remove {', '.join(pinned)}",
+                status=400, code="unsupported_routing_hint", param=pinned[0].split(":", 1)[1],
+            )
+        req = ensemble_text.parse_request(body, cfg)
+        parse_chat_request(ensemble_text.candidate_body(req, req["model"]))
+    except ProtocolError as e:
+        state.requests_failed += 1
+        return _json(e.status, e.body())
+
+    async def route(chat_body: dict[str, Any]) -> Decision:
+        """Rank ``chat_body`` on the caller's alias within what is left of the deadline."""
+        left = t_end - time.monotonic()
+        if left <= 0:
+            raise _EnsembleDeadline
+        try:
+            return await asyncio.wait_for(router.route_chat(ensemble_text.routed(req, chat_body), hdrs, caller), left)
+        except asyncio.TimeoutError:
+            raise _EnsembleDeadline from None
+
+    late = f"the request used its whole deadline (pipelines.free_text_ensemble.deadline_s={cfg.deadline_s:g})"
+    try:
+        dec = await route(ensemble_text.candidate_body(req, req["model"]))
+    except NoEligibleDeployment as e:
+        state.requests_failed += 1
+        e.decision.endpoint = "ensemble"
+        return _no_eligible_response(e.decision)
+    except _EnsembleDeadline:
+        state.requests_failed += 1
+        dec = Decision(config_hash=state.cfg.config_hash, registry_version=router.registry.version, requested_model=req["model"], endpoint="ensemble", outcome="ensemble_deadline", outcome_detail=late + " while routing; nothing was dispatched")
+        router.record(dec)
+        return _json(424, error_body(dec.outcome_detail, code="ensemble_deadline", modelsaar={"request_id": dec.request_id}), {"X-ModelSaar-Request-Id": dec.request_id})
+    dec.endpoint = "ensemble"
+    members = [c["deployment"] for c in dec.candidates][: req["candidates"]]
+    headers = {"X-ModelSaar-Request-Id": dec.request_id, "X-ModelSaar-Deployment": ",".join(members)}
+    usage = {"input_tokens": 0, "output_tokens": 0}
+
+    def fail(status: int, code: str, why: str, **extra: Any) -> Response:
+        state.requests_failed += 1
+        dec.outcome, dec.outcome_detail = code, why
+        router.record(dec)
+        return _json(status, error_body(why, code=code, modelsaar={"request_id": dec.request_id, **extra}), headers)
+
+    if dec.explicit or len(members) < 2:
+        return fail(422, "insufficient_members", "an ensemble needs a chat alias with at least two eligible deployments" + (" (an explicit deployment is one candidate)" if dec.explicit else f" ({len(members)} eligible)"), blockers=dec.exclusions)
+
+    # 1. Candidates, one after another under normal admission. A failure or a missed deadline is recorded:
+    #    "skipped" was never dispatched; "failed" with error deadline_in_flight was cut while answering.
+    cands: list[dict[str, Any]] = []
+    for i, dep_id in enumerate(members):
+        entry: dict[str, Any] = {"index": i, "label": ensemble_text.LABELS[i], "deployment": dep_id, "status": "ok", "text": None, "finish_reason": None}
+        cands.append(entry)
+        dec.chosen = dep_id
+        chat, err = await _role_call(state, router, dec, ensemble_text.candidate_body(req, dep_id), deadline=t_end)
+        if err is not None:
+            code = _error_code(err)
+            entry.update(status="skipped" if code == "deadline" else "failed", error=code)
+            continue
+        _sum_usage(usage, chat)
+        text, finish = ensemble_text.answer_text(chat)
+        entry.update(text=text, finish_reason=finish)
+        if text is None:
+            entry.update(status="failed", error="empty_answer")
+    ok = [c for c in cands if c["status"] == "ok"]
+    base = {"object": "ensemble.result", "model": dec.requested_model, "method": req["method"], "candidates": cands, "usage": usage}
+    partial = {**base, "decided": False, "output_text": None}
+    if len(ok) < req["min_candidates"]:
+        return fail(424, "ensemble_quorum_failed", f"{len(ok)} of {len(members)} candidates answered; min_candidates={req['min_candidates']}", partial=partial)
+    labelled = [(c["label"], c["text"]) for c in ok]
+    labels = [c["label"] for c in ok]
+
+    if req["method"] == "select":
+        # 2a. Judges: deployments of the same alias with a verified json_schema capability, by default not
+        #     among the candidates. Each casts one closed-choice ballot over the labels, within the
+        #     free-text output budget (the closed-choice budget of /v1/vote is only an upper bound here).
+        def ballot_body(rotation: int) -> dict[str, Any]:
+            jb = vote_chat_body({"model": req["model"], "choices": labels, "messages": ensemble_text.judge_messages(req, labelled, rotation)}, state.cfg.pipelines.ensemble)
+            jb["max_tokens"] = min(jb["max_tokens"], req["max_output_tokens"])
+            return jb
+
+        try:
+            jdec = await route(ballot_body(0))
+            pool = [c["deployment"] for c in jdec.candidates]
+        except NoEligibleDeployment:
+            pool = []
+        except _EnsembleDeadline:
+            return fail(424, "ensemble_deadline", late + " before a judge could be chosen", partial=partial)
+        used = {c["deployment"] for c in cands}
+        judges = [d for d in pool if req["allow_candidate_judges"] or d not in used][: req["judges"]]
+        if not judges:
+            return fail(424, "no_eligible_judge", "no deployment of this alias can judge: a judge needs a verified json_schema capability and, unless allow_candidate_judges is true, must not be one of the candidates", partial=partial)
+        ballots: list[dict[str, Any]] = []
+        for k, j in enumerate(judges):
+            dec.chosen = j
+            chat, err = await _role_call(state, router, dec, {**ballot_body(k), "model": j}, deadline=t_end)
+            if err is not None:
+                ballots.append({"deployment": j, "choice": None, "valid": False, "error": _error_code(err)})
+                continue
+            _sum_usage(usage, chat)
+            choice = parse_ballot(chat, labels)
+            ballots.append({"deployment": j, "choice": choice, "valid": choice is not None})
+        winner, tally = ensemble_decide([b["choice"] for b in ballots], req["policy"])
+        chosen = next((c for c in ok if c["label"] == winner), None)
+        dec.chosen = chosen["deployment"] if chosen else members[0]
+        dec.outcome = "ok"
+        dec.outcome_detail = f"select: {len(ok)} candidates, {len(ballots)} ballots, policy {req['policy']}, {'winner ' + winner if winner else 'undecided'}"
+        dec.reasons.append(f"free-text ensemble (select): candidates {', '.join(c['deployment'] for c in cands)}; judges {', '.join(judges)}")
+        router.record(dec)
+        return _json(
+            200,
+            {**base, "decided": chosen is not None, "selected": chosen["index"] if chosen else None, "output_text": chosen["text"] if chosen else None,
+             "policy": req["policy"], "tally": tally, "judges": ballots, "candidate_judges_allowed": req["allow_candidate_judges"]},
+            headers,
+        )
+
+    # 2b. Synthesis by one deployment. The synthesis prompt is ranked on the caller's alias; the synthesiser
+    #     is the best-ranked eligible deployment, or the caller's — which must be among the eligible ones.
+    #     An explicit id is a choice within the alias, never a way around its restrictions.
+    sbody = ensemble_text.synth_body(req, labelled, req["model"])
+    try:
+        sdec = await route(sbody)
+    except NoEligibleDeployment as e:
+        return fail(424, "no_eligible_synthesizer", "no eligible deployment can write the synthesis (see blockers)", blockers=e.decision.exclusions, partial=partial)
+    except _EnsembleDeadline:
+        return fail(424, "ensemble_deadline", late + " before the synthesis could start", partial=partial)
+    synth = req["synthesizer"] or sdec.chosen
+    if synth not in [c["deployment"] for c in sdec.candidates]:
+        known = router.registry.get(synth) is not None
+        why = sdec.exclusions.get(synth) or (["not one of the alias's eligible deployments for this request"] if known else ["not a known deployment (GET /v1/models lists them)"])
+        return fail(
+            422, "synthesizer_not_eligible",
+            f"synthesizer {synth} is not eligible under alias {dec.alias!r} for this request: {'; '.join(why)}. Nothing was sent to it.",
+            blockers={synth: why}, partial=partial,
+        )
+    dec.chosen = synth
+    chat, err = await _role_call(state, router, dec, {**sbody, "model": synth}, deadline=t_end)
+    if err is not None:
+        code = _error_code(err)
+        if code in ("deadline", "deadline_in_flight"):
+            return fail(424, "ensemble_deadline", late + (f"; the synthesis by {synth} was cut while it was answering" if code == "deadline_in_flight" else " before the synthesis was dispatched"), partial={**partial, "synthesized_by": synth})
+        return fail(424, "synthesis_failed", f"the synthesiser {synth} did not answer ({code})", partial={**partial, "synthesized_by": synth})
+    _sum_usage(usage, chat)
+    text, finish = ensemble_text.answer_text(chat)
+    dec.outcome = "ok"
+    dec.outcome_detail = f"synthesize: {len(ok)} candidates, synthesiser {synth}"
+    dec.reasons.append(f"free-text ensemble (synthesize): candidates {', '.join(c['deployment'] for c in cands)}; synthesiser {synth}" + (" (named by the caller)" if req["synthesizer"] else ""))
+    router.record(dec)
+    return _json(200, {**base, "decided": text is not None, "output_text": text, "finish_reason": finish, "synthesized_by": synth, "synthesizer_was_candidate": synth in {c["deployment"] for c in cands}}, headers)
 
 
 async def ocr_endpoint(request: Request) -> Response:
@@ -1646,6 +1863,7 @@ def build_app(cfg: Config, router: Router, auth: Auth, store: Store | None) -> S
             Route("/v1/guardrails", guardrails_endpoint, methods=["POST"]),
             Route("/v1/ocr", ocr_endpoint, methods=["POST"]),
             Route("/v1/vote", vote_endpoint, methods=["POST"]),
+            Route("/v1/ensemble", ensemble_endpoint, methods=["POST"]),
             Route("/v1/models", list_models, methods=["GET"]),
             Route("/v1/responses", responses_endpoint, methods=["POST"]),
             Route("/v1/responses/{response_id}", stored_response, methods=["GET", "DELETE"]),
