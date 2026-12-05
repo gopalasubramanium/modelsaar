@@ -41,6 +41,11 @@ def test_only_metadata_is_stored_and_http_success_is_not_task_success(fake):
         rid = r.headers["x-modelsaar-request-id"]
         assert g.client.post("/v1/feedback", json={"request_id": rid, "success": True, "comment": "great"}).status_code == 400
         assert g.client.post("/v1/feedback", json={"request_id": "req_unknown", "success": True}).status_code == 404
+        assert g.admin.post("/v1/feedback", json={"request_id": rid, "success": True}).status_code == 404
+        original = g.router.registry.get("ollama/small:1b").fingerprint
+        fake.models["small:1b"].template = "replacement template"
+        g.refresh()
+        assert g.router.registry.get("ollama/small:1b").fingerprint != original
         fb = g.client.post("/v1/feedback", json={"request_id": rid, "success": False}).json()
         assert fb == {"recorded": True, "request_id": rid, "deployment": "ollama/small:1b", "task": fb["task"], "success": False}
         # A structural failure is recorded by the gateway itself, as a failure.
@@ -50,6 +55,7 @@ def test_only_metadata_is_stored_and_http_success_is_not_task_success(fake):
         fake.models["small:1b"].behaviour = "ok"
         assert g.admin.get("/admin/learning").json()["outcomes"] == {"feedback": 1, "structural_failure": 1}
         db = sqlite3.connect(g.gw.cfg.resolve(g.gw.cfg.server.state_db))
+        assert db.execute("SELECT fingerprint FROM outcomes WHERE request_id=?", (rid,)).fetchone() == (original,)
         cols = [c[1] for c in db.execute("PRAGMA table_info(outcomes)")]
         assert cols == ["request_id", "deployment_id", "fingerprint", "task", "success", "source", "created_at"]
         dump = " ".join(str(v) for row in db.execute("SELECT * FROM outcomes") for v in row)
