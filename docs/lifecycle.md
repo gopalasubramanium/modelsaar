@@ -26,8 +26,10 @@ modelsaar lifecycle release lease_ab12cd34ef56
 ```
 
 The CLI talks to the running gateway (`GET /admin/lifecycle`, `POST /admin/lifecycle/{load,unload,release}`,
-admin key). There is no automatic eviction, no background unloading and no model download: every operation
-is an explicit administrator action on an explicitly managed backend.
+admin key). By default there is no automatic eviction, no background unloading and no model download: every
+operation is an explicit administrator action on an explicitly managed backend. Two further switches,
+each off by default, are described at the end of this page: automatic eviction of idle models and model
+downloads from an allowlist.
 
 ## Rules
 
@@ -106,3 +108,67 @@ fit together will swap on every switch; `evict_min_idle_s` turns that into refus
 may also evict on its own (Ollama's keep-alive); the gateway only sees that at the next residency refresh.
 
 Hardware validation covered two aliases of one real Ollama deployment. A lease taken under either name protected the resident model. Releasing the lease allowed eviction and dispatch of its replacement. [Live evidence](live-runs/2026-12-05-gateway-capabilities/README.md).
+
+## Opt-in model downloads (unreleased; after 0.2.0)
+
+Off by default, and a separate switch from `auto_evict`. With it an **administrator** can ask a managed
+backend's runtime to download a model that the operator has named on that backend's allowlist.
+
+```yaml
+backends:
+  - id: ollama
+    lifecycle:
+      managed: true
+      allow_pull: true                  # default false
+      pull_allowlist:                   # exact names with their tag, as the runtime lists them
+        - model: gemma3:4b
+          digest: sha256:a2af6cc3eb7f…  # optional pin: 64 hex characters as `ollama list --digests` / /api/tags show
+          size_gb: 3.4                  # declared download size (1e9 bytes); required with a store budget
+        - qwen3:8b                      # a bare name = no pin, no declared size
+      pull_store_budget_gb: 200         # optional; listed sizes + declared size must fit, checked before any transfer
+      pull_timeout_s: 7200
+      pull_stall_timeout_s: 300         # a pull that reports nothing for this long is cancelled
+```
+
+```
+modelsaar lifecycle pull ollama gemma3:4b --wait    # backend id, exact model name; --wait follows it to the end
+modelsaar lifecycle status                          # progress, allowlist, withheld models, history
+modelsaar lifecycle pull-cancel ollama
+```
+
+(`POST /admin/lifecycle/pull {"backend", "model"}` → `202` with the job, or `200` when the model is already
+there; `POST /admin/lifecycle/pull-cancel {"backend"}`; progress in `GET /admin/lifecycle`.)
+
+| rule | detail |
+|---|---|
+| who can start a download | the admin key, through the CLI or the admin API. **Nothing else**: a request for an absent model is an ordinary `404 model_not_found`; no alias, probe, evaluation, eviction or scheduled task pulls anything |
+| what can be downloaded | only a name on that backend's `pull_allowlist`, matched exactly, tag included (`gemma3` does not match `gemma3:4b`); anything else is `403 pull_not_allowed` |
+| who connects where | the **runtime** downloads from its own registry. The gateway sends the model's name to the runtime (`POST /api/pull`) and reads status objects back; it never fetches model data, never contacts a registry, and never sends the runtime's `insecure` option |
+| pinned digest | a name with a `digest` is registered for routing **only while the runtime lists it at exactly that digest** — checked at every discovery, whoever installed the model and whenever it appeared. Otherwise it is *withheld* (`pull.withheld` in the status) |
+| a pull that ends at another digest | state `digest_mismatch`; the model is withheld from routing, including after restart. Ollama deletes by mutable name. An administrator can inspect and clean up the store; the gateway cannot establish exclusive ownership of a tag |
+| a model already in the store | nothing is transferred (`200`). At another digest than the pin: `409 digest_mismatch`, nothing transferred **or removed** — the gateway does not replace or delete a model it did not create |
+| store budget | with `pull_store_budget_gb`, the sizes the runtime lists plus the entry's declared `size_gb` must fit, **before** any transfer (`507 pull_over_budget`, including if a listed size is unknown). While a transfer runs, layer totals above the declared size (+5 %) cancel it (`over_size`) |
+| one at a time | one pull per runtime endpoint, including through another backend alias; a second is `409 pull_in_progress` |
+| cancel | closes the connection to the runtime, which is how a pull is cancelled; the terminal state is then read from the runtime's listing. If the runtime finishes despite cancellation, the model stays withheld until an administrator repeats the request and verifies its digest and size |
+| every terminal state comes from the listing | `ok` means the runtime lists the model (at the pin, if any) — not that the transfer said `success`. `failed`, `cancelled`, `over_size`, `digest_mismatch` each say whether the model is present and whether routing has accepted it |
+| restart | the job record is kept in the state database. A pull that was running when the gateway stopped reads `interrupted`; `lifecycle pull` again resumes it (Ollama resumes a cancelled pull from where it left off), `pull-cancel` clears it |
+| audit | `/admin/lifecycle` history has a `pull` entry per job with its outcome |
+
+What the gateway cannot do, and does not pretend to:
+
+* **It cannot see or remove partially downloaded layers.** The runtime has no documented interface for
+  them. After a cancelled or failed pull the status says that the model is not listed and that partial
+  layers are the runtime's to resume or discard.
+* **It does not know the free space on the runtime's disk.** The budget is arithmetic on the sizes the
+  runtime lists (shared layers are counted once per model, so the sum errs high) and the size you declare.
+* **An unpinned entry trusts the tag.** The runtime verifies each layer against the manifest it fetched;
+  which manifest a tag points to is the registry's answer on that day. Pin a digest when that matters.
+  The job says `pinned: false`.
+* **It is not an updater.** A name that is already in the store is never pulled again or replaced.
+
+Runtimes: Ollama (`/api/tags`, `/api/pull`). Other backend types answer `501`.
+
+Tests cover authentication, the opt-in switch, concurrent requests, cancellation before transfer and
+during verification, budget accounting, digest checks, and recovery after restart. The
+[real Ollama trial](live-runs/2026-12-05-gateway-capabilities/README.md#controlled-downloads-on-a-disposable-ollama)
+also checked cancellation and retry using a separate store with two small models.

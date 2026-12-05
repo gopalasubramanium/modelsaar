@@ -9,7 +9,9 @@ To install the [Python distribution](https://pypi.org/project/modelsaar/0.2.0/) 
 ## Install from source
 
 Prerequisites: Python 3.10+ (`python3 --version`), `git`, and a running inference server with at
-least one model (e.g. `ollama serve` + `ollama pull gemma4:e4b`). ModelSaar never downloads models.
+least one model (e.g. `ollama serve` + `ollama pull gemma4:e4b`). ModelSaar does not download models
+for you: bring them with your runtime's own tools. (After 0.2.0 an administrator can opt in to asking a
+managed runtime for an allow-listed model — [lifecycle.md](lifecycle.md); off by default.)
 
 ```bash
 git clone --branch v0.2.0 https://github.com/gopalasubramanium/modelsaar.git && cd modelsaar

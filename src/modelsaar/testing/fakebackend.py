@@ -49,6 +49,8 @@ class FakeModel:
     prompt_chars_per_token: float | None = None
     ps_size_vram_bytes: int | None = None
     behaviour: str = "ok"
+    # The content digest /api/tags lists for this model (None = a synthetic one derived from the name).
+    store_digest: str | None = None
     # When set, chat answers are a refusal: ``message.refusal`` carries this text, content is null.
     refusal: str | None = None
     # Simulated per-token delay in seconds (for latency/perf tests).
@@ -177,6 +179,13 @@ class FakeBackend:
         self.native_media_embed = False
         self.ps_fail = False  # /api/ps answers 500 (a transient failure of the residency query)
         self.ps_extra: list[dict[str, Any]] = []  # resident entries for models /api/tags does not list
+        # Simulated registry for /api/pull: name -> {"digest": 64 hex, "layers": [bytes, ...], "delay_s": per
+        # progress event, "error": text or None}. A finished pull adds the model to `models`.
+        self.pullable: dict[str, dict[str, Any]] = {}
+        self.pull_requests: list[dict[str, Any]] = []
+        self.pulls_cut: list[str] = []  # pulls whose connection was closed before `success`
+        self.delete_requests: list[str] = []
+        self.delete_fail = False
         self.ps_requests = 0
         self.layout_boxes: list[dict[str, Any]] | None = None  # scripted layout result (None = the service fails)
         self.layout_raw: bytes | None = None  # a raw answer body (e.g. one carrying NaN), served as is
@@ -213,6 +222,8 @@ class FakeBackend:
                 Route("/layout-analysis", self.layout, methods=["POST"]),
                 Route("/object-detection", self.layout, methods=["POST"]),
                 Route("/api/generate", self.api_generate, methods=["POST"]),
+                Route("/api/pull", self.api_pull, methods=["POST"]),
+                Route("/api/delete", self.api_delete, methods=["DELETE"]),
                 Route("/running", self.swap_running, methods=["GET"]),
                 Route("/api/models/unload/{model:path}", self.swap_unload, methods=["POST"]),
                 Route("/apply-template", self.apply_template, methods=["POST"]),
@@ -230,7 +241,7 @@ class FakeBackend:
                 "name": m.name,
                 "model": m.name,
                 "size": m.size_bytes,
-                "digest": f"sha256:{abs(hash((m.name, m.template, m.quantization))) % (10**12):012d}",
+                "digest": m.store_digest or f"sha256:{abs(hash((m.name, m.template, m.quantization))) % (10**12):012d}",
                 "details": {
                     "family": m.family,
                     "parameter_size": m.parameter_size,
@@ -297,6 +308,53 @@ class FakeBackend:
             return JSONResponse({"model": m.name, "done": True, "done_reason": "unload"})
         m.loaded = True
         return JSONResponse({"model": m.name, "done": True, "done_reason": "load"})
+
+    async def api_pull(self, request: Request) -> Response:
+        """Ollama's documented pull: a stream of status objects ending with `success`; closing the
+        connection cancels it (nothing is added to the store)."""
+        body = await request.json()
+        name = body.get("model")
+        self.pull_requests.append({"model": name, "fields": sorted(body.keys()), "insecure": body.get("insecure")})
+        spec = self.pullable.get(name)
+
+        async def events():  # type: ignore[no-untyped-def]
+            done = False
+            try:
+                yield json.dumps({"status": "pulling manifest"}) + "\n"
+                if spec is None:
+                    yield json.dumps({"error": "pull model manifest: file does not exist"}) + "\n"
+                    done = True
+                    return
+                for i, total in enumerate(spec["layers"]):
+                    layer = f"sha256:{i:064x}"
+                    for part in (0.0, 0.5, 1.0):
+                        await asyncio.sleep(spec.get("delay_s", 0.0))
+                        yield json.dumps({"status": f"pulling {layer[7:19]}", "digest": layer, "total": total, "completed": int(total * part)}) + "\n"
+                if spec.get("error"):
+                    yield json.dumps({"error": spec["error"]}) + "\n"
+                    done = True
+                    return
+                for status in ("verifying sha256 digest", "writing manifest", "removing any unused layers"):
+                    yield json.dumps({"status": status}) + "\n"
+                self.models[name] = FakeModel(name, ["completion"], 8192, parameter_size="1B", size_bytes=sum(spec["layers"]), store_digest=spec["digest"])
+                yield json.dumps({"status": "success"}) + "\n"
+                done = True
+            finally:
+                if not done:
+                    self.pulls_cut.append(name)
+
+        return StreamingResponse(events(), media_type="application/x-ndjson")
+
+    async def api_delete(self, request: Request) -> Response:
+        body = await request.json()
+        name = body.get("model")
+        self.delete_requests.append(name)
+        if self.delete_fail:
+            return JSONResponse({"error": "simulated delete failure"}, status_code=500)
+        if name not in self.models:
+            return JSONResponse({"error": f"model '{name}' not found"}, status_code=404)
+        del self.models[name]
+        return Response(status_code=200)
 
     async def swap_running(self, request: Request) -> Response:
         if self.flavor != "llamaswap":

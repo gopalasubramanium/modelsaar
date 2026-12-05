@@ -73,6 +73,7 @@ class Router:
         self.learning = Learning(store, cfg.learning)
 
     async def aclose(self) -> None:
+        await self.lifecycle.pulls.aclose()
         for a in self.adapters.values():
             await a.aclose()
 
@@ -96,6 +97,18 @@ class Router:
                         deps.append(d)
                 else:
                     deps.extend(res)
+            # A model name with a pinned digest (lifecycle.pull_allowlist) is routable only at that digest,
+            # whoever put the model there: anything else is withheld here and shown in the lifecycle status.
+            withheld: dict[str, dict[str, str]] = {}
+            for d in list(deps):
+                pin = self.lifecycle.pulls.pin_violation(d.backend_id, d.model, d.digest)
+                if pin is not None:
+                    withheld[d.id] = {"listed_digest": d.digest, "pinned_digest": pin}
+                    deps.remove(d)
+                elif self.lifecycle.pulls.quarantined(d.backend_id, d.model):
+                    withheld[d.id] = {"listed_digest": d.digest, "reason": "pull awaiting administrative verification"}
+                    deps.remove(d)
+            self.lifecycle.pulls.withheld = withheld
             for d in deps:
                 self._apply_overrides(d)
                 apply_catalogue(d, self.catalogue)

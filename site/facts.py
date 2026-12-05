@@ -89,7 +89,7 @@ class _Counts(dict):
     __getattr__ = dict.__getitem__
 
 
-TEST_COUNTS = _Counts(total=518, reviewer=29, sandbox=7)  # Non-live tests collected at the built revision.
+TEST_COUNTS = _Counts(total=532, reviewer=29, sandbox=7)  # Non-live tests collected at the built revision.
 
 
 # ---- support matrix: one row per claim, with the kind of evidence behind it ------------------------
@@ -386,7 +386,7 @@ def llms_txt(site_url: str, pages: list[tuple[str, str, str]]) -> str:
         "It is an OpenAI-compatible HTTP gateway (Chat Completions incl. streaming, /v1/models, /v1/embeddings; from 0.2 also a stateless "
         "/v1/responses subset and Anthropic-style /v1/messages) that routes each request to one of the "
         "model deployments you run (Ollama first; any OpenAI-compatible server with declared models) using the request's requirements, verified "
-        "capability evidence, locality/privacy policy, health and capacity, and records a decision you can inspect. It never downloads models and "
+        "capability evidence, locality/privacy policy, health and capacity, and records a decision you can inspect. By default it never downloads models, and it "
         "never executes a client's tools.",
         "",
         "## Pages",

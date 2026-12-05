@@ -379,9 +379,12 @@ def test_signs_of_life_keep_a_long_turn_and_an_expired_unclaimed_turn_still_comm
         store.close()
 
 
-def test_writes_outside_a_response_wait_for_the_turn_and_expiry_does_not_run_under_it(tmp_path):
+def test_writes_outside_a_response_wait_for_the_turn_and_expiry_does_not_run_under_it(tmp_path, monkeypatch):
     from modelsaar.conversations import ConversationError
 
+    # Expiry is a property of elapsed time, independent of how long SQLite or CI takes.
+    now = 100.0
+    monkeypatch.setattr(conversations, "time", SimpleNamespace(time=lambda: now, monotonic=lambda: now))
     store, cs = _store(tmp_path, ttl_s=0.2, turn_timeout_s=5)
     try:
         cid = cs.create("k", None, cs.normalise([_user("first")]))["id"]
@@ -393,14 +396,14 @@ def test_writes_outside_a_response_wait_for_the_turn_and_expiry_does_not_run_und
             assert e.value.status == 409 and e.value.code == "conversation_locked"
         assert [i["id"] for i in cs.all_items(cid, "k")] == [first], "the history the turn was given is unchanged"
         # The conversation's TTL passes while the turn runs: it is not expired under the turn, and the commit lands.
-        time.sleep(0.3)
+        now += 0.3
         assert cs.get(cid, "k")["id"] == cid
         cs.commit_turn(cid, "k", token, cs.normalise([_user("second")]))
         cs.end_turn(cid, token)
         assert len(cs.all_items(cid, "k")) == 2
         # Afterwards the writes work, and an idle conversation expires as before.
         cs.delete_item(cid, "k", first)
-        time.sleep(0.3)
+        now += 0.3
         with pytest.raises(ConversationError) as e:
             cs.get(cid, "k")
         assert e.value.status == 404

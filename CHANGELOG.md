@@ -69,6 +69,12 @@ additive. Fixture-tested unless a live check is named.
   session hints are refused (`400 unsupported_routing_hint`). The deadline is wall clock: routing,
   admission waits and each upstream call run against what is left; a call cut in flight keeps an
   uncertain slot hold, and an eviction already started is never cancelled half-way.
+* **Opt-in model downloads** (expanded roadmap E3; `docs/lifecycle.md`): `lifecycle.allow_pull` with a
+  `pull_allowlist`, off by default. `modelsaar lifecycle pull <backend> <model:tag>` (admin) asks the
+  backend's runtime to download an exact allow-listed name; the gateway never fetches model data and never
+  sends `insecure`; an inference request never starts a download. A pinned digest is enforced at
+  discovery — a pinned name is routable only at its pin, otherwise withheld. A failed transfer stays out of routing pending administrator verification. Store budget checked before any transfer; oversize, stall and
+  overall timeouts; one pull per backend; cancellable; job record survives a restart.
 * **Built-in page segmentation for the OCR layout stage** (expanded roadmap E7, step 1;
   `docs/pipelines.md`): `pipelines.ocr.layout.engine: builtin` finds text blocks and their reading order
   on clean, upright pages with a classical recursive X-Y cut — no layout service, no model, no network
