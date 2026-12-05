@@ -212,6 +212,36 @@ class Admission:
         queued) / limit over its slots. 0 = idle, >= 1 = a new request would queue."""
         return max(((s.used + s.waiting) / max(1, s.limit) for s in self._slots_for(dep)), default=0.0)
 
+    def expected_wait_ms(self, dep: Deployment, hold_ms: float) -> tuple[float, str]:
+        """How long a request for ``dep`` arriving now is expected to wait for admission, and why.
+
+        For each slot (backend, pool) behind the deployment: with a free slot and nobody queued the wait
+        is zero. Otherwise the request needs ``ahead`` earlier requests to finish — everyone already
+        queued plus itself, minus the free slots — and a slot of ``limit`` servers finishes one every
+        ``hold_ms / limit``. In-flight requests are counted as if they had just started and uncertain
+        holds (a timed-out or abandoned request that may still be generating) as busy, and requests still
+        queued at the backend's slot are counted in the pool's queue too (they take the pool's slot next),
+        so the estimate errs on the long side. The tightest slot decides. Reads state only; reserves nothing."""
+        worst, text = 0.0, "free slot"
+        named = []
+        b = self._backends.get(dep.backend_id)
+        if b:
+            named.append((f"backend {dep.backend_id}", b))
+        if dep.resource_pool and dep.resource_pool in self._pools:
+            named.append((f"pool {dep.resource_pool}", self._pools[dep.resource_pool]))
+        upstream = 0  # requests still queued at an earlier slot join this one's queue next
+        for name, s in named:
+            queued = s.waiting + upstream
+            upstream = queued
+            ahead = queued + 1 - max(0, s.limit - s.used)
+            if ahead <= 0:
+                continue
+            wait = ahead * max(0.0, hold_ms) / max(1, s.limit)
+            if wait >= worst:
+                worst = wait
+                text = f"{name}: {s.active} active" + (f" + {s.uncertain} uncertain" if s.uncertain else "") + f" of {s.limit}, {queued} queued"
+        return worst, text
+
     def forget_resident(self, dep: Deployment) -> None:
         """An unload was confirmed by the runtime's own residency listing: the weights are no longer assumed
         resident. Call it only on confirmed absence — never on the unload call's answer alone."""

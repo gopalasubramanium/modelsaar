@@ -65,6 +65,11 @@ async def run_doctor(cfg: Config | None, cfg_error: str | None, path: Path) -> D
         if not p.exists() or not read_keys(p):
             rep.add("fail", "auth", f"{label} file missing or empty: {p}", "run `modelsaar keys rotate` or `modelsaar init`")
             continue
+        if os.name == "nt":
+            # POSIX permission bits say nothing on Windows (every file reads as 0o666). Who can read the
+            # file is decided by its ACL, which it inherits from its folder; this check does not inspect ACLs.
+            rep.add("ok", "auth", f"{label} present ({p}); on Windows access follows the folder's ACL — keep it inside your user profile (not inspected here)")
+            continue
         mode = stat.S_IMODE(p.stat().st_mode)
         if mode & 0o077:
             rep.add("warn", "auth", f"{label} file {p} is readable by other users (mode {oct(mode)})", f"chmod 600 {p}")
@@ -94,8 +99,6 @@ async def run_doctor(cfg: Config | None, cfg_error: str | None, path: Path) -> D
         rep.add("warn", "privacy", "locality_mode=allow_remote: remote/cloud-forwarded deployments are eligible")
     ht = cfg.hosted_tools
     if ht.enabled:
-        import os
-
         names = ht.names()
         rep.add("ok", "hosted tools", f"enabled: {len(names)} catalogue tool(s) ({', '.join(sorted(names)) or 'none'}); the gateway may connect to {', '.join(ht.allowed_hosts) or 'no host'} on behalf of a model")
         if ht.default_tools:

@@ -55,6 +55,8 @@ class FakeModel:
     refusal: str | None = None
     # Simulated per-token delay in seconds (for latency/perf tests).
     token_delay_s: float = 0.0
+    # Simulated time before the answer (non-streamed) or the first byte (streamed), in seconds.
+    latency_s: float = 0.0
     remote: bool = False
     loaded: bool = False
     # Simulated "skill": which tasks this model answers correctly in the eval harness.
@@ -541,6 +543,8 @@ class FakeBackend:
         if self.flavor == "llamaswap":
             m.loaded = True  # llama-swap starts the model's upstream server on its first request
         try:
+            if m.latency_s:
+                await asyncio.sleep(m.latency_s)
             if m.behaviour == "slow":
                 await asyncio.sleep(1.0)
             if m.behaviour == "stall":

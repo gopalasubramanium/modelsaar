@@ -321,6 +321,14 @@ def cmd_status(args: argparse.Namespace) -> None:
         st = d["state"]
         print(f"  {d['id']:40s} {d['role']:10s} healthy={st['healthy']} loaded={st['loaded']} ctx={d['context_length']} tools={d['capabilities']['tools']['value']}")
     print(f"admission: {s['admission']}")
+    lat = s.get("latency") or {}
+    if lat.get("observed"):
+        print(f"observed latency (routing.load.mode={lat.get('mode')}; recent requests through this gateway, not a benchmark):")
+        for dep_id, o in lat["observed"].items():
+            print(
+                f"  {dep_id:40s} answer ~{o['total_ms']} ms (n={o['total_samples']})  first byte ~{o['ttft_ms']} ms (n={o['ttft_samples']})  "
+                f"slot held ~{o['hold_ms']} ms (n={o['hold_samples']})  newest {o['age_s']} s ago"
+            )
 
 
 def cmd_lifecycle(args: argparse.Namespace) -> None:
