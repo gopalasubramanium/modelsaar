@@ -99,8 +99,6 @@ async def run_doctor(cfg: Config | None, cfg_error: str | None, path: Path) -> D
         rep.add("warn", "privacy", "locality_mode=allow_remote: remote/cloud-forwarded deployments are eligible")
     ht = cfg.hosted_tools
     if ht.enabled:
-        import os
-
         names = ht.names()
         rep.add("ok", "hosted tools", f"enabled: {len(names)} catalogue tool(s) ({', '.join(sorted(names)) or 'none'}); the gateway may connect to {', '.join(ht.allowed_hosts) or 'no host'} on behalf of a model")
         if ht.default_tools:
