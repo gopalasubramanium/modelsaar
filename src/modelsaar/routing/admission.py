@@ -15,6 +15,7 @@ import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 
+from ..clock import time_left
 from ..config import AdmissionConfig, BackendConfig, ResourcePool
 from ..registry import Deployment, observation_gb
 
@@ -420,7 +421,7 @@ class Admission:
                 t = timeout if timeout is not None else s.queue_timeout_s
                 by_deadline = False
                 if deadline is not None:
-                    left = deadline - time.monotonic()
+                    left = time_left(deadline)
                     by_deadline, t = left <= t, min(t, left)
                 await self._acquire_one(s, t, by_deadline)
                 acquired.append(s)
@@ -439,9 +440,9 @@ class Admission:
                 if deadline is None:
                     evicted = await self.make_room(dep)
                 else:
-                    left = deadline - time.monotonic()
+                    left = time_left(deadline)
                     if left <= 0:
-                        raise AdmissionRejected(why + " (no time left to make room before the caller's deadline)", status=503)
+                        raise AdmissionRejected(why + " (no time left to make room before the caller's deadline)", status=503, deadline=True)
                     room = asyncio.ensure_future(self.make_room(dep))
                     try:
                         evicted = await asyncio.wait_for(asyncio.shield(room), left)

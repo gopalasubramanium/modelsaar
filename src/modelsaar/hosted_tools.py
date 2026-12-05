@@ -46,6 +46,7 @@ from urllib.parse import quote, urlencode, urlsplit, urlunsplit
 
 import httpx
 
+from .clock import time_left
 from .config import _PLACEHOLDER, Config, HttpTool, McpTool, _hostport
 from .protocol.openai import ProtocolError
 from .protocol.responses import HOSTED_ITEM_PREFIX, hosted_item_text
@@ -385,7 +386,7 @@ class HostedTools:
                 for x in want or []:
                     if x not in tool.tools:
                         raise unavailable(f"{label}/{x}", loc)
-                left = tool.timeout_s if deadline is None else min(tool.timeout_s, deadline - time.monotonic())
+                left = tool.timeout_s if deadline is None else min(tool.timeout_s, time_left(deadline))
                 try:
                     if left <= 0:
                         raise ToolFailure("deadline", "the response's deadline passed while preparing its tools")
@@ -420,7 +421,7 @@ class HostedTools:
         a tool's own failure). ``deadline`` is the response's absolute wall clock (``time.monotonic()``):
         an HTTP or MCP call is cut at it, and a file search embeds its query under it (admission wait and
         dispatch included). ``max_bytes`` is the largest result the response can still take."""
-        timeout_s = deadline - time.monotonic()
+        timeout_s = time_left(deadline)
         item_type = {"file_search": "file_search_call", "http": "modelsaar_http_call", "mcp": "mcp_call"}[b.kind]
         item: dict[str, Any] = {"id": item_id or f"{HOSTED_ITEM_PREFIX[item_type]}_{uuid.uuid4().hex[:24]}", "type": item_type, "status": "completed", "call_id": call_id, "error": None}
         if b.kind == "file_search":

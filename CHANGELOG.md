@@ -35,11 +35,18 @@ operator needs to depend on a release. Upgrading needs no configuration change:
   (`scripts/wheel_e2e.py`). `os-unit` runs the full non-live suite on macOS and Windows.
   ([platforms](docs/platforms.md))
 * **Fixed, found by those jobs:**
-  * A deadline or wait budget that ended during the admission wait could be reported as an ordinary queue
-    timeout on Windows, whose clock ticks every 16 ms. Admission now says itself which bound ended the wait.
+  * On Windows, whose clock ticks every 16 ms, a timer for a deadline can fire one tick before the clock
+    reads that deadline. A deadline or wait budget that ended during the admission wait was then reported
+    as an ordinary queue timeout, and after an ensemble candidate was cut at the deadline the next one was
+    still dispatched and cut at once, leaving a second uncertain slot hold. Admission now says itself
+    which bound ended the wait, and the last tick before a deadline counts as the deadline
+    (`modelsaar/clock.py`). The tests reproduce the Windows clock on every system.
   * Offline `modelsaar probe` and live `modelsaar eval` refused to run on Windows because a closed port
-    only times out there within two seconds. The port now counts as free after an exclusive local bind or
-    a definite refusal; a timeout is never taken as proof, and stops the command with an explanation.
+    only times out there within two seconds. **Behaviour change:** the configured port now counts as free
+    only when the system lets ModelSaar bind it exclusively. While another socket holds it, a connection
+    that times out *or is refused* is not proof (Windows and macOS refuse connections to a listener whose
+    accept queue is full, which 0.3.x read as "no gateway"): the command stops and says so;
+    `--allow-concurrent` overrides.
   * With `server.host: 0.0.0.0` the CLI used the bind address as a destination, which Windows refuses. It
     now talks to its gateway over loopback on every system.
   * Printing text the console code page cannot show ended a command with `UnicodeEncodeError`.
