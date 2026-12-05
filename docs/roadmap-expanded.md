@@ -199,7 +199,7 @@ Ollama's OpenAI-compatible `/v1/embeddings` remains text-only.
   video embedding items to vLLM's chat-style embeddings.
 * **E1** covers image and audio embeddings on Ollama. Video embeddings on Ollama stay unsupported until
   the runtime lists them.
-* **Planned — explicit frame sampling:** an opt-in pipeline (`pipelines.video_frames`) that turns one
+* **Implemented in development — explicit frame sampling:** an opt-in pipeline (`pipelines.video_frames`) that turns one
   inline video into K still images for a vision model, with an optional decoder extra. It is a different
   computation from native video understanding, so it is requested explicitly (`modelsaar.video:
   "frames"`), bounded (duration, K, pixels), and labelled in the response. It is never applied to a request

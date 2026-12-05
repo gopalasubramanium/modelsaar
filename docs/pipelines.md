@@ -239,3 +239,17 @@ voting beat the best one on a real task has not been measured.
 `tests/test_pipelines.py` (9), `tests/test_multimodal.py` (7), `tests/test_ocr_layout.py` (9) and
 `tests/test_ensembles.py` (6): real HTTP against scripted fixture
 models that emulate the documented formats. GLM-OCR recognition and native image/audio embeddings have also been exercised on the GX10. Check the [roadmap matrix](roadmap-matrix.md) for the exact model, runtime and validation available for each endpoint.
+
+## Sample a short video as still images
+
+Install `modelsaar[video-frames]` and set `pipelines.video_frames.enabled: true`.
+On `POST /v1/chat/completions`, include `"modelsaar": {"video": "frames"}` alongside the model and messages.
+Supply one `video_url` part with an inline base64 MP4. ModelSaar replaces it in place with ordered JPEGs
+and routes to a vision-capable deployment. The default is up to four frames, including the first and
+last. The response header `X-ModelSaar-Video-Frames` and the decision's `compat.video_frames` report
+the actual count. This mode discards audio and can miss motion between frames. Requests without the
+explicit frame mode use native video routing.
+
+Defaults are 8 MiB input, 15 seconds of video, and an 8-second decode deadline. The operator can set
+`frames` (2–12), `max_bytes` (up to 16 MiB), `max_seconds` (up to 30), and `timeout_s` (up to 30).
+One child decoder at a time accepts a self-contained MP4. Output images fit within 512 × 512 pixels.
