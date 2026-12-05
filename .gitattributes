@@ -1,0 +1,5 @@
+# Text is LF in the repository and in every checkout, on every OS. Two evaluator files are pinned by
+# SHA-256 (tests/test_judge.py) and scripts run under bash on Windows as well; a CRLF checkout breaks both.
+* text=auto eol=lf
+# Recorded evidence is kept byte for byte (some captures contain CRLF from HTTP output).
+docs/live-runs/** -text

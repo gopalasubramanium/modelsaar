@@ -428,7 +428,11 @@ class Router:
             return None, matches[0]
         return None, None
 
-    async def route_chat(self, body: dict[str, Any], headers: dict[str, str], caller_id: str) -> Decision:
+    async def route_chat(self, body: dict[str, Any], headers: dict[str, str], caller_id: str, job: bool = False) -> Decision:
+        """``job``: the request is a cluster job. Its placement is decided afterwards among the job's verified
+        replicas (same weights, configured workers) under a lease, so load-aware selection only records its
+        estimates here — it neither moves the job nor names deployments it could spill to — and time
+        budgets, which describe a caller waiting on a connection, are not applied (and are recorded as such)."""
         t0 = time.monotonic()
         dec = Decision(config_hash=self.cfg.config_hash, registry_version=self.registry.version)
         dec.requested_model = str(body.get("model", ""))
@@ -626,7 +630,8 @@ class Router:
         ranked_first = cands[0]
         tool_bound = bool(req.is_tool_result_turn and dec.affinity.get("tool_round_trip"))
         fixed = (
-            "a tool round trip is in progress on this deployment" if tool_bound
+            "a cluster job is placed among its verified replicas by the job scheduler" if job
+            else "a tool round trip is in progress on this deployment" if tool_bound
             else "reasoning continuation state ties the request to this deployment" if req.needs_continuation
             else f"the session is pinned to {affinity_dep}" if affinity_dep and ranked_first.deployment.id == affinity_dep
             else "an explicit deployment was requested" if dec.explicit
@@ -634,7 +639,15 @@ class Router:
             else None
         )
         budget = (alias.budget if alias and alias.budget else BudgetConfig()).tightened_by(request_budget(body))
+        if job:
+            configured, budget = budget, BudgetConfig()
         self._load_select(dec, cands, req, budget, fixed, t0)
+        if job and configured.active:
+            dec.budget = {
+                "applied": False,
+                "configured": {k: v for k, v in configured.model_dump().items() if v is not None},
+                "reason": "cluster jobs are asynchronous and wait for one of their verified replicas; a time budget is not applied to them",
+            }
         dec.candidates = [c.as_dict() for c in cands]
         chosen = cands[0]
         # Continuity: a request that is tied to the deployment that started the exchange is never

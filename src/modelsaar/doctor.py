@@ -68,7 +68,17 @@ async def run_doctor(cfg: Config | None, cfg_error: str | None, path: Path) -> D
         if os.name == "nt":
             # POSIX permission bits say nothing on Windows (every file reads as 0o666). Who can read the
             # file is decided by its ACL, which it inherits from its folder; this check does not inspect ACLs.
-            rep.add("ok", "auth", f"{label} present ({p}); on Windows access follows the folder's ACL — keep it inside your user profile (not inspected here)")
+            try:
+                in_profile = p.resolve().is_relative_to(Path.home().resolve())
+            except (OSError, RuntimeError):
+                in_profile = False
+            if in_profile:
+                rep.add("ok", "auth", f"{label} present ({p}); inside your user profile, whose ACL decides who can read it (ACLs are not inspected)")
+            else:
+                rep.add(
+                    "warn", "auth", f"{label} file {p} is outside your user profile; its folder's ACL decides who can read it (ACLs are not inspected)",
+                    "keep the ModelSaar home inside your user profile, or restrict the keys folder to your account (icacls)",
+                )
             continue
         mode = stat.S_IMODE(p.stat().st_mode)
         if mode & 0o077:

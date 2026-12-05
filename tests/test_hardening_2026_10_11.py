@@ -709,8 +709,10 @@ def test_apply_patch_preserves_mode_private_tmp_unique_backups(tmp_path, monkeyp
         os.chmod(hz, 0o600)
         res = apply_patch("hermes", t, hz, dry_run=False)
         assert res["applied"]
-        assert stat.S_IMODE(hz.stat().st_mode) == 0o600, "mode weakened"
-        assert stat.S_IMODE(os.stat(res["backup"]).st_mode) == 0o600, "backup weaker than the original"
+        posix = os.name != "nt"  # Windows has no permission bits: access follows the folder's ACL (docs/platforms.md)
+        if posix:
+            assert stat.S_IMODE(hz.stat().st_mode) == 0o600, "mode weakened"
+            assert stat.S_IMODE(os.stat(res["backup"]).st_mode) == 0o600, "backup weaker than the original"
         assert not list(tmp_path.glob("*.tmp"))
         # A second change in the same second must not overwrite the first backup.
         hz.write_text(hz.read_text().replace("127.0.0.1:8484", "127.0.0.1:9999"))  # drift that the patch repairs
@@ -720,7 +722,7 @@ def test_apply_patch_preserves_mode_private_tmp_unique_backups(tmp_path, monkeyp
         # New files are created private (they carry the gateway API key).
         new = tmp_path / "new" / "config.yaml"
         res3 = apply_patch("hermes", t, new, dry_run=False)
-        assert res3["applied"] and stat.S_IMODE(new.stat().st_mode) == 0o600
+        assert res3["applied"] and (not posix or stat.S_IMODE(new.stat().st_mode) == 0o600)
     finally:
         os.umask(old)
 
@@ -770,11 +772,12 @@ def test_keys_ensure_is_idempotent_and_serve_points_to_it(tmp_path, fake):
     r = _cli(["keys", "ensure"], env)
     assert r.returncode == 0 and "unchanged" in r.stdout
     assert (home / "keys/api_keys").read_text() == api, "ensure must never rotate"
+    import os
     import stat
 
-    assert stat.S_IMODE((home / "keys/api_keys").stat().st_mode) == 0o600
+    if os.name != "nt":  # Windows has no permission bits: access follows the folder's ACL (docs/platforms.md)
+        assert stat.S_IMODE((home / "keys/api_keys").stat().st_mode) == 0o600
     # Config may be a read-only mount: ensure writes only under keys/.
-    import os
 
     os.chmod(home / "config.yaml", 0o444)
     assert _cli(["keys", "ensure"], env).returncode == 0

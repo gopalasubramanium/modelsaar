@@ -64,6 +64,7 @@ from .protocol.openai import (
     error_body,
     parse_chat_request,
     parse_embeddings_request,
+    request_budget,
     sse_error_frame,
 )
 from .protocol.responses import (
@@ -247,6 +248,14 @@ async def cluster_job_endpoint(request: Request) -> Response:
         req = parse_chat_request(body)
         if req.stream:
             raise ProtocolError("cluster jobs return a complete response; use stream=false", param="stream")
+        if request_budget(body) is not None:
+            # Refused before the job is claimed: a job that accepted a budget and then waited past it would
+            # be claiming something it does not do.
+            raise ProtocolError(
+                "cluster jobs do not take a time budget: a job is asynchronous and waits for one of its verified replicas "
+                "(poll its Location). Remove modelsaar.budget, or use /v1/chat/completions for a bounded wait",
+                code="budget_not_supported", param="modelsaar.budget",
+            )
         jid, job = jobs.claim(owner, headers.get("idempotency-key", ""), body, headers)
         job_headers = {"X-ModelSaar-Job-Id": jid, "Location": f"/v1/cluster/jobs/{jid}"}
         if job is None:
@@ -347,12 +356,12 @@ async def _chat_core(
 
     try:
         if deadline is None:
-            dec = await router.route_chat(body, req_headers, caller)
+            dec = await router.route_chat(body, req_headers, caller, job=cluster_job is not None)
         else:
             left = deadline - time.monotonic()
             if left <= 0:
                 return _late(None, "deadline", "the deadline passed before this model turn was routed; nothing was dispatched")
-            dec = await asyncio.wait_for(router.route_chat(body, req_headers, caller), left)
+            dec = await asyncio.wait_for(router.route_chat(body, req_headers, caller, job=cluster_job is not None), left)
     except asyncio.TimeoutError:
         return _late(None, "deadline", "the deadline passed while this model turn was being routed; nothing was dispatched")
     except NoEligibleDeployment as e:
@@ -450,9 +459,11 @@ async def _chat_core(
                 finally:
                     waited += time.monotonic() - t_wait
         except AdmissionRejected as e:
-            if deadline is not None and time.monotonic() >= deadline:
+            # ``e.deadline``: the bound given to acquire() ended the wait. Which of the two bounds that was
+            # is decided by comparing them, not by re-reading the clock (a timer may fire a tick early).
+            if deadline is not None and (time.monotonic() >= deadline or (e.deadline and (wait_until is None or deadline <= wait_until))):
                 return _late(dec, "deadline", f"the deadline passed while waiting for admission to {dep_id} ({e.message}); nothing was dispatched", base_headers)
-            over_budget = wait_until is not None and time.monotonic() >= wait_until
+            over_budget = wait_until is not None and (e.deadline or time.monotonic() >= wait_until)
             # Scheduling across hosts: a verified replica of the same model on another backend may take the
             # request (nothing has been dispatched). Never for a pinned or continuity-bound request.
             spill = next((r for r in dec.scheduling.get("replicas", []) if r not in tried), None) if dec.failover_allowed else None
@@ -462,7 +473,8 @@ async def _chat_core(
                 continue
             # Load-aware selection (routing.load.mode: prefer): another candidate of comparable quality may
             # take the request — only one that has a free slot right now, so the move itself never queues.
-            if dec.failover_allowed:
+            # Never for a cluster job: it may only run on its verified replicas (handled just above).
+            if dec.failover_allowed and not cluster_job:
                 for other in dec.load.get("spill", []):
                     odep = router.registry.get(other)
                     if other in tried or odep is None or router.admission.feasibility(odep) or router.admission.expected_wait_ms(odep, 1.0)[0] > 0:
@@ -892,7 +904,7 @@ async def _embed_core(
     try:
         reservation = await router.admission.acquire(dep, deadline=deadline)
     except AdmissionRejected as e:
-        late = deadline is not None and time.monotonic() >= deadline
+        late = deadline is not None and (e.deadline or time.monotonic() >= deadline)
         dec.outcome = "deadline" if late else "admission_rejected"
         router.record(dec)
         return _json(504 if late else e.status, error_body(e.message, code="deadline" if late else "admission_rejected"), headers)
@@ -1090,7 +1102,7 @@ async def _role_call(
     try:
         reservation = await router.admission.acquire(dep, deadline=deadline)
     except AdmissionRejected as e:
-        if deadline is not None and time.monotonic() >= deadline:
+        if deadline is not None and (e.deadline or time.monotonic() >= deadline):
             return late("deadline", f"the deadline passed while waiting for admission ({e.message}); nothing was dispatched")
         dec.outcome, dec.outcome_detail = "admission_rejected", e.message
         return None, _json(e.status, error_body(e.message, code="admission_rejected", modelsaar=diag), {**headers, "Retry-After": "2"})

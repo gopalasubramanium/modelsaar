@@ -43,7 +43,7 @@ def hosts():
     b.stop()
 
 
-def _gw(a, b, mode="prefer", qa=0.80, qb=0.78, queue=8, queue_timeout_s=6.0, budget=None, b_locality="local", b_caps=None, **load):
+def _gw(a, b, mode="prefer", qa=0.80, qb=0.78, queue=8, queue_timeout_s=6.0, budget=None, b_locality="local", b_caps=None, workers=(), **load):
     load.setdefault("min_samples", 2)
     return build_gateway(
         f"http://127.0.0.1:{a.port}",
@@ -59,7 +59,7 @@ def _gw(a, b, mode="prefer", qa=0.80, qb=0.78, queue=8, queue_timeout_s=6.0, bud
             DeploymentOverride(backend="a", model="alpha:8b", quality_prior={"general": qa}),
             DeploymentOverride(backend="b", model="beta:8b", quality_prior={"general": qb}, capabilities=b_caps),
         ),
-        routing=RoutingConfig(load=LoadConfig(mode=mode, **load)),
+        routing=RoutingConfig(load=LoadConfig(mode=mode, **load), cluster_workers=workers),
         aliases={"auto": AliasConfig(budget=budget)},
     )
 
@@ -115,7 +115,8 @@ def test_serving_latency_is_measured_from_real_dispatches(hosts):
             b"".join(s.iter_bytes())
         o = observed(g)[A]
         assert o["total_samples"] == 3 and 240 <= o["total_ms"] < 600, o
-        assert o["ttft_samples"] == 1 and 240 <= o["ttft_ms"] < 600 and o["hold_samples"] == 4 and o["age_s"] < 5, o
+        assert o["ttft_samples"] == 1 and 240 <= o["ttft_ms"] < 600 and o["hold_samples"] == 4, o
+        assert all(o[f"{k}_age_s"] < 5 for k in ("total", "ttft", "hold")), o
         assert B not in observed(g), "nothing was dispatched there, so nothing is claimed"
         # A failed dispatch is not a latency observation.
         a.models["alpha:8b"].behaviour = "error_500"
@@ -160,6 +161,38 @@ def test_estimates_use_observations_only_when_there_are_enough_fresh_ones():
     off = LatencyTracker(LoadConfig(mode="off"))
     off.record(dep, total_ms=10)
     assert off.snapshot() == {}
+
+
+def test_each_kind_of_measurement_goes_stale_on_its_own(hosts):
+    """Streamed traffic must not keep an old full-answer mean alive (and the reverse): the estimate for a
+    non-streamed request uses full-answer samples only while *they* are recent."""
+    a, b = hosts
+    g = _gw(a, b, mode="observe")
+    try:
+        dep = g.gw.router.registry.get(A)
+        tr = LatencyTracker(LoadConfig(mode="observe", min_samples=2, stale_after_s=0.25))
+        for _ in range(3):
+            tr.record(dep, total_ms=4000, hold_ms=4000)  # non-streamed answers, a while ago
+        assert tr.service(dep, "conversation", False) == (pytest.approx(4000.0), "observed:3")
+        time.sleep(0.3)
+        for _ in range(3):
+            tr.record(dep, ttft_ms=90)  # only first bytes since then (streams still running or abandoned)
+        snap = tr.snapshot()[A]
+        assert snap["ttft_age_s"] < 0.25 <= snap["total_age_s"] and snap["hold_age_s"] >= 0.25, snap
+        assert tr.service(dep, "conversation", True) == (pytest.approx(90.0), "observed:3")
+        ms, src = tr.service(dep, "conversation", False)
+        assert not src.startswith("observed"), "the full-answer and slot-hold means are stale; fresh first bytes do not revive them"
+        assert not tr.hold(dep, "conversation")[1].startswith("observed")
+        # The reverse: fresh full answers do not vouch for an old first-byte mean.
+        time.sleep(0.3)
+        for _ in range(2):
+            tr.record(dep, total_ms=500, hold_ms=500)
+        assert tr.service(dep, "conversation", True)[1] == "observed-total:2", "first bytes are stale; the fresh full answer bounds them"
+        # A kind that went stale starts again instead of blending into the old mean.
+        snap = tr.snapshot()[A]
+        assert snap["total_samples"] == 2 and snap["total_ms"] == 500 and snap["ttft_samples"] == 3, snap
+    finally:
+        g.gw.stop()
 
 
 def test_expected_wait_is_simple_arithmetic_on_the_admission_state(hosts):
@@ -578,3 +611,82 @@ def test_a_cancelled_stream_keeps_its_slot_busy_and_is_not_a_latency_sample(host
 def test_default_configuration_observes_only():
     assert LoadConfig().mode == "observe" and RoutingConfig().load.mode == "observe" and AliasConfig().budget is None
     assert chat is not None
+
+
+# --------------------------------------------------------------------------- #
+# Cluster jobs: verified replicas only, and no budget that would be ignored
+# --------------------------------------------------------------------------- #
+def _job(g, key, model="auto", **extra):
+    return g.client.post("/v1/cluster/jobs", headers={"Idempotency-Key": key}, json={"model": model, "messages": MSG, **extra})
+
+
+def test_a_cluster_job_never_spills_outside_its_verified_replicas(hosts):
+    """Only backend ``a`` is a cluster worker. Its deployment looks fast (recent answers took milliseconds),
+    so nothing is moved at routing time; then its one slot stays busy past the queue timeout. An ordinary
+    request spills over to the comparable deployment on ``b``. A job must not: ``b`` is not one of the
+    job's verified replicas, and the generic spill list is not a replica list."""
+    a, b = hosts
+    g = _gw(a, b, workers=("a",), queue_timeout_s=0.3)
+    try:
+        warm(g)
+        t = occupy(g, A, 1.2, a)
+        n_b = len(b.requests)
+        r = ask(g)
+        dec = decision(g, r)
+        assert r.status_code == 200 and served_by(r) == B, r.text
+        assert dec["load"]["moved"] is False and dec["load"]["spill"] == [B] and dec["load"]["spilled"][0]["to"] == B, dec["load"]
+        assert len(b.requests) == n_b + 1
+        r = _job(g, "stay-on-replicas")
+        assert r.status_code == 503 and r.json()["error"]["code"] == "admission_rejected", r.text
+        assert len(b.requests) == n_b + 1, "nothing was sent to the deployment outside the replica list"
+        dec = g.decision(r.headers["x-modelsaar-request-id"])
+        assert dec["scheduling"]["replicas"] == [A] and dec["chosen"] == A
+        assert "cluster job" in dec["load"]["fixed"] and dec["load"]["moved"] is False
+        assert "spill" not in dec["load"] and "spilled" not in dec["load"]
+        assert dec["candidates"][0]["timing"]["expected_wait_ms"] > 0, "the estimate is still recorded"
+        t.join()
+        r = _job(g, "runs-when-free")
+        assert r.status_code == 200 and served_by(r) == A
+    finally:
+        g.gw.stop()
+
+
+def test_a_cluster_job_refuses_a_request_budget_instead_of_ignoring_it(hosts):
+    a, b = hosts
+    g = _gw(a, b, workers=("a", "b"))
+    try:
+        n = len(a.requests) + len(b.requests)
+        for budget in ({"max_wait_ms": 100}, {"max_latency_ms": 500, "on_miss": "reject"}):
+            r = _job(g, f"budget-{len(budget)}", modelsaar={"budget": budget})
+            assert r.status_code == 400 and r.json()["error"]["code"] == "budget_not_supported", r.text
+            assert r.json()["error"]["param"] == "modelsaar.budget"
+            assert "x-modelsaar-job-id" not in r.headers, "refused before a job exists"
+        assert len(a.requests) + len(b.requests) == n
+        assert _job(g, "bad", modelsaar={"budget": {"max_wait_ms": "soon"}}).status_code == 400  # still validated first
+        assert _job(g, "plain").status_code == 200
+    finally:
+        g.gw.stop()
+
+
+def test_an_alias_budget_is_recorded_as_not_applied_to_a_cluster_job(hosts):
+    """The operator's alias budget bounds callers waiting on a connection. A job on that alias waits for its
+    replica as jobs do; the decision record says the budget was not applied instead of implying it was."""
+    a, b = hosts
+    g = _gw(a, b, workers=("a",), budget=BudgetConfig(max_wait_ms=100, max_latency_ms=50, on_miss="reject"))
+    try:
+        t = occupy(g, A, 0.5, a)
+        t0 = time.monotonic()
+        r = _job(g, "waits-as-jobs-do")
+        waited = time.monotonic() - t0
+        t.join()
+        assert r.status_code == 200 and served_by(r) == A and waited > 0.25, (r.text, waited)
+        dec = g.decision(r.headers["x-modelsaar-request-id"])
+        assert dec["budget"]["applied"] is False and dec["budget"]["configured"] == {"max_wait_ms": 100, "max_latency_ms": 50, "on_miss": "reject"}
+        assert "cluster jobs" in dec["budget"]["reason"]
+        # The same alias through the chat endpoint: the budget applies.
+        t = occupy(g, A, 0.5, a)
+        r = ask(g)
+        t.join()
+        assert r.status_code == 503 and r.json()["error"]["code"] in ("latency_budget_unmeetable", "wait_budget_exceeded"), r.text
+    finally:
+        g.gw.stop()
