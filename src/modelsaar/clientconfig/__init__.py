@@ -165,6 +165,7 @@ def opencode_v2(t: ClientTarget) -> dict[str, Any]:
     for a in t.alias_list():
         models[a.name] = {
             "name": f"ModelSaar {a.name}",
+            "limit": {"context": a.context_length, "output": max(1, min(32000, a.context_length // 4))},
             "capabilities": {"tools": a.tools, "input": ["text", "image"] if a.vision else ["text"], "output": ["text"]},
         }
     return {

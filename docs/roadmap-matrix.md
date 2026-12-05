@@ -30,7 +30,7 @@ pass in CI (F). Live evidence beyond fixtures, and the remaining gaps:
 | embedding fallback | L: after primary shutdown and refresh, a same-identity replica produced an identical 384-dimensional vector. A different same-width model was refused ([run](live-runs/2026-12-05-gateway-capabilities/README.md#an-embedding-index-through-a-worker-outage)) | in-flight recovery outside the test |
 | offline / local-only | L: the published ARM64 container returned a real local-model chat answer on the GX10 with `--network none`, only loopback and no default route ([run](https://github.com/gopalasubramanium/modelsaar/issues/32#issuecomment-7430831830)) | coverage on other platforms |
 | fresh install / uninstall | S: installer job on a real systemd user unit (x86_64, arm64); L: owner's Mac and GX10 | — |
-| named clients (§7) | L: Open WebUI and Odysseus chat/tool turns | OpenClaw, OpenCode, Hermes Agent real-client workflows: NOT RUN (guides are documented + fixture-level wire checks) |
+| named clients (§7) | L: Open WebUI and Odysseus chat/tool turns. [OpenCode 2.3.0, OpenClaw 2026.12.3 and Hermes Agent 0.22.0](live-runs/2026-12-05-agent-clients/README.md) each read a synthetic file and answered from the tool result using a real GX10 model. | These three client checks used macOS client processes and a single eligible Linux/Ollama deployment |
 | backends (§7) | L: Ollama | L: llama.cpp discovery, token counting and real chat. vLLM served real chat and its template counts matched completion usage. |
 
 The first release excluded an agent framework, RAG platform, training system and Kubernetes distribution.
