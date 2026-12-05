@@ -53,22 +53,41 @@ def mcp():
     m.stop()
 
 
+OTHER_KEY = "msk_" + "o" * 40  # a second API key; tests that use it add it to the gateway's key file
+
+
+def key_id(key: str) -> str:
+    """The full identity hosted-tool authorization uses."""
+    return hashlib.sha256(key.encode()).hexdigest()
+
+
 def caller_id(key: str) -> str:
-    return hashlib.sha256(key.encode()).hexdigest()[:12]
+    """The short display id of decision records and the audit. It authorizes nothing."""
+    return key_id(key)[:12]
 
 
-def _gw(fake, api, mcp, tools=ALL, log_prompts=False, mcp_path="/mcp", **hc):
+def add_key(g, key: str = OTHER_KEY) -> dict:
+    write_key_file(g.tmp / "keys/api_keys", [g.api_key, key])
+    g.gw.auth.api_keys.append(key)
+    return {"Authorization": f"Bearer {key}"}
+
+
+def _gw(fake, api, mcp, tools=ALL, log_prompts=False, mcp_path="/mcp", other_tools=None, extra=None, **hc):
     base = f"http://{api.host}"
 
     def configure(api_key):
+        access = [ToolAccess(caller=key_id(api_key), tools=tools)]
+        if other_tools is not None:
+            access.append(ToolAccess(caller=key_id(OTHER_KEY), tools=other_tools))
         return {
+            **(extra or {}),
             "security": SecurityConfig(log_prompts=log_prompts),
             "embeddings": (EmbeddingContract(alias="text-embed", deployments=("ollama/embed:0.6b",), dimensions=8, normalized=False),),
             "protocols": ProtocolsConfig(responses_store=ResponsesStoreConfig(enabled=True), conversations=ConversationsConfig(enabled=True)),
             "hosted_tools": HostedToolsConfig(
                 enabled=True,
                 allowed_hosts=(api.host, mcp.host),
-                access=(ToolAccess(caller=caller_id(api_key), tools=tools),),
+                access=tuple(access),
                 file_search=(FileSearchTool(name="handbook", description="The team handbook.", embedding_alias="text-embed", max_results=3, chunk_chars=200, chunk_overlap=0),),
                 http=(
                     HttpTool(name="weather", description="Current weather for a city.", url=base + "/v1/weather/{city}?units={units}", parameters=WEATHER_PARAMS),
@@ -243,17 +262,16 @@ def test_a_key_only_gets_the_tools_it_is_allowed_and_cannot_tell_which_exist(fak
             assert r.status_code == 400 and r.json()["error"]["code"] == "hosted_tool_unavailable", r.text
         assert len(fake.requests) == n and api.requests == [] and mcp.rpc == [], "refused before any model, tool or MCP server was contacted"
         # Another key: nothing of its own, only the default tools.
-        other = "msk_" + "o" * 40
-        write_key_file(g.tmp / "keys/api_keys", [g.api_key, other])
-        g.gw.auth.api_keys.append(other)
-        hdr = {"Authorization": f"Bearer {other}"}
+        other = OTHER_KEY
+        hdr = add_key(g)
         body = {"model": "auto", "input": "x", "tools": HTTP_WEATHER}
         assert g.client.post("/v1/responses", json=body, headers=hdr).json()["error"]["code"] == "hosted_tool_unavailable"
         fake.script = [call("fail", {}), {"content": "It failed."}]
         r = g.client.post("/v1/responses", json={**body, "tools": [{"type": "modelsaar_http", "name": "fail"}]}, headers=hdr)
         assert r.status_code == 200 and r.json()["output"][0]["status"] == "failed"
         st = g.admin.get("/admin/hosted-tools").json()
-        assert {c["caller"]: c["tools"] for c in st["callers"]} == {caller_id(g.api_key): ["fail", "weather"], caller_id(other): ["fail"]}
+        assert {c["key_sha256"]: c["tools"] for c in st["callers"]} == {key_id(g.api_key): ["fail", "weather"], key_id(other): ["fail"]}
+        assert {c["audit_id"] for c in st["callers"]} == {caller_id(g.api_key), caller_id(other)} and list(st["access"]) == [key_id(g.api_key)]
     finally:
         g.gw.stop()
 
@@ -333,7 +351,7 @@ def test_configuration_rejects_everything_off_the_allowlist():
     ok = {"name": "t", "description": "d", "url": "http://10.0.0.5:8080/x"}
     for kw, why in (
         ({"allowed_hosts": ("10.0.0.6:8080",), "http": (HttpTool(**ok),)}, "not on hosted_tools.allowed_hosts"),
-        ({"allowed_hosts": ("10.0.0.5:8080",), "http": (HttpTool(**ok),), "access": (ToolAccess(caller="0" * 12, tools=("other",)),)}, "not in the catalogue"),
+        ({"allowed_hosts": ("10.0.0.5:8080",), "http": (HttpTool(**ok),), "access": (ToolAccess(caller="0" * 64, tools=("other",)),)}, "not in the catalogue"),
         ({"allowed_hosts": ("10.0.0.5:8080",), "http": (HttpTool(**ok), HttpTool(**ok))}, "unique"),
         ({"allowed_hosts": ("10.0.0.5:8080",), "http": (HttpTool(**{**ok, "name": "file_search"}),)}, "not allowed"),
         ({"default_tools": ("ghost",)}, "not in the catalogue"),
@@ -369,8 +387,9 @@ def test_configuration_rejects_everything_off_the_allowlist():
         assert HostedToolsConfig(enabled=True, allowed_hosts=allowed, mcp=(v6,)).mcp[0].name == "n"
     with pytest.raises(ValidationError, match="not on hosted_tools.allowed_hosts"):
         HostedToolsConfig(enabled=True, allowed_hosts=("[::1]:10",), mcp=(v6,))
-    with pytest.raises(ValidationError, match="12 lower-case hex"):
-        ToolAccess(caller="msk_realkey", tools=())
+    for not_an_identity in ("msk_realkey", "0123456789ab", "A" * 64, "0" * 63):
+        with pytest.raises(ValidationError, match="full SHA-256 of the API key"):
+            ToolAccess(caller=not_an_identity, tools=())
     assert chunk_text("a" * 500, 200, 20) and all(len(c) <= 200 for c in chunk_text("word " * 400, 200, 20))
 
 
@@ -859,7 +878,7 @@ def test_cli_callers_and_document_registration(fake, api, mcp, tmp_path, capsys)
         base = ["--config", str(g.tmp / "config.yaml"), "tools"]
         cli.main([*base, "callers"])
         out = capsys.readouterr().out
-        assert caller_id(g.api_key) in out and "weather" in out and g.api_key not in out, "the caller id, never the key"
+        assert key_id(g.api_key) in out and f"audit id {caller_id(g.api_key)}" in out and "weather" in out and g.api_key not in out, "the key's full identity, never the key"
         doc = tmp_path / "notes.md"
         doc.write_text("Für die Reisekostenabrechnung gilt: Belege über zwanzig Euro sind beizufügen, und zwar bis zum fünften Werktag des Folgemonats.", encoding="utf-8")
         cli.main([*base, "add-document", "handbook", str(doc)])
@@ -869,11 +888,243 @@ def test_cli_callers_and_document_registration(fake, api, mcp, tmp_path, capsys)
         assert json.loads(capsys.readouterr().out)["documents"][0]["file_id"] == added["file_id"]
         cli.main([*base, "status"])
         out = capsys.readouterr().out
-        assert "hosted tools: ENABLED" in out and "file_search handbook: 1 document(s)" in out and "mcp notes" in out and "content in audit: no" in out
+        assert "hosted tools: ENABLED" in out and "file_search handbook: 1 document(s)" in out and "mcp notes" in out and "content in audit: no" in out and key_id(g.api_key) in out
         cli.main([*base, "remove-document", "handbook", added["file_id"]])
         assert json.loads(capsys.readouterr().out)["removed"] is True
         (tmp_path / "bin.dat").write_bytes(b"\xff\xfe\x00binary")
         with pytest.raises(SystemExit, match="UTF-8"):
             cli.main([*base, "add-document", "handbook", str(tmp_path / "bin.dat")])
+    finally:
+        g.gw.stop()
+
+
+# --------------------------------------------------------------------------- #
+# Review of 84bfab5: full key identity, one absolute deadline, per-key MCP sessions, admin body bound
+# --------------------------------------------------------------------------- #
+def test_authorization_uses_the_full_key_digest_never_its_display_prefix(fake, api, mcp):
+    """Two keys could share a 12-character prefix; only the whole SHA-256 decides. An access entry is
+    simulated here for an identity that has this key's prefix and another tail: it grants this key nothing."""
+    from modelsaar.config import HostedToolsConfig as HT
+
+    g = _gw(fake, api, mcp, tools=("weather",))
+    try:
+        mine = key_id(g.api_key)
+        lookalike = mine[:12] + ("0" * 52 if mine[12:] != "0" * 52 else "1" * 52)  # same audit id, different key
+        hc = g.gw.cfg.hosted_tools
+        assert hc.allowed_for(mine) == {"weather"} and hc.allowed_for(mine[:12]) == frozenset() and hc.allowed_for(lookalike) == frozenset()
+        swapped = HT(**{**hc.model_dump(), "access": [{"caller": lookalike, "tools": ["weather"]}]})
+        g.gw.app.state.gw.hosted.hc = swapped  # the catalogue now names only the lookalike identity
+        n = len(fake.requests)
+        r = respond(g, HTTP_WEATHER)
+        assert r.status_code == 400 and r.json()["error"]["code"] == "hosted_tool_unavailable", "a matching 12-character prefix authorizes nothing"
+        assert len(fake.requests) == n and api.requests == []
+        g.gw.app.state.gw.hosted.hc = hc
+        fake.script = [call("weather", {"city": "Bonn"}), {"content": "ok"}]
+        r = respond(g, HTTP_WEATHER)
+        assert r.status_code == 200
+        # The audit and decision records keep showing the short id; it is a label, not a credential.
+        row = g.admin.get("/admin/hosted-tools", params={"response_id": r.json()["id"]}).json()["calls"][0]
+        assert row["caller"] == mine[:12] and mine not in json.dumps(row)
+    finally:
+        g.gw.stop()
+
+
+def test_two_keys_on_one_mcp_server_have_separate_sessions_and_listings(fake, api):
+    mcp = McpServer(unique_sessions=True)
+    mcp.start()
+    g = _gw(fake, api, mcp, tools=("notes",), other_tools=("notes",))
+    try:
+        other = add_key(g)
+        body = {"model": "auto", "input": "x", "tools": MCP_NOTES}
+        fake.script = [call("notes__get_note", {"id": 1}), {"content": "a"}, call("notes__get_note", {"id": 2}), {"content": "b"}, call("notes__get_note", {"id": 3}), {"content": "c"}]
+        assert g.client.post("/v1/responses", json=body).json()["output"][0]["output"] == "note 1"
+        assert g.client.post("/v1/responses", json=body, headers=other).json()["output"][0]["output"] == "note 2"
+        assert g.client.post("/v1/responses", json=body).json()["output"][0]["output"] == "note 3"
+        # One upstream session per key: two initializations, two listings, and each key's calls in its own session.
+        assert len(mcp.issued) == 2 and [m.get("method") for m in mcp.rpc].count("initialize") == 2
+        first, second = mcp.issued
+        assert mcp.calls_by_session == [(first, "tools/list"), (first, "tools/call"), (second, "tools/list"), (second, "tools/call"), (first, "tools/call")]
+        hosted = g.gw.app.state.gw.hosted
+        assert set(hosted._mcp) == {(key_id(g.api_key), "notes"), (key_id(OTHER_KEY), "notes")}
+        assert hosted._mcp[(key_id(g.api_key), "notes")]["session"] == first and hosted._mcp[(key_id(OTHER_KEY), "notes")]["session"] == second
+        st = g.admin.get("/admin/hosted-tools").json()["mcp"]["notes"]["sessions"]
+        assert set(st) == {caller_id(g.api_key), caller_id(OTHER_KEY)} and first not in json.dumps(st), "status shows who has a session, not its id"
+        # One key's session ending does not touch the other's.
+        mcp.issued.remove(first)
+        fake.script = [call("notes__get_note", {"id": 4}), {"content": "d"}, call("notes__get_note", {"id": 5}), {"content": "e"}]
+        assert g.client.post("/v1/responses", json=body, headers=other).json()["output"][0]["output"] == "note 4"
+        assert len(mcp.issued) == 1, "the other key kept its session"
+        assert g.client.post("/v1/responses", json=body).json()["output"][0]["output"] == "note 5"
+        assert len(mcp.issued) == 2 and hosted._mcp[(key_id(OTHER_KEY), "notes")]["session"] == second
+    finally:
+        g.gw.stop()
+        mcp.stop()
+
+
+def _slots(g) -> dict[str, tuple[int, int]]:
+    return {k: (v["active"], v["uncertain"]) for k, v in g.gw.router.admission.stats().items()}
+
+
+def test_deadline_cuts_the_first_model_turn_into_an_incomplete_response(fake, api, mcp):
+    """The model itself is slower than the deadline. The caller gets an incomplete response at the deadline;
+    the cut turn keeps an uncertain slot that frees after uncertain_hold_s; nothing is dispatched afterwards."""
+    from modelsaar.config import AdmissionConfig
+
+    g = _gw(fake, api, mcp, deadline_s=0.4, extra={"admission": AdmissionConfig(uncertain_hold_s=1.0)})
+    try:
+        for m in fake.models.values():
+            m.behaviour = "slow"  # ~1 s per answer
+        n = len(fake.requests)
+        fake.script = [call("weather", {"city": "A"}), {"content": "never"}]
+        t0 = time.monotonic()
+        r = respond(g, HTTP_WEATHER)
+        elapsed = time.monotonic() - t0
+        b = r.json()
+        assert r.status_code == 200 and 0.35 <= elapsed < 0.9, (elapsed, r.text)
+        assert b["status"] == "incomplete" and b["incomplete_details"] == {"reason": "tool_deadline"} and b["output"] == []
+        trace = b["modelsaar"]["hosted_tools"]
+        assert trace["steps"] == 1 and trace["calls"] == 0 and trace["deadline"] == {"model_turn": 1, "cut_in_flight": True}
+        dec = g.decision(trace["request_ids"][0])
+        assert dec["outcome"] == "deadline" and dec["failover"] == [], "cut, recorded, and not retried on another deployment"
+        assert sorted(_slots(g).values()) == [(0, 1), (0, 1)], "no active slot; one uncertain hold (backend and pool)"
+        time.sleep(1.3)
+        assert len(fake.requests) == n + 1 and api.requests == [], "one model dispatch, no tool call, nothing later"
+        assert sorted(_slots(g).values()) == [(0, 0), (0, 0)], "the hold expired after admission.uncertain_hold_s"
+        # The same over a stream: the terminal event is response.incomplete.
+        fake.script = [call("weather", {"city": "A"})]
+        with g.client.stream("POST", "/v1/responses", json={"model": "auto", "input": "x", "tools": HTTP_WEATHER, "stream": True}) as s:
+            assert s.status_code == 200
+            evs = sse_events(s)
+        assert evs[-1][0] == "response.incomplete" and evs[-1][1]["response"]["incomplete_details"] == {"reason": "tool_deadline"}
+    finally:
+        fake.script = []
+        for m in fake.models.values():
+            m.behaviour = "ok"
+        g.gw.stop()
+
+
+def test_deadline_cuts_a_later_model_turn_and_keeps_what_ran(fake, api, mcp):
+    g = _gw(fake, api, mcp, deadline_s=0.6)
+    try:
+        def then_slow(body):
+            for m in fake.models.values():
+                m.behaviour = "slow"
+            return call("weather", {"city": "A"})
+
+        fake.script = [then_slow, {"content": "never"}]
+        t0 = time.monotonic()
+        r = respond(g, HTTP_WEATHER)
+        elapsed = time.monotonic() - t0
+        b = r.json()
+        assert r.status_code == 200 and elapsed < 1.0, elapsed
+        assert b["status"] == "incomplete" and b["incomplete_details"] == {"reason": "tool_deadline"}
+        assert kinds(r) == ["modelsaar_http_call"] and b["output"][0]["status"] == "completed", "the tool that finished is reported"
+        assert b["modelsaar"]["hosted_tools"]["deadline"] == {"model_turn": 2, "cut_in_flight": True}
+        assert sorted(_slots(g).values()) == [(0, 1), (0, 1)]
+    finally:
+        fake.script = []
+        for m in fake.models.values():
+            m.behaviour = "ok"
+        g.gw.stop()
+
+
+def test_deadline_covers_the_admission_wait_and_dispatches_nothing(fake, api, mcp):
+    g = _gw(fake, api, mcp, deadline_s=0.4)
+    try:
+        adm = g.gw.router.admission
+        held = g.gw.run(_hold(adm, [g.gw.router.registry.get(d) for d in ("ollama/small:1b", "ollama/big:27b")]))
+        n = len(fake.requests)
+        t0 = time.monotonic()
+        r = respond(g, HTTP_WEATHER)
+        elapsed = time.monotonic() - t0
+        b = r.json()
+        assert r.status_code == 200 and 0.35 <= elapsed < 0.9, (elapsed, r.text)  # the pool's queue timeout is 2 s
+        assert b["status"] == "incomplete" and b["incomplete_details"] == {"reason": "tool_deadline"}
+        assert b["modelsaar"]["hosted_tools"]["deadline"] == {"model_turn": 1, "cut_in_flight": False}
+        assert len(fake.requests) == n, "nothing was dispatched"
+        g.gw.run(_release(held))
+        assert all(v == (0, 0) for v in _slots(g).values())
+    finally:
+        g.gw.stop()
+
+
+async def _hold(adm, deps):
+    return [await adm.acquire(d) for d in deps]
+
+
+async def _release(held):
+    for h in held:
+        await h.release()
+
+
+def test_deadline_starts_before_mcp_planning(fake, api):
+    """One clock: the time an MCP server takes to say what it offers is part of the response's deadline."""
+    mcp = McpServer()
+    mcp.delay_s = 0.4  # initialize, tools/list and tools/call each take 0.4 s
+    mcp.start()
+    g = _gw(fake, api, mcp, deadline_s=1.1)
+    try:
+        # Planning takes ~0.8 s. The tool call would end at ~1.25 s: after the deadline, though well within
+        # a clock that started only when the loop did.
+        fake.script = [call("notes__get_note", {"id": 1}), {"content": "never"}]
+        t0 = time.monotonic()
+        r = respond(g, MCP_NOTES)
+        elapsed = time.monotonic() - t0
+        b = r.json()
+        assert r.status_code == 200 and elapsed < 1.6, (elapsed, r.text)
+        assert b["status"] == "incomplete" and b["incomplete_details"] == {"reason": "tool_deadline"}
+        # (On a very slow machine the deadline can pass before the call starts; then there is no item at all.)
+        assert all(i["status"] == "failed" and i["error"]["code"] == "timeout" for i in b["output"]) and len(b["output"]) <= 1
+    finally:
+        fake.script = []
+        g.gw.stop()
+    # Planning alone longer than the deadline: refused at the deadline, not after the tool's own 15 s timeout.
+    g = _gw(fake, api, mcp, deadline_s=0.5)
+    try:
+        n = len(fake.requests)
+        t0 = time.monotonic()
+        r = respond(g, MCP_NOTES)
+        assert r.status_code == 502 and r.json()["error"]["code"] == "hosted_tool_unreachable" and time.monotonic() - t0 < 1.0
+        assert len(fake.requests) == n
+    finally:
+        g.gw.stop()
+        mcp.stop()
+
+
+def test_deadline_covers_the_embedding_of_a_file_search(fake, api, mcp):
+    g = _gw(fake, api, mcp, deadline_s=0.5)
+    try:
+        text = "A paragraph that is comfortably longer than one hundred characters so that it becomes exactly one chunk of the index."
+        assert g.admin.post("/admin/hosted-tools/documents", json={"store": "handbook", "filename": "a.md", "text": text}).status_code == 200
+        fake.models["embed:0.6b"].behaviour = "slow"  # the query embedding takes ~1 s
+        fake.script = [call("file_search", {"query": text}), {"content": "never"}]
+        t0 = time.monotonic()
+        r = respond(g, FILE_SEARCH)
+        elapsed = time.monotonic() - t0
+        b = r.json()
+        assert r.status_code == 200 and elapsed < 0.95, elapsed
+        assert b["status"] == "incomplete" and b["incomplete_details"] == {"reason": "tool_deadline"}
+        assert b["output"][0]["type"] == "file_search_call" and b["output"][0]["error"]["code"] == "timeout" and len(fake.script) == 1
+        assert sorted(_slots(g).values()) == [(0, 1), (0, 1)], "the embedding cut in flight keeps an uncertain slot"
+    finally:
+        fake.script = []
+        fake.models["embed:0.6b"].behaviour = "ok"
+        g.gw.stop()
+
+
+def test_admin_document_body_is_bounded_by_the_server_request_limit(fake, api, mcp):
+    from modelsaar.config import ServerConfig
+
+    g = _gw(fake, api, mcp)
+    try:
+        state = g.gw.app.state.gw
+        small = state.cfg.model_copy(update={"server": state.cfg.server.model_copy(update={"max_request_bytes": 4096})})
+        state.cfg = small
+        r = g.admin.post("/admin/hosted-tools/documents", json={"store": "handbook", "filename": "big.md", "text": "x" * 8000})
+        assert r.status_code == 413, r.text
+        assert g.admin.get("/admin/hosted-tools/documents", params={"store": "handbook"}).json()["documents"] == []
+        ok = g.admin.post("/admin/hosted-tools/documents", json={"store": "handbook", "filename": "small.md", "text": "y" * 1500})
+        assert ok.status_code == 200
+        assert ServerConfig().max_request_bytes >= 16 * 1024 * 1024, "the default request bound admits the largest configurable document"
     finally:
         g.gw.stop()

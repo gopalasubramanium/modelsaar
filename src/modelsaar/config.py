@@ -7,6 +7,7 @@ by restarting ``modelsaar serve`` (there is no hot reload in 0.1).
 
 from __future__ import annotations
 
+import hmac
 import os
 import re
 import secrets
@@ -791,16 +792,21 @@ class McpTool(StrictModel):
 
 
 class ToolAccess(StrictModel):
-    """Which catalogue tools one API key may use. ``caller`` is the key's caller id (the first 12 hex
-    characters of the SHA-256 of the key — `modelsaar tools callers`), so no key appears in the config."""
+    """Which catalogue tools one API key may use. ``caller`` is the key's full identity: the SHA-256 of
+    the key, 64 hex characters (`modelsaar tools callers` prints it), so no key appears in the config.
+    Authorization compares the whole digest. The 12-character caller id shown in decision records and
+    in the audit is a display prefix of it and is never used to authorize anything."""
 
     caller: str
     tools: tuple[str, ...]
 
     @model_validator(mode="after")
     def _check(self) -> ToolAccess:
-        if not re.fullmatch(r"[0-9a-f]{12}", self.caller):
-            raise ValueError("hosted_tools.access[].caller must be a caller id (12 lower-case hex characters; `modelsaar tools callers`)")
+        if not re.fullmatch(r"[0-9a-f]{64}", self.caller):
+            raise ValueError(
+                "hosted_tools.access[].caller must be the full SHA-256 of the API key (64 lower-case hex characters; "
+                "`modelsaar tools callers` prints it). The 12-character caller id of decision records is a display prefix and is not accepted"
+            )
         return self
 
 
@@ -856,8 +862,9 @@ class HostedToolsConfig(StrictModel):
             raise ValueError("hosted_tools.max_result_bytes cannot exceed max_total_result_bytes")
         return self
 
-    def allowed_for(self, caller: str) -> frozenset[str]:
-        own = next((a.tools for a in self.access if a.caller == caller), ())
+    def allowed_for(self, key_sha256: str) -> frozenset[str]:
+        """The tools of the key whose full SHA-256 digest is ``key_sha256`` (never a prefix of it)."""
+        own = next((a.tools for a in self.access if hmac.compare_digest(a.caller, key_sha256)), ()) if len(key_sha256) == 64 else ()
         return frozenset((*self.default_tools, *own))
 
 

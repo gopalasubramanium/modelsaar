@@ -738,6 +738,8 @@ class FakeBackend:
 
         body = await request.json()
         m = self.models.get(body.get("model"))
+        if m is not None and m.behaviour == "slow":
+            await asyncio.sleep(1.0)
         if not m or "embedding" not in m.capabilities:
             return JSONResponse({"error": "model does not support embeddings"}, status_code=400)
         inp = body.get("input")
@@ -780,6 +782,8 @@ class FakeBackend:
     async def v1_embeddings(self, request: Request) -> Response:
         body = await request.json()
         m = self.models.get(body.get("model"))
+        if m is not None and m.behaviour == "slow":
+            await asyncio.sleep(1.0)
         if not m or "embedding" not in m.capabilities:
             return JSONResponse({"error": {"message": "not an embedding model", "type": "invalid_request_error"}}, status_code=400)
         inputs = body.get("input")

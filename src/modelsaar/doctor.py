@@ -101,7 +101,7 @@ async def run_doctor(cfg: Config | None, cfg_error: str | None, path: Path) -> D
         if ht.default_tools:
             rep.add("warn", "hosted tools", f"default_tools gives every API key {', '.join(ht.default_tools)}", "prefer per-key hosted_tools.access entries")
         if not ht.default_tools and not ht.access:
-            rep.add("warn", "hosted tools", "no key may use any hosted tool (no access entries, no default_tools)", "add hosted_tools.access; `modelsaar tools callers` prints each key's caller id")
+            rep.add("warn", "hosted tools", "no key may use any hosted tool (no access entries, no default_tools)", "add hosted_tools.access; `modelsaar tools callers` prints each key's full SHA-256 identity")
         for t in (*ht.http, *ht.mcp):
             for header, env in t.header_env.items():
                 if not os.environ.get(env):

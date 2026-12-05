@@ -34,7 +34,7 @@ hosted_tools:
   # Hard limits on one response
   max_steps: 4                 # model turns
   max_calls: 8                 # hosted tool calls
-  deadline_s: 120              # wall clock for the loop; nothing new starts after it
+  deadline_s: 120              # one wall clock for the whole response (see "The deadline")
   max_result_bytes: 16384      # one tool result as handed to the model (UTF-8)
   max_total_result_bytes: 65536
   audit_max_rows: 10000
@@ -43,7 +43,7 @@ hosted_tools:
   # Who may use what. Nobody by default.
   default_tools: []            # catalogue names any authenticated key may use
   access:
-    - caller: "1a2b3c4d5e6f"   # a key's caller id — `modelsaar tools callers`
+    - caller: "9f2c…64 hex…"   # the key's full SHA-256 — `modelsaar tools callers` prints it
       tools: [handbook, weather, notes]
 
   file_search:
@@ -94,20 +94,25 @@ Rules the loader enforces (a violation is a configuration error, not a runtime s
   arrays; `additionalProperties` is always false.
 * `header_env` names environment variables; a header value never appears in the configuration. `Host`,
   `Content-Type`, `Accept` and the MCP protocol headers cannot be set.
-* `access[].caller` is a caller id (12 hex characters), and every name in `access`/`default_tools` is in
-  the catalogue.
+* `access[].caller` is the full SHA-256 of an API key (64 lower-case hex characters; the 12-character
+  caller id is refused), and every name in `access`/`default_tools` is in the catalogue.
 * `file_search[].embedding_alias` is an `embeddings[]` alias whose contract accepts text.
 
 ### Who may use a tool
 
-A key's caller id is the first 12 hex characters of the SHA-256 of the key — the same id decision records
-show. `modelsaar tools callers` prints it for each key in the key file, without printing a key:
+A key is identified for authorization by the **full SHA-256 of the key** (64 hex characters), so no key
+appears in the configuration. `modelsaar tools callers` prints it for each key in the key file, without
+printing a key:
 
 ```
 $ modelsaar tools callers
-API key #1: caller 1a2b3c4d5e6f  tools: handbook, notes, weather
-API key #2: caller 99aa00bb11cc  tools: (none)
+API key #1: caller 9f2c41d0…(64 hex)…77ab  (audit id 9f2c41d0a1b2)  tools: handbook, notes, weather
+API key #2: caller 03be9a55…(64 hex)…c410  (audit id 03be9a55d6e7)  tools: (none)
 ```
+
+The 12-character *audit id* is the caller id that decision records and the audit show. It is a display
+prefix of the digest and **authorizes nothing**: an `access` entry must carry the whole digest, the
+comparison is over the whole digest, and a prefix in the configuration is a load error.
 
 A key can use a tool only when `default_tools` or its own `access` entry names it. A tool that is not in
 the catalogue and a tool the key may not use are refused with **the same** `400 hosted_tool_unavailable`,
@@ -125,7 +130,9 @@ modelsaar tools remove-document handbook file_3f9c…
 ```
 
 (`POST /admin/hosted-tools/documents {"store", "filename", "text"}`, `GET …?store=`, `DELETE {"store",
-"file_id"}`; admin key.) Plain UTF-8 text and Markdown only — PDF, Office and HTML are not parsed.
+"file_id"}`; admin key.) The request is bounded by the server-wide `server.max_request_bytes` like any
+other request, and the document by the set's `max_document_bytes`. Plain UTF-8 text and Markdown only —
+PDF, Office and HTML are not parsed.
 Registering a filename again replaces it. The text is cut into chunks of `chunk_chars` characters
 (preferring paragraph and sentence breaks), each chunk is embedded through `embedding_alias` — an ordinary,
 recorded embeddings request — and stored with its vector in the state database.
@@ -183,6 +190,11 @@ For MCP the tool **description and schema are the server's text** (description b
 characters). Only allow-listed tools are shown; a server's `instructions` and its other tools never reach
 the model.
 
+**MCP sessions are per key.** The upstream session (`Mcp-Session-Id`), the negotiated protocol version and
+the cached tool listing are kept per *(full key identity, catalogue server)*. Two keys that may both use
+one server each get their own session with it; one key's session ending, or anything a server ties to a
+session, never carries over to another key.
+
 ### Output items
 
 Each hosted call is one item in `output`, in order, carrying the call and its result:
@@ -221,7 +233,7 @@ still applies.
 | a hosted tool fails (timeout, HTTP error, redirect, bad arguments, result too large, MCP error, …) | the item is `failed` with `error {code, message}`; the model is given `{"error": …}` as the tool result and the loop continues within its limits |
 | the model still asks for tools on its last allowed turn | `status: "incomplete"`, `incomplete_details: {"reason": "max_tool_steps"}`; those calls are **not** run (no turn is left to read them) |
 | more calls than `max_calls` / `max_tool_calls` | `incomplete`, `max_tool_calls`; calls already run are in `output` |
-| the deadline passes | `incomplete`, `tool_deadline`; a tool in flight is cut (`failed`, `timeout`), and no further call or model turn starts |
+| the deadline passes | `incomplete`, `tool_deadline`, returned at the deadline; whatever was in flight is cut and nothing further starts (see "The deadline") |
 | results exceed `max_total_result_bytes` | `incomplete`, `tool_output_bytes` |
 | a model turn fails after tools ran | the turn's error status, with `error.modelsaar.hosted_tools` listing what did run (it may have had effects) |
 
@@ -277,13 +289,28 @@ contain it: the model can only call this key's tools, with schema-valid argument
 times. So give a key only the tools it needs, treat a `POST` tool as "the model may do this on its own",
 and keep MCP allowlists short. `modelsaar doctor` lists POST tools, `default_tools` and unset credentials.
 
-A deadline note: `deadline_s` is checked before every tool call and model turn, and cuts a tool in flight.
-A **model turn** in flight is not cut by it; that turn is bounded by `server.request_timeout_s`.
+### The deadline
+
+`deadline_s` is **one absolute wall clock per response**. It starts when the request has been read and
+authenticated — before an MCP server is asked what it offers — and everything runs against what is left of
+it: catalogue planning, routing, the wait for admission, every model turn (the first one included), the
+query embedding of a `file_search`, and every HTTP and MCP call.
+
+| when it passes | what happens |
+|---|---|
+| while an MCP server is being asked for its tools (before any model turn) | `502 hosted_tool_unreachable` at the deadline, not after the tool's own timeout |
+| before a model turn or tool call starts, or while a turn waits for admission | nothing is dispatched; the response is `incomplete` / `tool_deadline` |
+| while a model turn is being answered | the turn is cut. The backend may still be generating, so its slot becomes an *uncertain hold* that frees after `admission.uncertain_hold_s`; the turn is not retried on another deployment and the circuit breaker is not charged. The response is `incomplete` with the items that had finished, and `modelsaar.hosted_tools.deadline` says which turn was cut |
+| while a tool is running | the call is cut: a `failed` item with `timeout` (a `file_search` whose embedding was in flight keeps an uncertain slot the same way); then `incomplete` |
+
+After the deadline nothing further is dispatched for that response — no tool call, no model turn, no
+failover. The caller gets the `incomplete` response at the deadline, not when a slow backend finishes.
+The decision record of a cut turn has outcome `deadline`.
 
 ## Audit
 
 Every hosted call is recorded in the state database (`hosted_tools.audit_max_rows`, oldest dropped):
-time, caller id, response id, the request id of the model turn that asked, step, item id, tool, kind,
+time, the caller's 12-character audit id (never the full digest), response id, the request id of the model turn that asked, step, item id, tool, kind,
 target (HTTP method or MCP tool), duration, argument bytes, result bytes, outcome and error code.
 **Arguments and results are stored only when `security.log_prompts` is on.** The audit is admin-only:
 
@@ -302,7 +329,7 @@ with prompt logging).
 
 ## What is and is not verified
 
-Fixture evidence, `tests/test_hosted_tools.py` (26 cases): a scripted fixture model drives real loops through the
+Fixture evidence, `tests/test_hosted_tools.py` (34 cases): a scripted fixture model drives real loops through the
 gateway against real loopback servers — an HTTP API and an MCP server over Streamable HTTP (JSON and SSE
 answers) — and a document index embedded through the fixture embedding model. Covered: each tool kind end
 to end; per-key authorization and the indistinguishable refusal; refused request fields and tool kinds;
@@ -310,7 +337,10 @@ destination and path encoding; redirects; credentials and redaction; tool text a
 and byte limits; failed tools; a failing model turn after a tool ran; caller-executed tools in the same
 turn and stateless replay; stored responses; conversations and their lock; streaming, including a caller
 that disconnects; the audit with and without prompt logging; MCP session expiry, protocol mismatch,
-redirecting and unreachable servers; a stale index; the CLI.
+redirecting and unreachable servers; a stale index; the CLI; authorization by the whole key digest (a
+matching 12-character prefix grants nothing); separate MCP sessions for two keys on one server; the single
+deadline across planning, admission, the first and a later model turn, and embedding; the admin request
+bound.
 
 Not verified, and not claimed:
 

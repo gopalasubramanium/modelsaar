@@ -102,6 +102,7 @@ class Binding:
 @dataclass
 class Plan:
     bindings: dict[str, Binding]
+    key_sha256: str = ""  # the full identity of the key this plan was authorized for (scopes MCP sessions)
 
     @property
     def chat_tools(self) -> list[dict[str, Any]]:
@@ -230,17 +231,18 @@ def _unit(vec: list[float]) -> array:
 class HostedTools:
     """Catalogue, authorization, executors, document index and audit for hosted tools."""
 
-    def __init__(self, cfg: Config, store: Store | None, embed: Callable[[str, str, list[str]], Awaitable[tuple[list[list[float]], str, str]]]) -> None:
+    def __init__(self, cfg: Config, store: Store | None, embed: Callable[[str, str, list[str], float | None], Awaitable[tuple[list[list[float]], str, str]]]) -> None:
         self.cfg = cfg
         self.hc = cfg.hosted_tools
         self.store = store
-        self._embed = embed  # (caller, alias, texts) -> (vectors, deployment id, alias identity); raises ToolFailure
+        self._embed = embed  # (caller, alias, texts, deadline) -> (vectors, deployment id, alias identity); raises ToolFailure
         self._client: httpx.AsyncClient | None = None
-        self._mcp: dict[str, dict[str, Any]] = {}  # server label -> {"session", "version", "tools", "at"}
-        self._mcp_locks: dict[str, asyncio.Lock] = {}
+        # MCP state is per (full key identity, server): {"session", "version", "tools", "at"}. Two keys that
+        # may both use one server never share an upstream session, a negotiated version or a tool listing.
+        self._mcp: dict[tuple[str, str], dict[str, Any]] = {}
+        self._mcp_locks: dict[tuple[str, str], asyncio.Lock] = {}
         self._index_cache: dict[str, tuple[int, list[tuple[str, str, int, str, array]]]] = {}
         self._index_version: dict[str, int] = {}
-        self._rpc_id = 0
         self._audit_mem: deque[dict[str, Any]] = deque(maxlen=1000)
         self.fs = {t.name: t for t in self.hc.file_search}
         self.http = {t.name: t for t in self.hc.http}
@@ -285,10 +287,12 @@ class HostedTools:
         client = [t for t in tools if not (isinstance(t, dict) and t.get("type") in HOSTED_TOOL_TYPES)]
         return client, [t for t in tools if isinstance(t, dict) and t.get("type") in HOSTED_TOOL_TYPES]
 
-    async def plan(self, declared: list[dict[str, Any]], caller: str, client_names: set[str]) -> Plan:
+    async def plan(self, declared: list[dict[str, Any]], key_sha256: str, client_names: set[str], deadline: float | None = None) -> Plan:
         """Resolve a request's hosted tool declarations against the catalogue and the key's allowlist.
-        Every refusal happens here, before any model or tool is contacted."""
-        allowed = self.hc.allowed_for(caller)
+        Every refusal happens here, before any model or tool is contacted. ``key_sha256`` is the key's full
+        identity (the whole digest; the short caller id authorizes nothing). ``deadline`` is the response's
+        wall clock: asking an MCP server what it offers runs against what is left of it."""
+        allowed = self.hc.allowed_for(key_sha256)
 
         def unavailable(name: Any, loc: str) -> ProtocolError:
             # One answer for "does not exist" and "not for this key": existence is not disclosed.
@@ -362,8 +366,13 @@ class HostedTools:
                 for x in want or []:
                     if x not in tool.tools:
                         raise unavailable(f"{label}/{x}", loc)
+                left = tool.timeout_s if deadline is None else min(tool.timeout_s, deadline - time.monotonic())
                 try:
-                    offered = await self.mcp_tools(tool)
+                    if left <= 0:
+                        raise ToolFailure("deadline", "the response's deadline passed while preparing its tools")
+                    offered = await asyncio.wait_for(self.mcp_tools(tool, key_sha256, left), left)
+                except asyncio.TimeoutError:
+                    raise _refuse(f"{loc}: MCP server {label!r} did not say what it offers in time", loc, status=502, code="hosted_tool_unreachable") from None
                 except ToolFailure as e:
                     raise _refuse(f"{loc}: MCP server {label!r} cannot be used right now ({e.message})", loc, status=502, code="hosted_tool_unreachable") from e
                 names = [x for x in (want or tool.tools) if x in offered]
@@ -372,7 +381,7 @@ class HostedTools:
                 for x in names:
                     spec = offered[x]
                     add(Binding(f"{label}__{x}", "mcp", tool.name, tool, {"type": "function", "function": {"name": f"{label}__{x}", "description": spec["description"], "parameters": spec["schema"]}}, mcp_tool=x), loc)
-        return Plan(bindings)
+        return Plan(bindings, key_sha256)
 
     def choice_to_function(self, tc: Any, plan: Plan) -> Any:
         """A hosted ``tool_choice`` object as the function choice the model path understands."""
@@ -387,10 +396,12 @@ class HostedTools:
     # ------------------------------------------------------------------ #
     # Execution
     # ------------------------------------------------------------------ #
-    async def execute(self, b: Binding, call_id: str, arguments: str, caller: str, timeout_s: float, max_bytes: int, item_id: str | None = None) -> dict[str, Any]:
+    async def execute(self, b: Binding, call_id: str, arguments: str, caller: str, deadline: float, max_bytes: int, item_id: str | None = None, key_sha256: str = "") -> dict[str, Any]:
         """Run one hosted call and return its output item (``completed`` or ``failed``; never raises for
-        a tool's own failure). ``timeout_s`` is what is left of the response's deadline; ``max_bytes`` is
-        the largest result the response can still take."""
+        a tool's own failure). ``deadline`` is the response's absolute wall clock (``time.monotonic()``):
+        an HTTP or MCP call is cut at it, and a file search embeds its query under it (admission wait and
+        dispatch included). ``max_bytes`` is the largest result the response can still take."""
+        timeout_s = deadline - time.monotonic()
         item_type = {"file_search": "file_search_call", "http": "modelsaar_http_call", "mcp": "mcp_call"}[b.kind]
         item: dict[str, Any] = {"id": item_id or f"{HOSTED_ITEM_PREFIX[item_type]}_{uuid.uuid4().hex[:24]}", "type": item_type, "status": "completed", "call_id": call_id, "error": None}
         if b.kind == "file_search":
@@ -415,11 +426,13 @@ class HostedTools:
                 if set(args) - {"query"} or not isinstance(query, str) or not query.strip() or len(query) > 2000:
                     raise ToolFailure("invalid_arguments", "file_search takes exactly: query (a non-empty string of at most 2000 characters)")
                 item["queries"] = [query]
-                item["results"] = await asyncio.wait_for(self._search(b, query, caller, max_bytes), timeout_s)
+                # No blanket cancellation here: the embeddings dispatch enforces the deadline itself, so a
+                # query cut in flight keeps an uncertain slot instead of being torn down at an arbitrary point.
+                item["results"] = await self._search(b, query, caller, max_bytes, deadline)
             elif b.kind == "http":
                 item["output"] = await asyncio.wait_for(self._http_call(b.tool, check_arguments(b.tool, args), min(timeout_s, b.tool.timeout_s)), min(timeout_s, b.tool.timeout_s) + 1)
             else:
-                item["output"] = await asyncio.wait_for(self._mcp_call(b.tool, b.mcp_tool or "", args, min(timeout_s, b.tool.timeout_s)), min(timeout_s, b.tool.timeout_s) + 1)
+                item["output"] = await asyncio.wait_for(self._mcp_call(b.tool, key_sha256, b.mcp_tool or "", args, min(timeout_s, b.tool.timeout_s)), min(timeout_s, b.tool.timeout_s) + 1)
             if len(hosted_item_text(item).encode("utf-8")) > max_bytes:
                 raise ToolFailure("result_too_large", f"the result is larger than the {max_bytes} bytes this response can still take")
         except ToolFailure as e:
@@ -464,9 +477,10 @@ class HostedTools:
         return bytes(data).decode("utf-8", "replace")
 
     # --- mcp (Streamable HTTP, MCP 2025-06-18) -------------------------- #
-    async def _mcp_post(self, tool: McpTool, payload: dict[str, Any], timeout: float) -> dict[str, Any] | None:
-        """POST one JSON-RPC message. Returns the JSON-RPC response for a request, None for a notification."""
-        st = self._mcp.setdefault(tool.name, {})
+    async def _mcp_post(self, tool: McpTool, key: str, payload: dict[str, Any], timeout: float) -> dict[str, Any] | None:
+        """POST one JSON-RPC message in the session of ``key`` (a full key identity) with this server.
+        Returns the JSON-RPC response for a request, None for a notification."""
+        st = self._mcp.setdefault((key, tool.name), {})
         headers = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json", **_header_values(tool.header_env)}
         if st.get("version") and payload.get("method") != "initialize":
             headers["MCP-Protocol-Version"] = st["version"]
@@ -518,36 +532,36 @@ class HostedTools:
                         return _rpc_result(msg, want)
             raise ToolFailure("mcp_error", "the MCP server closed the stream without answering")
 
-    async def _mcp_rpc(self, tool: McpTool, method: str, params: dict[str, Any], timeout: float) -> dict[str, Any]:
+    async def _mcp_rpc(self, tool: McpTool, key: str, method: str, params: dict[str, Any], timeout: float) -> dict[str, Any]:
         deadline = time.monotonic() + timeout
         for attempt in (0, 1):
-            st = self._mcp.setdefault(tool.name, {})
+            st = self._mcp.setdefault((key, tool.name), {})
             try:
                 if not st.get("version"):
-                    self._rpc_id += 1
+                    st["n"] = st.get("n", 0) + 1  # JSON-RPC ids count per session, not across keys
                     init = await self._mcp_post(
                         tool,
-                        {"jsonrpc": "2.0", "id": self._rpc_id, "method": "initialize", "params": {"protocolVersion": MCP_PROTOCOL, "capabilities": {}, "clientInfo": {"name": "modelsaar", "version": "hosted-tools"}}},
+                        key,
+                        {"jsonrpc": "2.0", "id": st["n"], "method": "initialize", "params": {"protocolVersion": MCP_PROTOCOL, "capabilities": {}, "clientInfo": {"name": "modelsaar", "version": "hosted-tools"}}},
                         max(0.1, deadline - time.monotonic()),
                     )
                     version = (init or {}).get("protocolVersion")
                     if version not in MCP_ACCEPTED:
                         raise ToolFailure("mcp_error", f"the MCP server speaks protocol {str(version)[:20]!r}; this gateway supports {', '.join(MCP_ACCEPTED)}")
                     st["version"] = version
-                    await self._mcp_post(tool, {"jsonrpc": "2.0", "method": "notifications/initialized"}, max(0.1, deadline - time.monotonic()))
-                self._rpc_id += 1
-                rid = self._rpc_id
+                    await self._mcp_post(tool, key, {"jsonrpc": "2.0", "method": "notifications/initialized"}, max(0.1, deadline - time.monotonic()))
+                st["n"] = rid = st.get("n", 0) + 1
                 try:
-                    out = await self._mcp_post(tool, {"jsonrpc": "2.0", "id": rid, "method": method, "params": params}, max(0.1, deadline - time.monotonic()))
+                    out = await self._mcp_post(tool, key, {"jsonrpc": "2.0", "id": rid, "method": method, "params": params}, max(0.1, deadline - time.monotonic()))
                 except httpx.TimeoutException:
                     # The specification asks a client that stops waiting to say so; best effort, bounded.
                     with contextlib.suppress(Exception):
-                        await self._mcp_post(tool, {"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": rid, "reason": "timeout"}}, 1.0)
+                        await self._mcp_post(tool, key, {"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": rid, "reason": "timeout"}}, 1.0)
                     raise
                 return out or {}
             except _SessionGone:
                 # The server ended the session: start a new one, once. What it offers is kept until its own expiry.
-                self._mcp[tool.name] = {k: v for k, v in self._mcp.get(tool.name, {}).items() if k in ("tools", "at")}
+                self._mcp[(key, tool.name)] = {k: v for k, v in self._mcp.get((key, tool.name), {}).items() if k in ("tools", "at", "n")}
                 if attempt:
                     raise ToolFailure("mcp_error", "the MCP server keeps ending the session") from None
             except httpx.TimeoutException:
@@ -558,18 +572,19 @@ class HostedTools:
                 raise ToolFailure("mcp_error", "the MCP server sent an answer that is not a JSON-RPC response") from None
         raise ToolFailure("mcp_error", "the MCP server could not be used")
 
-    async def mcp_tools(self, tool: McpTool, timeout: float | None = None) -> dict[str, dict[str, Any]]:
-        """The allow-listed tools the server currently offers: ``{name: {"description", "schema"}}``.
-        Descriptions and schemas are the server's text, bounded, and shown to the model as tool metadata."""
-        lock = self._mcp_locks.setdefault(tool.name, asyncio.Lock())
+    async def mcp_tools(self, tool: McpTool, key: str, timeout: float | None = None) -> dict[str, dict[str, Any]]:
+        """The allow-listed tools the server currently offers to ``key``'s session: ``{name: {"description",
+        "schema"}}``. Descriptions and schemas are the server's text, bounded, and shown to the model as
+        tool metadata. The listing is cached per key and server, like the session it was asked in."""
+        lock = self._mcp_locks.setdefault((key, tool.name), asyncio.Lock())
         async with lock:
-            st = self._mcp.setdefault(tool.name, {})
+            st = self._mcp.setdefault((key, tool.name), {})
             if st.get("tools") is not None and time.monotonic() - st.get("at", 0) < MCP_TOOLS_TTL_S:
                 return st["tools"]
             found: dict[str, dict[str, Any]] = {}
             cursor: str | None = None
             for _ in range(5):
-                res = await self._mcp_rpc(tool, "tools/list", {"cursor": cursor} if cursor else {}, timeout or tool.timeout_s)
+                res = await self._mcp_rpc(tool, key, "tools/list", {"cursor": cursor} if cursor else {}, timeout or tool.timeout_s)
                 for t in res.get("tools") or []:
                     name = t.get("name") if isinstance(t, dict) else None
                     if name not in tool.tools:
@@ -581,14 +596,14 @@ class HostedTools:
                 cursor = res.get("nextCursor") if isinstance(res.get("nextCursor"), str) else None
                 if not cursor:
                     break
-            st = self._mcp.setdefault(tool.name, {})
+            st = self._mcp.setdefault((key, tool.name), {})
             st["tools"], st["at"] = found, time.monotonic()
             return found
 
-    async def _mcp_call(self, tool: McpTool, name: str, args: dict[str, Any], timeout: float) -> str:
+    async def _mcp_call(self, tool: McpTool, key: str, name: str, args: dict[str, Any], timeout: float) -> str:
         if name not in tool.tools:
             raise ToolFailure("tool_unavailable", "this MCP tool is not on the catalogue's allowlist")
-        res = await self._mcp_rpc(tool, "tools/call", {"name": name, "arguments": args}, timeout)
+        res = await self._mcp_rpc(tool, key, "tools/call", {"name": name, "arguments": args}, timeout)
         parts: list[str] = []
         for c in res.get("content") or []:
             if isinstance(c, dict) and c.get("type") == "text" and isinstance(c.get("text"), str):
@@ -627,14 +642,14 @@ class HostedTools:
         self._index_cache[store] = (version, rows)
         return rows
 
-    async def _search(self, b: Binding, query: str, caller: str, max_bytes: int) -> list[dict[str, Any]]:
+    async def _search(self, b: Binding, query: str, caller: str, max_bytes: int, deadline: float | None = None) -> list[dict[str, Any]]:
         hits: list[tuple[float, str, str, str]] = []
         for fs in b.tool:
             meta = self._index_meta(fs.name)
             rows = self._chunks(fs.name)
             if not rows:
                 continue
-            vectors, dep, identity = await self._embed(caller, fs.embedding_alias, [query])
+            vectors, dep, identity = await self._embed(caller, fs.embedding_alias, [query], deadline)
             q = _unit(vectors[0])
             if len(q) != meta.get("dimensions") or (identity or dep) != (meta.get("identity") or meta.get("deployment")):
                 # The alias is now answered from another embedding space than the one the index was built in.
@@ -674,7 +689,7 @@ class HostedTools:
         dep = identity = ""
         try:
             for i in range(0, len(chunks), EMBED_BATCH):
-                vecs, dep, identity = await self._embed(caller, fs.embedding_alias, chunks[i : i + EMBED_BATCH])
+                vecs, dep, identity = await self._embed(caller, fs.embedding_alias, chunks[i : i + EMBED_BATCH], None)
                 vectors.extend(_unit(v) for v in vecs)
         except ToolFailure as e:
             raise ProtocolError(f"the document could not be embedded through alias {fs.embedding_alias!r}: {e.message}", status=502, code="embedding_failed") from e
@@ -752,7 +767,7 @@ class HostedTools:
         rows = self._q(f"SELECT {', '.join(cols)} FROM hosted_tool_calls {where} ORDER BY seq DESC LIMIT ?", (*args, max(1, min(int(limit), 500))))
         return [dict(zip(cols, r, strict=False)) for r in rows]
 
-    def status(self, key_callers: list[str]) -> dict[str, Any]:
+    def status(self, key_ids: list[str]) -> dict[str, Any]:
         """The catalogue as the administrator configured it. No URL credentials exist to show; header
         names are listed, their values never."""
         hc = self.hc
@@ -769,10 +784,18 @@ class HostedTools:
             "allowed_hosts": list(hc.allowed_hosts),
             "file_search": stores,
             "http": {t.name: {"method": t.method, "host": _hostport(t.url)[1], "parameters": sorted(t.parameters.get("properties", {})), "headers_from_env": sorted(t.header_env), "timeout_s": t.timeout_s, "max_response_bytes": t.max_response_bytes} for t in hc.http},
-            "mcp": {t.name: {"host": _hostport(t.url)[1], "tools": list(t.tools), "offered": sorted((self._mcp.get(t.name) or {}).get("tools") or {}), "protocol": (self._mcp.get(t.name) or {}).get("version")} for t in hc.mcp},
+            "mcp": {
+                t.name: {
+                    "host": _hostport(t.url)[1], "tools": list(t.tools),
+                    # One upstream session per key: what each has been offered, by the key's audit id.
+                    "sessions": {k[:12]: {"offered": sorted(st.get("tools") or {}), "protocol": st.get("version")} for (k, name), st in self._mcp.items() if name == t.name},
+                }
+                for t in hc.mcp
+            },  # fmt: skip
             "default_tools": list(hc.default_tools),
             "access": {a.caller: list(a.tools) for a in hc.access},
-            "callers": [{"caller": c, "tools": sorted(hc.allowed_for(c))} for c in key_callers],
+            # key_sha256 is what `access[].caller` must contain; audit_id is the short display id in the audit.
+            "callers": [{"key_sha256": k, "audit_id": k[:12], "tools": sorted(hc.allowed_for(k))} for k in key_ids],
             "log_content": self.cfg.security.log_prompts,
         }
 

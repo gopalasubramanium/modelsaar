@@ -601,16 +601,18 @@ def cmd_tools(args: argparse.Namespace) -> None:
     and the call audit. Everything except `callers` goes through the running gateway with the admin key."""
     cfg = _load(args)
     if args.action == "callers":
-        # The caller id of each API key: what `hosted_tools.access[].caller` refers to. No key is printed.
+        # The full identity of each API key (SHA-256, 64 hex): what `hosted_tools.access[].caller` must
+        # contain. The 12-character audit id is its display prefix and authorizes nothing. No key is printed.
         import hashlib
 
         keys = read_keys(cfg.resolve(cfg.server.api_keys_file))
-        rows = [{"key": i + 1, "caller": hashlib.sha256(k.encode()).hexdigest()[:12], "tools": sorted(cfg.hosted_tools.allowed_for(hashlib.sha256(k.encode()).hexdigest()[:12]))} for i, k in enumerate(keys)]
+        ids = [hashlib.sha256(k.encode()).hexdigest() for k in keys]
+        rows = [{"key": i + 1, "key_sha256": d, "audit_id": d[:12], "tools": sorted(cfg.hosted_tools.allowed_for(d))} for i, d in enumerate(ids)]
         if args.json:
             _out(rows, True)
         else:
             for r in rows:
-                print(f"API key #{r['key']}: caller {r['caller']}  tools: {', '.join(r['tools']) or '(none)'}")
+                print(f"API key #{r['key']}: caller {r['key_sha256']}  (audit id {r['audit_id']})  tools: {', '.join(r['tools']) or '(none)'}")
         return
     try:
         with _admin_client(cfg) as c:
@@ -650,9 +652,9 @@ def cmd_tools(args: argparse.Namespace) -> None:
     for name, t in data["http"].items():
         print(f"  http {name}: {t['method']} on {t['host']}  parameters={t['parameters']}  headers from env={t['headers_from_env']}")
     for name, t in data["mcp"].items():
-        print(f"  mcp {name}: {t['host']}  allowed={t['tools']}  offered now={t['offered']}")
+        print(f"  mcp {name}: {t['host']}  allowed={t['tools']}  sessions={ {k: v['offered'] for k, v in t['sessions'].items()} }")
     for row in data["callers"]:
-        print(f"  caller {row['caller']}: {', '.join(row['tools']) or '(no hosted tools)'}")
+        print(f"  caller {row['key_sha256']} (audit id {row['audit_id']}): {', '.join(row['tools']) or '(no hosted tools)'}")
 
 
 def cmd_keys(args: argparse.Namespace) -> None:

@@ -78,9 +78,10 @@ additive. Fixture-tested unless a live check is named.
   over text the administrator registered (embedded through an `embeddings[]` alias), `modelsaar_http` —
   a fixed method and URL template on an allow-listed host with validated scalar arguments, never following
   a redirect — and `mcp` tools of servers on loopback addresses (Streamable HTTP, MCP 2025-06-18) from an
-  explicit allowlist. Per-key allowlists (an unknown tool and a tool the key may not use are refused
-  identically); limits on model turns, calls, wall clock and result bytes ending in an explicit
-  `incomplete`; a failed tool is reported to the model and in its item; every call audited (metadata;
+  explicit allowlist. Per-key allowlists by the key's full SHA-256 (an unknown tool and a tool the key may
+  not use are refused identically); MCP sessions kept per key and server; limits on model turns, calls
+  and result bytes, and one absolute wall clock per response that also cuts a model turn in flight
+  (uncertain slot hold), all ending in an explicit `incomplete`; a failed tool is reported to the model and in its item; every call audited (metadata;
   content only with `security.log_prompts`); credentials from the environment only. Caller-executed
   `function` tools work in the same request; hosted items replay in `input`, stored responses and
   conversations. `modelsaar tools` (status, callers, documents, calls). Not offered: code interpreter,
