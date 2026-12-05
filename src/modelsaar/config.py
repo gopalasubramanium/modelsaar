@@ -388,6 +388,11 @@ class GuardrailPipelineConfig(StrictModel):
     max_output_tokens: int = Field(default=64, ge=8, le=4096)
     max_output_tokens_think: int = Field(default=1024, ge=64, le=16384)
 
+    @property
+    def custom_prompt(self) -> bool:
+        fields = GuardrailPipelineConfig.model_fields
+        return any(getattr(self, key) != fields[key].default for key in ("template", "think_instruction", "no_think_instruction"))
+
     @field_validator("template")
     @classmethod
     def _tpl(cls, v: str) -> str:

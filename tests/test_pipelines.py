@@ -79,6 +79,13 @@ def test_guardrail_block_structure_follows_the_configured_template():
     cfg = GuardrailPipelineConfig()
     req = parse_guardrail_request({"model": "auto", "messages": [{"role": "user", "content": "q"}, {"role": "assistant", "content": "a"}], "criteria": JB}, cfg)
     body = guardrail_chat_body(req, JB["text"], cfg)
+    wrapped = guardrail_chat_body(req, JB["text"], cfg, system_criterion=True)
+    assert wrapped["messages"] == [{"role": "system", "content": JB["text"]}, *req["messages"]]
+    assert wrapped["reasoning_effort"] == "none"
+    thinking = guardrail_chat_body({**req, "think": True}, JB["text"], cfg, system_criterion=True)
+    assert thinking["reasoning_effort"] == "high" and thinking["max_tokens"] == cfg.max_output_tokens_think
+    custom = GuardrailPipelineConfig(template="{mode}: {target}: {criteria}")
+    assert guardrail_chat_body(req, JB["text"], custom, system_criterion=True) == guardrail_chat_body(req, JB["text"], custom)
     block = body["messages"][-1]
     assert block["role"] == "user" and body["messages"][:-1] == req["messages"] and body["temperature"] == 0
     assert block["content"].startswith("<guardian><no-think>") and f"### Criteria: {JB['text']}" in block["content"]
