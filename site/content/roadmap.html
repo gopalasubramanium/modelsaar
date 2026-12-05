@@ -1,67 +1,32 @@
 <section aria-labelledby="rm-title">
-  <h1 id="rm-title">Roadmap and status</h1>
-  <p class="lede">Where ModelSaar is today, what the next step is, and what is planned but not implemented. Nothing in the "planned" list is available now.</p>
+  <h1 id="rm-title">Product roadmap</h1>
+  <p class="lede">A search can run, the page reader can fail, and an assistant can still give you a confident answer. The next step for ModelSaar is to show which parts of that answer you can check.</p>
+  <p><strong>Available today in <a href="{{ facts.STABLE_RELEASE_URL }}">{{ facts.STABLE_TAG }}</a>.</strong> Connect your app once. The router chooses among eligible models, can use trial results for research tasks, and explains each decision in the <a href="{{ href('/docs/admin-console/') }}">admin console</a>.</p>
+  <p>Priorities reviewed 6 December 2026. The milestones below are proposed. Each has a test that will determine whether it ships.</p>
 </section>
-
-<section aria-labelledby="now-title">
-  <h2 id="now-title">Current stable release</h2>
-  <ul>
-    <li><strong>Implemented and tested:</strong> OpenAI-compatible gateway (chat completions with streaming, models, embeddings, health), Ollama and generic OpenAI-compatible adapters, three-state capability evidence with probes and fingerprints, deterministic routing with profiles and aliases, session and tool-call continuity, admission control with memory budgets, decision records, an admin console that explains them, the CLI, client configuration generators, an evaluation harness with sandboxed scoring, and a fault-injection test suite ({{ facts.TEST_COUNTS.total }} tests at the built revision, including the independent reviewer's {{ facts.TEST_COUNTS.reviewer }} contract checks kept verbatim; the {{ facts.TEST_COUNTS.sandbox }} sandbox tests need an isolation backend and are skipped where none exists).</li>
-    <li><strong>Exercised live:</strong> discovery, probes, routing, streaming, tool calls, tool-result continuity, session pinning and the measured-routing evaluation on an ASUS GX10: a three-model run against Ollama 0.32.13 (2026-10-11, historical) and, under one frozen contract at the current revision, runs with four models (Ollama 0.40.3, accepted), five and all eight installed generative models (Ollama 0.40.5) in October 2026 (<a href="{{ href('/benchmarks/') }}">Benchmarks</a>).</li>
-    <li><strong>Review status (precise):</strong> an independent review of the first public revision (<code>1122e1f</code>) produced 18 grouped findings, addressed on the hardening branch with regression tests (<a href="{{ href('/docs/review-2026-10-11/') }}">F01–F18</a>). A second independent review of that branch (<code>80276bb</code>) reproduced 11 further contract failures and 6 launcher/installer observations (R1–R8; occupancy after stream/probe timeouts, resident-memory accounting, embedding identity anchoring, stream validation, the beginner path, evaluator isolation/scoring/resume, publication guards). Those were corrected on 2026-10-12 and the reviewer's own tests pass and are part of the suite; F04, F08, F10, F13, F14 and F17 were reopened and re-closed by that pass. A third independent review of the corrected revision (2026-10-12) reproduced five further edge conditions (failed residency query, refused-connection residency, stream terminal ordering, evaluator probe admission, checkpoint alternatives); they were closed in the alpha pass and the reviewer's tests are in the suite. Those three independent reviews covered <code>1122e1f</code>, <code>80276bb</code> and <code>5cb7443</code>; the hardening was accepted and merged on 2026-10-13 (PR #1). Later changes — the website (PR #2), the isolated installer (PR #3), Odysseus <code>session_id</code>/<code>cache_prompt</code> compatibility (PR #4), the atomic environment switch (PR #5) and one-command upgrades (PR #6, merged 2026-10-14) — were verified by the project's own test suite and CI (including the installer cases against a real systemd user service on x86_64 and arm64) and by live checks on the owner's hardware, <strong>not by an independent reviewer</strong>. The installer pinned <code>cf56cdd</code> for that October run.</li>
-    <li><strong>Owner-reported:</strong> Odysseus chat through ModelSaar on the GX10 is working, reported by the owner on 2026-10-14. That is use reported in conversation, not a workflow recorded by the project; it does not cover tool, vision, streaming or agent workflows through Odysseus.</li>
-    <li><strong>Earlier pre-release <a href="{{ facts.RC_RELEASE_URL }}">{{ facts.RC_TAG }}</a> (historical; its features are part of {{ facts.STABLE_TAG }} and remain opt-in and experimental):</strong> decision-model support merged on 2026-10-28 — <code>POST /v1/decisions</code> and the classifier's <code>mode: decision</code> (Ollama's System One API: nimble, clef, laya) — plus, since {{ facts.RC_TAG }} (2026-10-29), a <code>continuation</code> capability probe for agentic clients that replay <code>reasoning_content</code> and a corrected <code>422</code> remedy. Fixture-tested in CI, exercised once live with three requests, and both real clients (Odysseus, Open WebUI) completed one request each against {{ facts.RC1_TAG }}; try it from GitHub at the pinned tag, separately from a stable installation: <a href="{{ href('/preview/decision-models/') }}">Release candidate: decision models</a>. The current installer includes both features.</li>
-    <li><strong>Version {{ facts.STABLE_TAG }}:</strong> The installer pins <code>{{ facts.STABLE_COMMIT[:12] }}</code>. Read the <a href="{{ href('/docs/releases/' + facts.STABLE_TAG + '/') }}">release notes</a> for upgrade behaviour and rollout checks.{{ '' if facts.SOURCE_IS_RELEASED else ' Version ' + facts.SOURCE_VERSION + ' (' + facts.SOURCE_ADDS + ') is being released: <a href="' + href(facts.SOURCE_NOTES_PATH) + '">its notes</a>.' }} The <a href="{{ href('/docs/roadmap-matrix/') }}">acceptance matrix</a> records the hardware and scope of the live tests.</li>
-    <li><strong>Evaluation on macOS:</strong> the macOS code-evaluation sandbox remains opt-in (<code>MODELSAAR_MACOS_SANDBOX=verify</code>). </li>
-  </ul>
+<section id="now" aria-labelledby="first-title">
+  <h2 id="first-title">Now · See what supports an answer</h2>
+  <p>Open a research request and follow a factual claim back to the passage that supports it. See when the source was read, where accounts disagree, and where the assistant had only a snippet. Start with Hermes, then bring the same format to Open WebUI.</p>
+  <p><strong>Release target.</strong> On 100 held-out questions, aim to cite at least 90% of material claims on answerable cases, with at least 95% of cited claims supported. Publish missed claims, abstentions and failed retrievals alongside successes.</p>
 </section>
-
-<section aria-labelledby="done-title">
-  <h2 id="done-title">Done since the alpha (2026-10-13 → 2026-10-14)</h2>
-  <ul>
-    <li>Hardening accepted and merged (PR #1); website and creator credits published (PR #2); this site is served from the <code>gh-pages</code> output branch with a recorded build identity.</li>
-    <li>One-line installer rebuilt for externally managed Python (PR #3), atomic environment switch with the previous environment retained (PR #5), and one-command upgrades that manage an existing Linux user service, verify the running revision and roll back a replacement that does not start (PR #6). The installer cases run in CI against a real systemd user unit on x86_64 and arm64.</li>
-    <li>Gateway-owned <code>session_id</code> / <code>cache_prompt</code> contract for llama.cpp-style clients (PR #4); the owner's GX10 was upgraded to <code>cf56cdd</code> with its configuration, keys and service preserved.</li>
-    <li>Website layout repair (command blocks, diagram) with rendered-layout checks at six widths, both themes, text enlargement and reflow.</li>
-  </ul>
+<section id="next" aria-labelledby="next-title">
+  <h2 id="next-title">Next · Try the alternative before switching</h2>
+  <div class="two"><div><h3>Compare two routes on the same job</h3>
+  <p>Replay a consented example with recorded tool results. Find out whether a smaller model could have reached the same answer, how long it took, and what it cost. Compare 200 paired tasks before changing a default.</p></div>
+  <div><h3>Take your checks to another machine</h3>
+  <p>Run a portable check after changing a model, engine or context setting. See which chat, streaming and tool workflows still work. Publish real inference coverage separately from installation checks for Linux, macOS and Windows.</p></div></div>
 </section>
-
-<section aria-labelledby="next-title">
-  <h2 id="next-title">Next</h2>
-  <ol>
-    <li><strong>Measured Routing Quality</strong> — <em>completed in October 2026</em>: Stage A (identity and capability baseline), Stage B (four-model accepted run, five-model cross-runtime run) and Stage C (all eight models) with separate calibration and held-out splits and fixed-model, rule, random and oracle baselines; evidence under <code>docs/live-runs/</code> and a summary on <a href="{{ href('/benchmarks/') }}">Benchmarks</a>. The plan's optional classifier comparison ran on 2026-10-25 with one configuration, which failed its predeclared timeout criteria and stays off — not a causal on-versus-off result (cross-runtime reference; same-session off twin compromised); see <a href="{{ href('/benchmarks/') }}">Benchmarks</a>. A follow-up compared 400 and 1,600 output tokens across the 19 previously flagged cases. <a href="{{ facts.REPO_URL }}/blob/{{ site.commit }}/docs/live-runs/2026-12-05-reasoning-budget/README.md">Paired results</a>.</li>
-    <li>One real client workflow recorded end to end by the project with its decision records (Odysseus is owner-reported working; Open WebUI is the quickest to record), then the others.</li>
-    <li>Extend the published vLLM and llama.cpp hardware checks to additional model and accelerator combinations.</li>
-  </ol>
+<section id="later" aria-labelledby="later-title">
+  <h2 id="later-title">Later · Route a whole job within your limits</h2>
+  <p><strong>Budget a multi-step job.</strong> Keep private extraction on a laptop, use an approved GPU for comparison, and finish within one deadline. Test what happens when a worker goes offline before making this a default.</p>
+  <p><strong>Pick the next useful test.</strong> When two models tie on sparse evidence, suggest the test most likely to settle the choice. Compare the number of trials needed on two independent installations. Sharing results would be opt-in.</p>
 </section>
-
-<section aria-labelledby="later-title">
-  <h2 id="later-title">New in 0.2</h2>
-  <p>These are in {{ facts.STABLE_TAG }} and in the pinned installer. They are additive or opt-in, and their evidence is scripted fixture backends over real HTTP plus wire checks with the official <code>openai</code> and <code>anthropic</code> SDKs. The hardware checks include both translations, stored Responses, real audio input and OCR, runtime token counts, model lifecycle, voting, two-host routing and learning. The <a href="{{ href('/docs/roadmap-matrix/') }}">matrix</a> gives the runtime and scope for each.</p>
-  <ul>
-    <li>Responses API (stateless subset) and Anthropic Messages as fail-closed translations onto the chat path.</li>
-    <li>Exact chat-template token counts and served-context detection for vLLM and llama.cpp; served-context options for Ollama.</li>
-    <li>Managed model lifecycle (explicit load/unload under leases and locks, opt-in per backend); llama-swap residency and per-model unload.</li>
-    <li>Guardrail verdicts and OCR recognition as separate results; audio input with an <code>audio_in</code> probe; image/audio embedding items through vLLM's chat-style embeddings request.</li>
-    <li>Cascades (structural escalation, opt-in per alias) and adaptive learning from outcomes (opt-in, versioned, holdout-gated, reversible).</li>
-    <li>Stateful Responses through an opt-in local response store; inline video input and video embedding items on vLLM's documented forms; an optional OCR layout stage that calls a layout service you run; bounded ensembles over closed choices; replica scheduling across hosts.</li>
-    <li>An optional LLM-judge pass as a separate report with identity, bias and cost disclosed.</li>
-  </ul>
-  <p>Read the <a href="{{ href('/docs/protocols/') }}">protocol guide</a>, <a href="{{ href('/docs/pipelines/') }}">guardrail and OCR guide</a>, <a href="{{ href('/docs/lifecycle/') }}">model lifecycle guide</a> and <a href="{{ href('/docs/cascades-and-learning/') }}">routing policy guide</a> for configuration and examples. The <a href="{{ href('/docs/roadmap-matrix/') }}">acceptance matrix</a> records production verification of the pinned installer, authenticated chat and both client protocols on the GX10.</p>
-  <h2 id="dev-title">Routing and operator tools in {{ facts.STABLE_TAG }}</h2>
-  <ul>
-    <li>Automatic eviction in an opted-in pool. A lease held under another name for the same model protects it from eviction.</li>
-    <li>Native image and audio embeddings on supported Ollama models. A single text, image and audio batch ran on the GX10.</li>
-    <li>Pool memory budgets that count a resident model at what the runtime reports (Ollama <code>/api/ps</code>) instead of a weights-file estimate, with conservative fallbacks for models that are not loaded.</li>
-    <li>Ollama request fields decided by documentation or by a measurement tied to a version: <code>logprobs</code> on Ollama 0.40.16 and later, refused on older or unknown versions.</li>
-    <li>A served context below a configured one caps routing; a probe that checks the token estimate against the runtime's own counts.</li>
-    <li>Two operator commands: <code>modelsaar sandbox check</code> (is model-written code really isolated on this host?) and <code>modelsaar measurements</code> (which quality evidence routing has, and how thin it is).</li>
-  </ul>
-  <p>The <a href="{{ href('/docs/roadmap-matrix/') }}">acceptance matrix</a> links each feature to its tests and hardware evidence.</p>
-  <h2 id="planned-title">Expanded roadmap</h2>
-  <p>Version 0.3.0 adds caller-owned conversations, hosted tools from an operator catalogue, bounded free-text ensembles, gateway-side page layout, controlled model downloads and eviction, and placement and recoverable jobs across configured workers. See the <a href="{{ href('/docs/roadmap-expanded/') }}">expanded roadmap</a> for each feature’s operating limits and evidence.</p>
-  <ul>
-    <li>Still blocked by the runtime: video through Ollama (its OpenAI layer documents no video parts and its native embedding request lists text, image and audio only).</li>
-  </ul>
-  <p>The repository's <a href="{{ href('/docs/roadmap-detail/') }}">roadmap file</a> is the source for this list; the <a href="{{ href('/docs/changelog/') }}">changelog</a> records what actually landed, and <a href="{{ href('/docs/backlog-post-alpha/') }}">the post-alpha backlog</a> lists what the alpha deliberately leaves unverified or disabled (macOS code-execution sandbox, real-client walkthroughs, a live run under the current scorer).</p>
+<section aria-labelledby="portability-title">
+  <h2 id="portability-title">Research track · Take a working workflow with you</h2>
+  <p>Imagine moving invoice extraction from a laptop to a different GPU server. Bring the checks for the total, currency and source page, then see whether another model meets them. The proposed experiment asks an independent operator to reproduce three workflows on an engine the developers held out. It depends on the research, replay and compatibility milestones above.</p>
+</section>
+<section aria-labelledby="proof-title">
+  <h2 id="proof-title">How to follow or influence the work</h2>
+  <p>The <a href="{{ href('/docs/roadmap-detail/') }}">full plan and research</a> names the alternatives studied, dependencies, comparison methods and targets. The <a href="{{ href('/docs/roadmap-matrix/') }}">delivery matrix</a> records what has shipped and on which hardware it ran.</p>
+  <p>Have a workflow that should shape the next release? <a href="{{ facts.REPO_URL }}/issues">Describe it on GitHub</a> with your app, backend and an example of what a good result looks like. A synthetic prompt is enough.</p>
 </section>

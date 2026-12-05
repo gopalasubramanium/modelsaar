@@ -298,8 +298,8 @@ DOC_PAGES = [
     ("docs/releases/v1.0.0.md", "/docs/releases/v1.0.0/", "ModelSaar 1.0", "Supported platforms, routing changes, compatibility and upgrade instructions."),
     ("docs/releases/v0.3.0.md", "/docs/releases/v0.3.0/", "Release notes: 0.3.0", "ModelSaar 0.3.0 features, hardware checks, upgrade behaviour and rollback."),
     ("docs/releases/v0.2.0.md", "/docs/releases/v0.2.0/", "Release notes: 0.2.0", "What ModelSaar 0.2.0 adds, how to upgrade and roll back, and what was and was not verified."),
-    ("docs/roadmap-expanded.md", "/docs/roadmap-expanded/", "Expanded roadmap", "The features delivered in 0.3.0, their configuration, hardware checks and operating limits."),
-    ("docs/roadmap.md", "/docs/roadmap-detail/", "Roadmap (repository)", "Planned work as recorded in the repository."),
+    ("docs/roadmap-expanded.md", "/docs/roadmap-expanded/", "0.3 delivery record", "The features delivered in 0.3.0, their configuration, hardware checks and operating limits."),
+    ("docs/roadmap.md", "/docs/roadmap-detail/", "Product plan and research", "Milestones, release targets, dependencies and the research behind the product direction."),
     ("docs/plans/measured-routing-quality.md", "/docs/plans/measured-routing-quality/", "Plan: Measured Routing Quality", "The measured-routing milestone, completed in October 2026: the current revision's routing evaluated on the GX10 with separate calibration and held-out splits and fixed-model, rule, random and oracle baselines; the optional classifier comparison was run once on 2026-10-25 — the tested configuration failed its timeout criteria and stays off (not a causal on-versus-off result)."),
     ("docs/release.md", "/docs/release/", "Release process and readiness", "How releases are built, published, verified and rolled back."),
     ("docs/clients/open-webui.md", "/docs/clients/open-webui/", "Open WebUI", "Connecting Open WebUI to ModelSaar."),
@@ -338,13 +338,13 @@ def build(site: Site) -> None:
     # ---- top-level pages (hand-written fragments) -------------------------------
     site.add("/", "ModelSaar — one address for your local AI", facts.TAGLINE_LONG, render_fragment(site, "home.html"), is_home=True, main_class="home", jsonld=facts.jsonld_home(site.url, site.commit), lastmod=git_lastmod(SITE / "content/home.html"))
     pages = [
-        ("/get-started/", "Get started", "Prerequisites, installation, first request and client connection for ModelSaar on macOS, Linux and WSL.", "get-started.html"),
+        ("/get-started/", "Get started", "Install ModelSaar on Linux, macOS or Windows and connect your first app.", "get-started.html"),
         ("/how-it-works/", "How it works", "How ModelSaar turns a chat request into a routing decision: requirements, hard filters, evidence-based ranking, continuity and the decision record.", "how-it-works.html"),
         ("/integrations/", "Integrations", "Which clients and inference backends ModelSaar supports, and what kind of evidence backs each claim.", "integrations.html"),
         ("/benchmarks/", "Benchmarks and evidence", "Methodology, actual results and limitations of the ModelSaar evaluation, with links to the raw per-request records.", "benchmarks.html"),
         ("/privacy/", "Privacy", "What the ModelSaar gateway does with your requests, and what this website collects (nothing beyond the host's access logs).", "privacy.html"),
-        ("/roadmap/", "Roadmap and status", "Current status of ModelSaar and clearly identified future work.", "roadmap.html"),
-        ("/preview/decision-models/", "Release candidate: decision models", "Decision-model requests, classifier configuration and live checks, including reproduction instructions for the historical release candidate.", "preview-decision-models.html"),
+        ("/roadmap/", "Product roadmap", "Priorities after 1.1, starting with cited research, route replay and portable compatibility checks.", "roadmap.html"),
+        ("/preview/decision-models/", "Decision models and their original trials", "Decision-model requests, classifier configuration and live checks, including reproduction instructions for the historical release candidate.", "preview-decision-models.html"),
         ("/docs/", "Documentation", "ModelSaar documentation: installation, configuration, routing, API, operations, evaluation, clients.", "docs-index.html"),
     ]
     for path, title, desc, frag in pages:

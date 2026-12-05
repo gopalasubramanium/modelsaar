@@ -14,7 +14,7 @@ modelsaar demo                    # simulated models, clearly labelled; prints a
 
 [Run it on your own models in five minutes](#try-it-on-your-own-models) ·
 [one real routing decision](#one-real-request) · [what's new in 1.1](docs/releases/v1.1.0.md) ·
-[website](https://modelsaar.com) · [documentation](#documentation)
+[product roadmap](https://modelsaar.com/roadmap/) · [website](https://modelsaar.com) · [documentation](#documentation)
 
 [![ci](https://github.com/gopalasubramanium/modelsaar/actions/workflows/ci.yml/badge.svg)](https://github.com/gopalasubramanium/modelsaar/actions/workflows/ci.yml)
 [ModelSaar 1.1.0](https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.1.0) · Apache-2.0 · Linux, macOS, Windows
@@ -388,34 +388,9 @@ replica scheduling and `modelsaar learn` ([cascades and learning](docs/cascades-
 `modelsaar judge` ([evaluation](docs/evaluation.md)). All of it is additive or opt-in: a 0.1 configuration
 runs unchanged. One table gives the evidence level of every item: [docs/roadmap-matrix.md](docs/roadmap-matrix.md).
 
-### Release candidate: decision models (`v0.1.0-rc.2`; opt-in, experimental — not a stable release)
+### Decision models
 
-`POST /v1/decisions` (typed questions answered by a decision model such as Ollama's `nimble`, `clef` or
-`laya` through its native `/v1/systemone` API) and the routing classifier's `mode: decision` were merged on
-`main` at commit `6075cdcf3b0952d4213a7899438f5fe546e95d19` and are available as the GitHub pre-releases
-**`v0.1.0-rc.2`** (https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.1.0-rc.2 — rc.1 plus the
-`continuation` capability probe, `modelsaar probe <id> --which continuation`, and a corrected `422` remedy)
-and `v0.1.0-rc.1` (unchanged). They are fixture-tested in CI and were exercised once live with three
-requests (`docs/live-runs/2026-10-28-decision-preview-smoke/`); nothing about answer quality or routing
-benefit is claimed. The continuation probe establishes protocol acceptance of `reasoning_content` in the
-assistant history, not semantic continuity; it was run live once from `v0.1.0-rc.2` against `ollama/qwen3.8:latest`
-(Ollama 0.40.5) and reported `supported` (`docs/live-runs/2026-10-29-rc2-continuation-probe/`; one deployment,
-no override, nothing about other models or a real client's follow-up turn). A candidate is GitHub-only: no PyPI package, no container image, and the package
-version stays `0.1.0` (`docs/release.md`, "GitHub-only pre-releases"). Stable releases since 0.2.0 include these features. To try the candidate side by side with a stable install, use the ordinary source install
-at the tag with its own home:
-
-```bash
-git clone https://github.com/gopalasubramanium/modelsaar.git modelsaar-preview && cd modelsaar-preview
-git checkout v0.1.0-rc.2
-python3 -m venv .venv && . .venv/bin/activate && pip install -e .
-export MODELSAAR_HOME=~/.modelsaar-preview        # separate config, keys and state
-modelsaar init --port 8485                         # or --endpoint http://host:11434 --type ollama
-modelsaar discover                                 # a decision model shows role "decision"
-modelsaar serve
-```
-
-Contract and limits: `docs/routing.md` ("Decisions"); classifier configuration: `docs/extending.md`;
-the web page with the tester instructions and the smoke-test record: https://modelsaar.com/preview/decision-models/.
+The stable installer includes the decisions API and opt-in classifier. See the [decision-model guide and archived trials](https://modelsaar.com/preview/decision-models/) for the request contract and reproduction instructions.
 
 ## Documentation
 
