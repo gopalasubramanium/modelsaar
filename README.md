@@ -250,14 +250,18 @@ Responses and Messages, stored Responses, a closed-choice vote, a cascade escala
 judge pass, a small calibration run with isolated code tasks, OCR recognition with a real GLM-OCR model,
 managed load / leased unload on a real Ollama, llama-swap per-model unload, exact llama.cpp token counts, `tool_choice` required/named
 and `logit_bias` on a real llama.cpp deployment, and least-loaded routing across two physical hosts.
-Fixture-tested only: the OCR layout stage, video input and multimodal embedding
-items on vLLM. A real Granite Guardian model passed four user and assistant scoring controls. These checks do not establish answer
-quality, speed or routing benefit.
+On the GX10, a real vLLM deployment identified the first and last colours of a synthetic video. A second
+deployment returned a 2,048-dimensional embedding for that clip. An external layout detector and GLM-OCR
+read all four lines of a synthetic two-column page. Granite Guardian passed four user and assistant
+scoring controls. These checks cover the specified models and inputs. Representative-document accuracy,
+retrieval quality and performance on user traffic remain unmeasured.
+[Video and embeddings](docs/live-runs/2026-12-05-gateway-capabilities/README.md#native-video-inference-and-video-embeddings-on-vllm)
+· [Layout and recognition](docs/live-runs/2026-12-05-gateway-capabilities/README.md#reading-a-two-column-document-with-an-external-detector).
 
-**Code evaluation.** Model-written code runs only inside bubblewrap or Docker (macOS `sandbox-exec` stays
-disabled until verified); with neither, code tasks are skipped and reported, never run on the host.
-*(unreleased)* `modelsaar sandbox check` verifies the isolation on your host and prints the one command
-that enables it; the gateway installs and pulls nothing itself.
+**Code evaluation.** The harness executes model-written code inside bubblewrap, Docker or the opt-in
+macOS `sandbox-exec` backend. It reports code tasks as skipped when no verified isolation backend is
+available. In development builds, `modelsaar sandbox check` checks the current host and prints the
+activation command when available. [Mac isolation test](docs/live-runs/2026-12-05-gateway-capabilities/README.md#code-evaluation-on-the-mac).
 
 **Quality numbers.** Catalogue priors are hypotheses. `modelsaar eval --mode live --save-measurements`
 replaces them with measurements on your hardware, per deployment fingerprint. *(unreleased)*
