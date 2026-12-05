@@ -479,13 +479,35 @@ class ResponsesStreamTranslator:
         if not self.msg or self.msg.get("status") == "completed":
             return []
         it = self.msg
-        part = it["content"][0]
         it["status"] = "completed"
-        return [
-            self._ev("response.output_text.done", item_id=it["id"], output_index=self.msg_index, content_index=0, text=part["text"]),
-            self._ev("response.content_part.done", item_id=it["id"], output_index=self.msg_index, content_index=0, part=part),
-            self._ev("response.output_item.done", output_index=self.msg_index, item=it),
-        ]
+        events = []
+        for index, part in enumerate(it["content"]):
+            field = "refusal" if part["type"] == "refusal" else "text"
+            where = {"item_id": it["id"], "output_index": self.msg_index, "content_index": index}
+            events.append(self._ev(f"response.{part['type']}.done", **where, **{field: part[field]}))
+            events.append(self._ev("response.content_part.done", **where, part=part))
+        events.append(self._ev("response.output_item.done", output_index=self.msg_index, item=it))
+        return events
+
+    def _message_delta(self, kind: str, field: str, value: str) -> list[bytes]:
+        events = self._close_reasoning()
+        if self.msg is None or self.msg["status"] == "completed":
+            self.msg = {"id": _rid("msg"), "type": "message", "role": "assistant", "status": "in_progress", "content": []}
+            self.msg_index = len(self.items)
+            self.items.append(self.msg)
+            events.append(self._ev("response.output_item.added", output_index=self.msg_index, item=self.msg))
+        parts = self.msg["content"]
+        index = next((i for i, part in enumerate(parts) if part["type"] == kind), len(parts))
+        where = {"item_id": self.msg["id"], "output_index": self.msg_index, "content_index": index}
+        if index == len(parts):
+            part = {"type": kind, field: ""}
+            if kind == "output_text":
+                part["annotations"] = []
+            parts.append(part)
+            events.append(self._ev("response.content_part.added", **where, part=part))
+        parts[index][field] += value
+        events.append(self._ev(f"response.{kind}.delta", **where, delta=value))
+        return events
 
     def _close_calls(self) -> list[bytes]:
         out: list[bytes] = []
@@ -515,15 +537,10 @@ class ResponsesStreamTranslator:
                 out.append(self._ev("response.reasoning_text.delta", item_id=self.reasoning["id"], output_index=self.reasoning_index, content_index=0, delta=rc))
             text = delta.get("content")
             if isinstance(text, str) and text:
-                out += self._close_reasoning()
-                if self.msg is None:
-                    self.msg = {"id": _rid("msg"), "type": "message", "role": "assistant", "status": "in_progress", "content": [{"type": "output_text", "text": "", "annotations": []}]}
-                    self.msg_index = len(self.items)
-                    self.items.append(self.msg)
-                    out.append(self._ev("response.output_item.added", output_index=self.msg_index, item={**self.msg, "content": []}))
-                    out.append(self._ev("response.content_part.added", item_id=self.msg["id"], output_index=self.msg_index, content_index=0, part={"type": "output_text", "text": "", "annotations": []}))
-                self.msg["content"][0]["text"] += text
-                out.append(self._ev("response.output_text.delta", item_id=self.msg["id"], output_index=self.msg_index, content_index=0, delta=text))
+                out += self._message_delta("output_text", "text", text)
+            refusal = delta.get("refusal")
+            if isinstance(refusal, str) and refusal:
+                out += self._message_delta("refusal", "refusal", refusal)
             for tc in delta.get("tool_calls") or []:
                 if not isinstance(tc, dict):
                     continue
