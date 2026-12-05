@@ -73,8 +73,7 @@ learning:
 fingerprint, the routing task label, one boolean, a source tag, a timestamp. No prompt, answer, tool
 argument or caller identity.
 
-* `POST /v1/feedback {"request_id": "req_…", "success": true|false}` — the client's verdict for a request the
-  gateway answered. Free text is rejected.
+* `POST /v1/feedback {"request_id": "req_…", "success": true|false}` — the originating client’s verdict for a completed request. An opt-in decision record includes a caller proof unique to that request and the model fingerprint captured at dispatch. Feedback received after a model changes still belongs to the original fingerprint. Older records without this evidence cannot receive feedback. Free text is rejected.
 * A structural failure the gateway observed itself (bad envelope, truncated/failed/timed-out stream) is
   recorded as a failure. **A successful HTTP response is not recorded as a success.**
 

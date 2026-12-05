@@ -903,10 +903,9 @@ class Router:
         if self.cfg.learning.enabled and dec.chosen and dec.endpoint in ("chat", "responses", "messages"):
             from ..learning import STRUCTURAL_FAILURES
 
-            if dec.outcome in STRUCTURAL_FAILURES:
-                dep = self.registry.get(dec.chosen)
-                if dep is not None:
-                    self.learning.record(dec.request_id, dep, str(dec.requirements.get("primary_task") or "conversation"), False, "structural_failure")
+            if dec.outcome in STRUCTURAL_FAILURES and dec.served_fingerprint:
+                task = str(dec.requirements.get("primary_task") or "conversation")
+                self.learning.record(dec.request_id, dec.chosen, dec.served_fingerprint, task, False, "structural_failure")
 
     # ------------------------------------------------------------------ #
     async def route_embeddings(self, body: dict[str, Any], caller_id: str) -> Decision:

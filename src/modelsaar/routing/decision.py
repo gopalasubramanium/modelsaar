@@ -23,6 +23,8 @@ class Decision:
     remedies: list[str] = field(default_factory=list)
     candidates: list[dict[str, Any]] = field(default_factory=list)
     chosen: str | None = None
+    served_fingerprint: str = ""
+    feedback_binding: str = ""
     evidence: str = ""
     classifier: dict[str, Any] = field(default_factory=dict)
     affinity: dict[str, Any] = field(default_factory=dict)
@@ -66,6 +68,7 @@ class Decision:
             "remedies": self.remedies,
             "candidates": self.candidates,
             "chosen": self.chosen,
+            **({"served_fingerprint": self.served_fingerprint, "feedback_binding": self.feedback_binding} if self.feedback_binding else {}),
             "evidence": self.evidence,
             "classifier": self.classifier,
             "affinity": self.affinity,
