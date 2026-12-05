@@ -26,7 +26,7 @@ A conversation is an ordered list of *items* — the same item shapes ``POST /v1
   size of exactly those bytes, and those bytes are what is stored.
 
 This is **content at rest** (prompts, answers, tool arguments and results) in the gateway's state database,
-which is why it is opt-in, time-limited and deletable. Not provided: background runs, hosted tools, items
+which is why it is opt-in, time-limited and deletable. Not provided: background runs, items
 of types the Responses translation cannot replay (files, audio, encrypted reasoning).
 """
 
@@ -41,6 +41,7 @@ from contextlib import contextmanager
 from typing import Any
 
 from .config import ConversationsConfig
+from .protocol.responses import HOSTED_ITEM_PREFIX, HOSTED_ITEM_TYPES
 from .store import Store
 
 _SCHEMA = """
@@ -53,8 +54,9 @@ CREATE INDEX IF NOT EXISTS conversation_items_conv ON conversation_items (conver
 """
 
 # Item types that can be stored: exactly what the Responses translation can replay as chat history.
-REPLAYABLE = ("message", "function_call", "function_call_output")
-_PREFIX = {"message": "msg", "function_call": "fc", "function_call_output": "fco"}
+# Hosted tool items (hosted_tools.py) are replayable too: each carries its call and its result.
+REPLAYABLE = ("message", "function_call", "function_call_output", *HOSTED_ITEM_TYPES)
+_PREFIX = {"message": "msg", "function_call": "fc", "function_call_output": "fco", **HOSTED_ITEM_PREFIX}
 _ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 
@@ -167,7 +169,7 @@ class ConversationStore:
             if t not in REPLAYABLE:
                 raise ConversationError(
                     f"{loc}: item type {t!r} cannot be stored in a conversation (storable: {', '.join(REPLAYABLE)}; "
-                    "reasoning, files, audio and hosted-tool items are not replayed by this gateway)",
+                    "reasoning, files and audio items are not replayed by this gateway)",
                     400, "unsupported_conversation_item", loc,
                 )  # fmt: skip
             item = {k: v for k, v in it.items() if k not in ("id", "status")}

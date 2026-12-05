@@ -73,6 +73,18 @@ additive. Fixture-tested unless a live check is named.
   session hints are refused (`400 unsupported_routing_hint`). The deadline is wall clock: routing,
   admission waits and each upstream call run against what is left; a call cut in flight keeps an
   uncertain slot hold, and an eviction already started is never cancelled half-way.
+* **Hosted tools on the Responses API** (expanded roadmap E6; `docs/hosted-tools.md`): `hosted_tools`, off
+  by default. The gateway runs a catalogue the operator declares and loops to a final answer: `file_search`
+  over text the administrator registered (embedded through an `embeddings[]` alias), `modelsaar_http` —
+  a fixed method and URL template on an allow-listed host with validated scalar arguments, never following
+  a redirect — and `mcp` tools of servers on loopback addresses (Streamable HTTP, MCP 2025-06-18) from an
+  explicit allowlist. Per-key allowlists (an unknown tool and a tool the key may not use are refused
+  identically); limits on model turns, calls, wall clock and result bytes ending in an explicit
+  `incomplete`; a failed tool is reported to the model and in its item; every call audited (metadata;
+  content only with `security.log_prompts`); credentials from the environment only. Caller-executed
+  `function` tools work in the same request; hosted items replay in `input`, stored responses and
+  conversations. `modelsaar tools` (status, callers, documents, calls). Not offered: code interpreter,
+  shell, computer use, image generation, open web search.
 * **Opt-in model downloads** (expanded roadmap E3; `docs/lifecycle.md`): `lifecycle.allow_pull` with a
   `pull_allowlist`, off by default. `modelsaar lifecycle pull <backend> <model:tag>` (admin) asks the
   backend's runtime to download an exact allow-listed name; the gateway never fetches model data and never

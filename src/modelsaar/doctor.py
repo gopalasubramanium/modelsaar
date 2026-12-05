@@ -92,6 +92,24 @@ async def run_doctor(cfg: Config | None, cfg_error: str | None, path: Path) -> D
         rep.add("warn", "privacy", "security.log_prompts is enabled: raw prompts/responses will be logged", "disable unless debugging")
     if cfg.security.locality_mode == "allow_remote":
         rep.add("warn", "privacy", "locality_mode=allow_remote: remote/cloud-forwarded deployments are eligible")
+    ht = cfg.hosted_tools
+    if ht.enabled:
+        import os
+
+        names = ht.names()
+        rep.add("ok", "hosted tools", f"enabled: {len(names)} catalogue tool(s) ({', '.join(sorted(names)) or 'none'}); the gateway may connect to {', '.join(ht.allowed_hosts) or 'no host'} on behalf of a model")
+        if ht.default_tools:
+            rep.add("warn", "hosted tools", f"default_tools gives every API key {', '.join(ht.default_tools)}", "prefer per-key hosted_tools.access entries")
+        if not ht.default_tools and not ht.access:
+            rep.add("warn", "hosted tools", "no key may use any hosted tool (no access entries, no default_tools)", "add hosted_tools.access; `modelsaar tools callers` prints each key's caller id")
+        for t in (*ht.http, *ht.mcp):
+            for header, env in t.header_env.items():
+                if not os.environ.get(env):
+                    rep.add("warn", "hosted tools", f"tool {t.name}: environment variable {env} (header {header}) is not set in this environment", "set it where the gateway runs; calls fail with tool_misconfigured until then")
+        if any(t.method == "POST" for t in ht.http):
+            rep.add("warn", "hosted tools", "POST tools change state on the model's request: " + ", ".join(t.name for t in ht.http if t.method == "POST"), "allow them only for keys that should be able to do that")
+        if cfg.security.log_prompts:
+            rep.add("warn", "privacy", "hosted tool arguments and results are written to the audit (security.log_prompts)")
 
     # Backends
     for b in cfg.backends:

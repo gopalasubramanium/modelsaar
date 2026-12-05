@@ -10,7 +10,8 @@ the subset of ``POST /v1/responses`` that is fully described by the request itse
 * Everything that needs server-side state or a hosted tool is refused with a typed 400 *before* any
   backend is contacted: ``previous_response_id``, ``conversation``, ``store: true``, ``background``,
   ``include``, ``prompt`` templates, ``truncation: auto`` (the gateway never truncates history),
-  built-in tools (web search, file search, code interpreter, computer use, MCP, image generation),
+  built-in tools (web search, code interpreter, computer use, image generation — and file search and
+  MCP unless the operator enabled the hosted-tool catalogue; hosted_tools.py),
   ``item_reference`` items, file inputs and encrypted reasoning items.
 
 The translated request goes through exactly the same routing, eligibility, admission and
@@ -102,8 +103,10 @@ def _tools_to_chat(tools: Any) -> list[dict[str, Any]]:
         if not isinstance(t, dict) or t.get("type") != "function":
             kind = t.get("type") if isinstance(t, dict) else type(t).__name__
             raise _bad(
-                f"{loc}: tool type {kind!r} is a hosted/built-in tool; the gateway routes inference only and "
-                "executes no tools. Only client-executed `function` tools are supported",
+                f"{loc}: tool type {kind!r} is not offered by this gateway. Client-executed `function` tools are always "
+                "supported; hosted tools exist only as the operator's catalogue (file_search, modelsaar_http, mcp) and only "
+                "when hosted_tools.enabled is set (docs/hosted-tools.md). There is no code interpreter, shell, computer use, "
+                "image generation or open web search",
                 loc,
             )
         if not isinstance(t.get("name"), str) or not t["name"]:
@@ -127,6 +130,63 @@ def _tool_choice_to_chat(tc: Any) -> Any:
     raise _bad("tool_choice must be auto, none, required or {type: function, name}; hosted tool choices are not supported", "tool_choice")
 
 
+# --------------------------------------------------------------------------- #
+# Hosted tool items (opt-in hosted tools; hosted_tools.py)
+# --------------------------------------------------------------------------- #
+# A hosted call is one output item that carries the call AND its result. The model saw it as an
+# ordinary function call followed by a tool message; these helpers are the one definition of that
+# mapping, used while the loop runs and whenever the item is replayed as history (a later request's
+# `input`, a stored response, a conversation).
+HOSTED_ITEM_TYPES = ("file_search_call", "mcp_call", "modelsaar_http_call")
+HOSTED_ITEM_PREFIX = {"file_search_call": "fs", "mcp_call": "mcp", "modelsaar_http_call": "http"}
+
+
+def hosted_item_function(item: dict[str, Any]) -> str:
+    """The function name the model called for this item."""
+    t = item.get("type")
+    if t == "file_search_call":
+        return "file_search"
+    if t == "mcp_call":
+        return f"{item.get('server_label')}__{item.get('name')}"
+    return str(item.get("name"))
+
+
+def hosted_item_arguments(item: dict[str, Any]) -> str:
+    if item.get("type") == "file_search_call":
+        queries = item.get("queries") or [""]
+        return json.dumps({"query": queries[0]}, ensure_ascii=False)
+    return item.get("arguments") if isinstance(item.get("arguments"), str) else "{}"
+
+
+def hosted_item_text(item: dict[str, Any]) -> str:
+    """The tool message the model is given for this item: the result, or the error. Tool output is data."""
+    err = item.get("error")
+    if err:
+        return json.dumps({"error": err if isinstance(err, (str, dict)) else str(err)}, ensure_ascii=False)
+    if item.get("type") == "file_search_call":
+        results = [{"file": r.get("filename"), "score": r.get("score"), "text": r.get("text")} for r in item.get("results") or [] if isinstance(r, dict)]
+        return json.dumps({"results": results} if results else {"results": [], "note": "no matching passage in the registered documents"}, ensure_ascii=False)
+    out = item.get("output")
+    return out if isinstance(out, str) else ""
+
+
+def hosted_item_messages(item: dict[str, Any], loc: str = "item") -> tuple[dict[str, Any], dict[str, Any]]:
+    """(tool call, tool message) for one hosted item. Raises ProtocolError for a malformed item."""
+    t = item.get("type")
+    cid = item.get("call_id")
+    ok = isinstance(cid, str) and cid
+    if t == "file_search_call":
+        ok = ok and isinstance(item.get("queries"), list) and all(isinstance(q, str) for q in item["queries"]) and isinstance(item.get("results") or [], list)
+    elif t == "mcp_call":
+        ok = ok and isinstance(item.get("server_label"), str) and isinstance(item.get("name"), str) and isinstance(item.get("arguments"), str)
+    else:
+        ok = ok and isinstance(item.get("name"), str) and isinstance(item.get("arguments"), str)
+    if not ok or not isinstance(item.get("output") or "", str):
+        raise _bad(f"{loc}: {t} item is not one this gateway produced (call_id and its call fields are required)", loc, "invalid_request_error")
+    call = {"id": cid, "type": "function", "function": {"name": hosted_item_function(item), "arguments": hosted_item_arguments(item)}}
+    return call, {"role": "tool", "tool_call_id": cid, "content": hosted_item_text(item)}
+
+
 def input_as_items(inp: Any) -> list[dict[str, Any]]:
     """A request's ``input`` in item form (what a conversation stores): a bare string is one user message."""
     if isinstance(inp, str):
@@ -134,7 +194,7 @@ def input_as_items(inp: Any) -> list[dict[str, Any]]:
     return [dict(x) if isinstance(x, dict) else x for x in (inp or [])]
 
 
-def responses_to_chat(body: dict[str, Any], stateful: bool = False, conversations: bool = False) -> tuple[dict[str, Any], dict[str, Any]]:
+def responses_to_chat(body: dict[str, Any], stateful: bool = False, conversations: bool = False, hosted: bool = False) -> tuple[dict[str, Any], dict[str, Any]]:
     """Translate a Responses request into a chat-completions body. Raises ProtocolError (400) for
     anything outside the stateless contract. Returns ``(chat_body, ctx)``; ``ctx`` carries what the
     response object echoes back and the lossless translation notes."""
@@ -176,8 +236,11 @@ def responses_to_chat(body: dict[str, Any], stateful: bool = False, conversation
     if body.get("truncation") not in (None, "disabled"):
         raise _bad("truncation=auto is not supported: the gateway never truncates conversation history", "truncation")
     for k in ("top_logprobs", "max_tool_calls", "service_tier", "safety_identifier"):
-        if body.get(k) is not None:
+        if body.get(k) is not None and not (hosted and k == "max_tool_calls"):
             raise _bad(f"{k} is not supported on the Responses path", k)
+    mtc = body.get("max_tool_calls")
+    if mtc is not None and (not isinstance(mtc, int) or isinstance(mtc, bool) or mtc < 1):
+        raise _bad("max_tool_calls must be a positive integer", "max_tool_calls", "invalid_request_error")
 
     messages: list[dict[str, Any]] = []
     if body.get("instructions") is not None:
@@ -246,6 +309,19 @@ def responses_to_chat(body: dict[str, Any], stateful: bool = False, conversation
                 if not texts:
                     raise _bad(f"{loc}: reasoning item carries no reasoning_text content to replay", loc)
                 pending_reasoning = (pending_reasoning or "") + "".join(texts)
+            elif t in HOSTED_ITEM_TYPES and hosted:
+                # A hosted call this gateway ran earlier, replayed as the call and result the model saw.
+                call, tool_msg = hosted_item_messages(item, loc)
+                last = messages[-1] if messages else None
+                if last and last["role"] == "assistant":
+                    last.setdefault("tool_calls", []).append(call)
+                else:
+                    last = {"role": "assistant", "content": None, "tool_calls": [call]}
+                    messages.append(last)
+                if pending_reasoning is not None:
+                    last["reasoning_content"] = pending_reasoning
+                    pending_reasoning = None
+                messages.append(tool_msg)
             elif t == "item_reference":
                 raise _bad(f"{loc}: item_reference needs stored items; send the item itself", loc, "unsupported_stateful_feature")
             else:
@@ -324,6 +400,7 @@ def responses_to_chat(body: dict[str, Any], stateful: bool = False, conversation
         "text": {"format": fmt_echo},
         "reasoning": {"effort": (reasoning or {}).get("effort"), "summary": None},
         "user": body.get("user"),
+        "max_tool_calls": mtc,
     }
     return chat, ctx
 

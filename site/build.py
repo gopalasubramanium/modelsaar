@@ -287,6 +287,7 @@ DOC_PAGES = [
     ("docs/extending.md", "/docs/extending/", "Extending ModelSaar", "Adding backends, probes and clients."),
     ("docs/protocols.md", "/docs/protocols/", "Responses and Messages APIs", "Supported request and response fields for the OpenAI and Anthropic clients, including the optional local response store."),
     ("docs/pipelines.md", "/docs/pipelines/", "Guardrails, OCR and multimodal inputs", "Set up guardrail checks, document recognition and multimodal requests on compatible backends."),
+    ("docs/hosted-tools.md", "/docs/hosted-tools/", "Hosted tools (opt-in)", "The operator-declared tool catalogue on the Responses API: document search, fixed HTTP calls and local MCP servers, with per-key allowlists, limits and an audit."),
     ("docs/lifecycle.md", "/docs/lifecycle/", "Managed model lifecycle", "Load and unload models under leases and inspect which deployment is resident."),
     ("docs/cascades-and-learning.md", "/docs/cascades-and-learning/", "Cascades and adaptive learning", "Configure optional routing policies and review their activation and rollback rules."),
     ("docs/roadmap-matrix.md", "/docs/roadmap-matrix/", "Roadmap acceptance and live coverage", "Implementation and verification status for the gateway, client protocols, release artifacts and production rollout."),

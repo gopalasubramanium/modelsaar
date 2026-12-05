@@ -179,6 +179,8 @@ class FakeBackend:
         self.native_media_embed = False
         self.ps_fail = False  # /api/ps answers 500 (a transient failure of the residency query)
         self.ps_extra: list[dict[str, Any]] = []  # resident entries for models /api/tags does not list
+        self.script: list[Any] = []  # scripted chat answers, consumed in order (see _answer)
+        self.scripted_bodies: list[dict[str, Any]] = []  # the request bodies those answers were given for
         # Simulated registry for /api/pull: name -> {"digest": 64 hex, "layers": [bytes, ...], "delay_s": per
         # progress event, "error": text or None}. A finished pull adds the model to `models`.
         self.pullable: dict[str, dict[str, Any]] = {}
@@ -403,6 +405,12 @@ class FakeBackend:
     # ---------------------------------------------------------------- #
     def _answer(self, m: FakeModel, body: dict[str, Any]) -> dict[str, Any]:
         """Return {'content': str} or {'tool_calls': [...]}."""
+        if self.script:
+            # Scripted turns (hosted-tool loops): each chat request consumes the next entry — an answer,
+            # or a callable that is given the request body and returns one.
+            entry = self.script.pop(0)
+            self.scripted_bodies.append(json.loads(json.dumps(body)))
+            return entry(body) if callable(entry) else entry
         msgs = body.get("messages") or []
         last = msgs[-1] if msgs else {}
         text = ""

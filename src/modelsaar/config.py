@@ -621,6 +621,246 @@ class PipelinesConfig(StrictModel):
     free_text_ensemble: FreeTextEnsembleConfig = FreeTextEnsembleConfig()
 
 
+# --------------------------------------------------------------------------- #
+# Hosted tools (opt-in; docs/hosted-tools.md)
+# --------------------------------------------------------------------------- #
+_TOOL_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,39}")
+_PARAM_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,39}")
+_PLACEHOLDER = re.compile(r"\{([^{}]*)\}")
+_HEADER_NAME = re.compile(r"[A-Za-z][A-Za-z0-9-]{0,63}")
+_ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,127}")
+_FORBIDDEN_TOOL_HEADERS = frozenset({"host", "content-length", "transfer-encoding", "connection", "content-type", "accept", "mcp-session-id", "mcp-protocol-version"})
+RESERVED_TOOL_NAMES = frozenset({"file_search"})
+
+
+def _hostport(url: str) -> tuple[str, str]:
+    """(hostname, host:port with the scheme's default port made explicit) of an http(s) URL."""
+    from urllib.parse import urlsplit
+
+    parts = urlsplit(url)
+    host = (parts.hostname or "").lower()
+    port = parts.port or (443 if parts.scheme == "https" else 80)
+    return host, f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
+
+
+def _tool_url_problem(url: str) -> str | None:
+    from urllib.parse import urlsplit
+
+    try:
+        parts = urlsplit(url)
+        parts.port  # noqa: B018 - raises on a malformed port
+    except ValueError as e:
+        return f"not a valid URL ({e})"
+    if parts.scheme not in ("http", "https"):
+        return "must start with http:// or https://"
+    if not parts.hostname:
+        return "has no host"
+    if parts.username is not None or parts.password is not None:
+        return "must not carry credentials (use header_env)"
+    if parts.fragment:
+        return "must not have a fragment"
+    if "{" in parts.netloc or "}" in parts.netloc or "{" in parts.scheme:
+        return "placeholders are allowed in the path and in query values only; the scheme, host and port are fixed"
+    return None
+
+
+def _check_header_env(where: str, header_env: dict[str, str]) -> None:
+    for h, env in header_env.items():
+        if not _HEADER_NAME.fullmatch(h) or h.lower() in _FORBIDDEN_TOOL_HEADERS:
+            raise ValueError(f"{where}: header_env header {h!r} is not allowed")
+        if not _ENV_NAME.fullmatch(env):
+            raise ValueError(f"{where}: header_env[{h!r}] must name an environment variable (the value is read from the environment, never from this file)")
+
+
+class FileSearchTool(StrictModel):
+    """A local document set the operator registers (``modelsaar tools add-document``), searched by
+    similarity through an existing embeddings alias. Plain UTF-8 text only; nothing is fetched."""
+
+    name: str
+    description: str = Field(default="", max_length=1024)
+    embedding_alias: str
+    max_results: int = Field(default=5, ge=1, le=20)
+    chunk_chars: int = Field(default=1200, ge=200, le=8000)
+    chunk_overlap: int = Field(default=150, ge=0, le=2000)
+    max_documents: int = Field(default=200, ge=1, le=10000)
+    max_document_bytes: int = Field(default=1_048_576, ge=1024, le=16 * 1024 * 1024)
+    max_chunks: int = Field(default=5000, ge=1, le=50000)
+
+    @model_validator(mode="after")
+    def _check(self) -> FileSearchTool:
+        if self.chunk_overlap >= self.chunk_chars:
+            raise ValueError(f"hosted_tools.file_search[{self.name}]: chunk_overlap must be smaller than chunk_chars")
+        return self
+
+
+class HttpTool(StrictModel):
+    """One fixed HTTP call the model may ask for: a fixed method and URL template on an allow-listed
+    host, with declared scalar parameters. Path placeholders are percent-encoded; every other declared
+    parameter is sent as a query value (GET) or as the JSON body (POST). Redirects are never followed."""
+
+    name: str
+    description: str = Field(max_length=1024)
+    method: Literal["GET", "POST"] = "GET"
+    url: str
+    # JSON-schema subset: {"type": "object", "properties": {name: {"type": string|integer|number|boolean,
+    # "description", "enum", "maxLength", "minimum", "maximum"}}, "required": [...]}.
+    parameters: dict[str, Any] = Field(default_factory=lambda: {"type": "object", "properties": {}})
+    # Request headers whose VALUE is read from the named environment variable at call time (credentials
+    # for the tool's endpoint). Values never appear in the config, in a response, in the audit or in logs.
+    header_env: dict[str, str] = Field(default_factory=dict)
+    timeout_s: float = Field(default=10.0, gt=0, le=120)
+    max_response_bytes: int = Field(default=16384, ge=64, le=1_048_576)
+
+    @model_validator(mode="after")
+    def _check(self) -> HttpTool:
+        where = f"hosted_tools.http[{self.name}]"
+        problem = _tool_url_problem(self.url)
+        if problem:
+            raise ValueError(f"{where}: url {problem}")
+        p = self.parameters
+        if not isinstance(p, dict) or p.get("type") != "object" or not isinstance(p.get("properties", {}), dict) or set(p) - {"type", "properties", "required", "additionalProperties"}:
+            raise ValueError(f"{where}: parameters must be {{type: object, properties: {{...}}, required: [...]}}")
+        if p.get("additionalProperties") not in (None, False):
+            raise ValueError(f"{where}: parameters.additionalProperties must be false (undeclared arguments are always refused)")
+        props = p.get("properties", {})
+        for pname, spec in props.items():
+            if not _PARAM_NAME.fullmatch(str(pname)):
+                raise ValueError(f"{where}: parameter name {pname!r} is not allowed")
+            if not isinstance(spec, dict) or spec.get("type") not in ("string", "integer", "number", "boolean") or set(spec) - {"type", "description", "enum", "maxLength", "minimum", "maximum"}:
+                raise ValueError(f"{where}: parameter {pname!r} must be a scalar (string, integer, number, boolean) with optional description, enum, maxLength, minimum, maximum")
+            if "enum" in spec and (not isinstance(spec["enum"], list) or not spec["enum"] or any(isinstance(v, (dict, list)) or v is None for v in spec["enum"])):
+                raise ValueError(f"{where}: parameter {pname!r}: enum must be a non-empty list of scalars")
+        req = p.get("required", [])
+        if not isinstance(req, list) or any(r not in props for r in req):
+            raise ValueError(f"{where}: parameters.required must list declared parameters")
+        from urllib.parse import urlsplit
+
+        parts = urlsplit(self.url)
+        used = _PLACEHOLDER.findall(parts.path) + _PLACEHOLDER.findall(parts.query)
+        if "{" in _PLACEHOLDER.sub("", parts.path + parts.query) or "}" in _PLACEHOLDER.sub("", parts.path + parts.query):
+            raise ValueError(f"{where}: url has an unbalanced placeholder")
+        for ph in used:
+            if ph not in props:
+                raise ValueError(f"{where}: url placeholder {{{ph}}} is not a declared parameter")
+        for ph in _PLACEHOLDER.findall(parts.path):
+            if ph not in req:
+                raise ValueError(f"{where}: path placeholder {{{ph}}} must be a required parameter")
+        for piece in parts.query.split("&"):
+            key = piece.split("=", 1)[0]
+            if "{" in key:
+                raise ValueError(f"{where}: placeholders are allowed in query values, not in query names")
+        _check_header_env(where, self.header_env)
+        return self
+
+
+class McpTool(StrictModel):
+    """One MCP server on a local (loopback) address, spoken to over the Streamable HTTP transport, with an
+    explicit allowlist of its tool names. stdio servers are not supported: the gateway starts no processes."""
+
+    name: str  # the `server_label` on the wire
+    url: str
+    tools: tuple[str, ...]
+    header_env: dict[str, str] = Field(default_factory=dict)
+    timeout_s: float = Field(default=15.0, gt=0, le=120)
+    max_response_bytes: int = Field(default=16384, ge=64, le=1_048_576)
+
+    @model_validator(mode="after")
+    def _check(self) -> McpTool:
+        import ipaddress
+
+        where = f"hosted_tools.mcp[{self.name}]"
+        problem = _tool_url_problem(self.url) or ("must not contain placeholders" if "{" in self.url else None)
+        if problem:
+            raise ValueError(f"{where}: url {problem}")
+        host, _ = _hostport(self.url)
+        try:
+            local = ipaddress.ip_address(host).is_loopback
+        except ValueError:
+            local = host == "localhost"
+        if not local:
+            raise ValueError(f"{where}: MCP servers must be on a loopback address (127.0.0.0/8, ::1 or localhost); {host!r} is not")
+        if not self.tools:
+            raise ValueError(f"{where}: tools must list the MCP tool names this server may be asked for (nothing is offered by default)")
+        if len(set(self.tools)) != len(self.tools):
+            raise ValueError(f"{where}: tools lists a name more than once")
+        for t in self.tools:
+            if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", t) or len(self.name) + 2 + len(t) > 64:
+                raise ValueError(f"{where}: tool name {t!r} is not usable (letters, digits, _ and -; label and name together at most 62 characters)")
+        _check_header_env(where, self.header_env)
+        return self
+
+
+class ToolAccess(StrictModel):
+    """Which catalogue tools one API key may use. ``caller`` is the key's caller id (the first 12 hex
+    characters of the SHA-256 of the key — `modelsaar tools callers`), so no key appears in the config."""
+
+    caller: str
+    tools: tuple[str, ...]
+
+    @model_validator(mode="after")
+    def _check(self) -> ToolAccess:
+        if not re.fullmatch(r"[0-9a-f]{12}", self.caller):
+            raise ValueError("hosted_tools.access[].caller must be a caller id (12 lower-case hex characters; `modelsaar tools callers`)")
+        return self
+
+
+class HostedToolsConfig(StrictModel):
+    """Opt-in hosted tools on ``POST /v1/responses`` (hosted_tools.py; docs/hosted-tools.md). Off by default.
+
+    The catalogue below is everything that exists: a document search over text the operator registered,
+    fixed HTTP calls on allow-listed hosts, and tools of MCP servers on loopback addresses. There is no
+    code interpreter, shell, computer use, image generation or open web search, and a request can never
+    supply a URL, a host, a header or a command. A key can use a tool only if it is allowed to."""
+
+    enabled: bool = False
+    # Hard limits on one response.
+    max_steps: int = Field(default=4, ge=1, le=16)  # model turns
+    max_calls: int = Field(default=8, ge=1, le=64)  # hosted tool calls
+    deadline_s: float = Field(default=120.0, gt=0, le=3600)  # wall clock for tool work; checked before every step and call
+    max_result_bytes: int = Field(default=16384, ge=256, le=1_048_576)  # one tool result as handed to the model (UTF-8)
+    max_total_result_bytes: int = Field(default=65536, ge=256, le=8 * 1024 * 1024)
+    audit_max_rows: int = Field(default=10000, ge=100, le=1_000_000)
+    # Hosts (host or host:port) the http and mcp tools may connect to. Every tool URL must be on it.
+    allowed_hosts: tuple[str, ...] = ()
+    # Catalogue names every authenticated key may use (default: none), and per-key allowlists.
+    default_tools: tuple[str, ...] = ()
+    access: tuple[ToolAccess, ...] = ()
+    file_search: tuple[FileSearchTool, ...] = ()
+    http: tuple[HttpTool, ...] = ()
+    mcp: tuple[McpTool, ...] = ()
+
+    def names(self) -> dict[str, str]:
+        return {**{t.name: "file_search" for t in self.file_search}, **{t.name: "http" for t in self.http}, **{t.name: "mcp" for t in self.mcp}}
+
+    @model_validator(mode="after")
+    def _check(self) -> HostedToolsConfig:
+        all_names = [t.name for t in (*self.file_search, *self.http, *self.mcp)]
+        for n in all_names:
+            if not _TOOL_NAME.fullmatch(n) or n in RESERVED_TOOL_NAMES or "__" in n:
+                raise ValueError(f"hosted_tools: tool name {n!r} is not allowed (a letter, then letters, digits, _ or -; at most 40; not 'file_search'; no '__')")
+        if len(set(all_names)) != len(all_names):
+            raise ValueError("hosted_tools: tool names must be unique across file_search, http and mcp")
+        allowed = {h.lower() for h in self.allowed_hosts}
+        for t in (*self.http, *self.mcp):
+            host, hostport = _hostport(t.url)
+            if host not in allowed and f"[{host}]" not in allowed and hostport not in allowed:
+                raise ValueError(f"hosted_tools: the host of tool {t.name!r} ({hostport}) is not on hosted_tools.allowed_hosts")
+        known = set(all_names)
+        for n in (*self.default_tools, *(n for a in self.access for n in a.tools)):
+            if n not in known:
+                raise ValueError(f"hosted_tools: access names tool {n!r}, which is not in the catalogue")
+        callers = [a.caller for a in self.access]
+        if len(set(callers)) != len(callers):
+            raise ValueError("hosted_tools.access lists a caller more than once")
+        if self.max_result_bytes > self.max_total_result_bytes:
+            raise ValueError("hosted_tools.max_result_bytes cannot exceed max_total_result_bytes")
+        return self
+
+    def allowed_for(self, caller: str) -> frozenset[str]:
+        own = next((a.tools for a in self.access if a.caller == caller), ())
+        return frozenset((*self.default_tools, *own))
+
+
 class Config(StrictModel):
     version: int = CONFIG_VERSION
     server: ServerConfig = ServerConfig()
@@ -646,6 +886,7 @@ class Config(StrictModel):
     pipelines: PipelinesConfig = PipelinesConfig()
     learning: LearningConfig = LearningConfig()
     protocols: ProtocolsConfig = ProtocolsConfig()
+    hosted_tools: HostedToolsConfig = HostedToolsConfig()
 
     # Set by the loader; not part of the file.
     config_path: str | None = Field(default=None, exclude=True)
@@ -661,6 +902,11 @@ class Config(StrictModel):
         ids = [b.id for b in self.backends]
         if len(ids) != len(set(ids)):
             raise ValueError("backend ids must be unique")
+        contracts = {c.alias: c for c in self.embeddings}
+        for fs in self.hosted_tools.file_search:
+            c = contracts.get(fs.embedding_alias)
+            if c is None or "text" not in c.modalities:
+                raise ValueError(f"hosted_tools.file_search[{fs.name}]: embedding_alias {fs.embedding_alias!r} must be an embeddings[] alias that accepts text")
         pools = {p.id for p in self.resource_pools}
         workers = self.routing.cluster_workers
         if len(set(workers)) != len(workers) or set(workers) - set(ids):

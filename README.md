@@ -275,16 +275,23 @@ and reading order on clean pages), an optional pinned ONNX detector for labelled
 admin-only model downloads from a per-backend allowlist, and [cluster placement and recoverable jobs](docs/lifecycle.md#cluster-inference-jobs). Fixture-tested; the roadmap matrix says
 which of them the owner has also run on real models.
 
-**Not built yet — on the roadmap, not refused by design.** Hosted tools: [docs/roadmap-expanded.md](docs/roadmap-expanded.md) gives each a
-testable outcome and its place in the dependency order.
+Also built after 0.2.0, off by default: [hosted tools](docs/hosted-tools.md) on the Responses API — a
+catalogue the operator declares (document search over registered text, fixed HTTP calls on allow-listed
+hosts, tools of MCP servers on loopback addresses) with per-key allowlists, hard limits and an audit.
+Fixture-tested with a scripted model; no real model has run a tool loop yet.
+
+**Not built, and not planned as such:** a code interpreter, a shell, computer use, image generation and
+open web search. [docs/roadmap-expanded.md](docs/roadmap-expanded.md) records what each expanded-roadmap
+item delivered and what it left out.
 
 **Fixed by design** (the trust model, not a to-do): the gateway never fetches remote media, never runs
 model-written code on the host, never executes arbitrary commands, never substitutes a backend silently,
-and never loads, evicts or downloads a model unless the operator has switched that on.
+never loads, evicts or downloads a model unless the operator has switched that on, and never connects
+anywhere on a model's request except to a tool endpoint the operator declared for that key.
 
 ## Documentation
 
-* [Installation](docs/installation.md) · [Troubleshooting](docs/troubleshooting.md) · [Privacy & security](docs/privacy.md)
+* [Installation](docs/installation.md) · [Troubleshooting](docs/troubleshooting.md) · [Privacy & security](docs/privacy.md) · [Hosted tools](docs/hosted-tools.md)
 * [Architecture](docs/architecture.md) · [Routing](docs/routing.md) · [ADR-001 build vs adapt](docs/decisions/ADR-001-build-vs-adapt.md)
 * [Model catalogue evidence](docs/catalogue.md) · [Adding a deployment or adapter](docs/extending.md)
 * Client guides: [Open WebUI](docs/clients/open-webui.md) · [OpenClaw](docs/clients/openclaw.md) · [OpenCode](docs/clients/opencode.md) · [Hermes Agent](docs/clients/hermes.md) · [SDKs and Responses/Messages clients](docs/clients/sdk-protocols.md)

@@ -596,6 +596,65 @@ def cmd_client_config(args: argparse.Namespace) -> None:
             print(f"--- proposed content for {res['path']} (not written; add --apply) ---\n{res['after']}")
 
 
+def cmd_tools(args: argparse.Namespace) -> None:
+    """Hosted tools (opt-in; docs/hosted-tools.md): the catalogue, who may use what, registered documents
+    and the call audit. Everything except `callers` goes through the running gateway with the admin key."""
+    cfg = _load(args)
+    if args.action == "callers":
+        # The caller id of each API key: what `hosted_tools.access[].caller` refers to. No key is printed.
+        import hashlib
+
+        keys = read_keys(cfg.resolve(cfg.server.api_keys_file))
+        rows = [{"key": i + 1, "caller": hashlib.sha256(k.encode()).hexdigest()[:12], "tools": sorted(cfg.hosted_tools.allowed_for(hashlib.sha256(k.encode()).hexdigest()[:12]))} for i, k in enumerate(keys)]
+        if args.json:
+            _out(rows, True)
+        else:
+            for r in rows:
+                print(f"API key #{r['key']}: caller {r['caller']}  tools: {', '.join(r['tools']) or '(none)'}")
+        return
+    try:
+        with _admin_client(cfg) as c:
+            c.timeout = httpx.Timeout(600.0)
+            if args.action == "status":
+                r = c.get("/admin/hosted-tools")
+            elif args.action == "calls":
+                r = c.get("/admin/hosted-tools", params={"calls": args.limit})
+            elif args.action == "documents":
+                if not args.target:
+                    sys.exit("usage: modelsaar tools documents <document-set>")
+                r = c.get("/admin/hosted-tools/documents", params={"store": args.target})
+            elif args.action == "add-document":
+                if not args.target or not args.item:
+                    sys.exit("usage: modelsaar tools add-document <document-set> <file>   (UTF-8 text; the CLI reads the file and sends its text)")
+                path = Path(args.item)
+                try:
+                    text = path.read_text(encoding="utf-8")
+                except (OSError, UnicodeDecodeError) as e:
+                    sys.exit(f"cannot read {path} as UTF-8 text: {e}")
+                r = c.post("/admin/hosted-tools/documents", json={"store": args.target, "filename": args.name or path.name, "text": text})
+            else:  # remove-document
+                if not args.target or not args.item:
+                    sys.exit("usage: modelsaar tools remove-document <document-set> <file_id>")
+                r = c.request("DELETE", "/admin/hosted-tools/documents", json={"store": args.target, "file_id": args.item})
+    except httpx.HTTPError as e:
+        sys.exit(f"gateway not reachable at {cfg.server.host}:{cfg.server.port}: {e} (hosted-tool administration goes through a running gateway)")
+    data = r.json()
+    if r.status_code != 200:
+        sys.exit(f"refused ({r.status_code} {data.get('error', {}).get('code')}): {data.get('error', {}).get('message')}")
+    if args.json or args.action != "status":
+        _out(data, True)
+        return
+    print(f"hosted tools: {'ENABLED' if data['enabled'] else 'disabled'}  limits: {data['limits']}  content in audit: {'yes (security.log_prompts)' if data['log_content'] else 'no'}")
+    for name, fs in data["file_search"].items():
+        print(f"  file_search {name}: {fs['documents']} document(s), {fs['chunks']} chunk(s), alias {fs['embedding_alias']}")
+    for name, t in data["http"].items():
+        print(f"  http {name}: {t['method']} on {t['host']}  parameters={t['parameters']}  headers from env={t['headers_from_env']}")
+    for name, t in data["mcp"].items():
+        print(f"  mcp {name}: {t['host']}  allowed={t['tools']}  offered now={t['offered']}")
+    for row in data["callers"]:
+        print(f"  caller {row['caller']}: {', '.join(row['tools']) or '(no hosted tools)'}")
+
+
 def cmd_keys(args: argparse.Namespace) -> None:
     cfg = _load(args)
     api_p, adm_p = cfg.resolve(cfg.server.api_keys_file), cfg.resolve(cfg.server.admin_key_file)
@@ -883,6 +942,15 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--dry-run", action="store_true", help="show the merged file without writing")
     s.add_argument("--apply", action="store_true", help="write the merged file (backup created)")
     s.set_defaults(fn=cmd_client_config)
+
+    s = sub.add_parser("tools", help="hosted tools (opt-in): catalogue status, caller ids, registered documents, call audit")
+    s.add_argument("action", choices=["status", "callers", "documents", "add-document", "remove-document", "calls"])
+    s.add_argument("target", nargs="?", help="document set (documents, add-document, remove-document)")
+    s.add_argument("item", nargs="?", help="a UTF-8 text file (add-document) or a file_id (remove-document)")
+    s.add_argument("--name", help="with add-document: the filename to record (default: the file's name)")
+    s.add_argument("--limit", type=int, default=50, help="with calls: how many recent calls")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(fn=cmd_tools)
 
     s = sub.add_parser("keys", help="show or rotate keys")
     ks = s.add_subparsers(dest="keys_cmd", required=True)
