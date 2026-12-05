@@ -15,8 +15,8 @@ from urllib.parse import urlsplit
 
 from ..adapters import ADAPTER_TYPES, BaseAdapter
 from ..catalogue import apply_catalogue, load_catalogue
-from ..config import Config
-from ..protocol.openai import active_fields
+from ..config import BudgetConfig, Config
+from ..protocol.openai import active_fields, request_budget
 from ..registry import Deployment, Measurement, Registry, merge_capabilities
 from ..store import Store
 from .admission import Admission, AdmissionRejected
@@ -24,6 +24,7 @@ from .affinity import AffinityStore
 from .classifier import LocalClassifier
 from .decision import Decision
 from .eligibility import filter_deployments
+from .latency import LatencyTracker, ms_up
 from .requirements import Requirements, analyze_chat
 from .scoring import rank
 from .tokens import estimate_chat_tokens
@@ -68,6 +69,7 @@ class Router:
         from ..learning import Learning
         from ..lifecycle import LifecycleManager
 
+        self.latency = LatencyTracker(cfg.routing.load)  # observed serving latency per deployment (in memory)
         self.lifecycle = LifecycleManager(self)
         # Opt-in adaptive learning (inert unless learning.enabled).
         self.learning = Learning(store, cfg.learning)
@@ -426,7 +428,11 @@ class Router:
             return None, matches[0]
         return None, None
 
-    async def route_chat(self, body: dict[str, Any], headers: dict[str, str], caller_id: str) -> Decision:
+    async def route_chat(self, body: dict[str, Any], headers: dict[str, str], caller_id: str, job: bool = False) -> Decision:
+        """``job``: the request is a cluster job. Its placement is decided afterwards among the job's verified
+        replicas (same weights, configured workers) under a lease, so load-aware selection only records its
+        estimates here — it neither moves the job nor names deployments it could spill to — and time
+        budgets, which describe a caller waiting on a connection, are not applied (and are recorded as such)."""
         t0 = time.monotonic()
         dec = Decision(config_hash=self.cfg.config_hash, registry_version=self.registry.version)
         dec.requested_model = str(body.get("model", ""))
@@ -620,6 +626,28 @@ class Router:
                 )
                 if c.deployment.id in mv["unknown"]:
                     c.notes.append("memory estimate unknown for this deployment (admitted under unknown_memory_policy=allow)")
+        # --- slow and saturated deployments: estimates, an optional move, time budgets -------------
+        ranked_first = cands[0]
+        tool_bound = bool(req.is_tool_result_turn and dec.affinity.get("tool_round_trip"))
+        fixed = (
+            "a cluster job is placed among its verified replicas by the job scheduler" if job
+            else "a tool round trip is in progress on this deployment" if tool_bound
+            else "reasoning continuation state ties the request to this deployment" if req.needs_continuation
+            else f"the session is pinned to {affinity_dep}" if affinity_dep and ranked_first.deployment.id == affinity_dep
+            else "an explicit deployment was requested" if dec.explicit
+            else "the alias uses a cascade (its stages are fixed by the cascade plan)" if alias and alias.cascade.enabled
+            else None
+        )
+        budget = (alias.budget if alias and alias.budget else BudgetConfig()).tightened_by(request_budget(body))
+        if job:
+            configured, budget = budget, BudgetConfig()
+        self._load_select(dec, cands, req, budget, fixed, t0)
+        if job and configured.active:
+            dec.budget = {
+                "applied": False,
+                "configured": {k: v for k, v in configured.model_dump().items() if v is not None},
+                "reason": "cluster jobs are asynchronous and wait for one of their verified replicas; a time budget is not applied to them",
+            }
         dec.candidates = [c.as_dict() for c in cands]
         chosen = cands[0]
         # Continuity: a request that is tied to the deployment that started the exchange is never
@@ -635,7 +663,11 @@ class Router:
             dec.failover_note = f"session pinned to {affinity_dep}; failover would break continuity"
         dec.chosen = chosen.deployment.id
         dec.evidence = chosen.evidence.split(' (blend')[0]
-        dec.reasons.extend(self._reasons(dec, chosen, len(res.eligible), len(res.exclusions)))
+        dec.reasons.extend(self._reasons(dec, ranked_first, len(res.eligible), len(res.exclusions)))
+        if dec.load.get("moved"):
+            dec.reasons.append(f"load-aware selection: {dec.load['why']}")
+        elif dec.load.get("would_move"):
+            dec.reasons.append(f"load-aware selection is in observe mode and changed nothing; with routing.load.mode: prefer — {dec.load['would_move']['why']}")
         if dec.scheduling:
             dec.reasons.append(
                 f"replica scheduling: {dec.chosen} is the least occupied of {len(dec.scheduling['replicas'])} verified replicas "
@@ -876,6 +908,97 @@ class Router:
                 " unless routing.classifier.allow_remote and security.locality_mode=allow_remote are both set"
             )
         return d, ""
+
+    def _load_select(self, dec: Decision, cands: list, req, budget: BudgetConfig, fixed: str | None, t0: float) -> None:  # type: ignore[no-untyped-def]
+        """Estimate the time to answer for every ranked candidate; in ``prefer`` mode move the request to a
+        candidate of comparable quality that is estimated to answer sooner; apply a latency budget.
+
+        ``cands`` is the ranking (hard filters, affinity and replica scheduling already applied) and is
+        reordered in place when the request is moved. ``fixed`` says why this request must stay on the
+        first candidate (pinned session, tool round trip, continuation, explicit deployment, cascade);
+        such a request is never moved, whatever its budget says. Only a latency budget with
+        ``on_miss: reject`` can end the request here (``latency_budget_unmeetable``) — before any dispatch."""
+        load = self.cfg.routing.load
+        if budget.active:
+            dec.budget = {k: v for k, v in budget.model_dump().items() if v is not None}
+        if load.mode == "off" and budget.max_latency_ms is None:
+            return
+        est = {c.deployment.id: self.latency.estimate(c.deployment, req.primary_task, dec.stream, self.admission) for c in cands}
+        for c in cands:
+            c.timing = est[c.deployment.id].as_dict()
+        top = cands[0]
+
+        def eta(c) -> float:  # type: ignore[no-untyped-def]
+            return est[c.deployment.id].eta_ms
+
+        def describe(c) -> str:  # type: ignore[no-untyped-def]
+            e = est[c.deployment.id]
+            parts = [f"service ~{ms_up(e.service_ms)} ms ({e.service_source})"]
+            if e.wait_ms:
+                parts.insert(0, f"queue ~{ms_up(e.wait_ms)} ms ({e.queue})")
+            if e.load_ms:
+                parts.insert(0, f"model load ~{ms_up(e.load_ms)} ms (not resident)")
+            return f"{c.deployment.id} ~{ms_up(e.eta_ms)} ms: " + ", ".join(parts)
+
+        # Candidates a move may target: quality within the configured drop of the ranking's first choice,
+        # and resident (a move must not cost a model load or an eviction) unless allow_cold is set.
+        band = [c for c in cands if c is top or (c.quality >= top.quality - load.max_quality_drop and (c.deployment.loaded or load.allow_cold))]
+        may_move = fixed is None and len(band) > 1 and load.mode in ("observe", "prefer")
+        info: dict[str, Any] = {"mode": load.mode, "ranked_first": top.deployment.id, "moved": False}
+        if load.mode != "off":
+            info["comparable"] = [c.deployment.id for c in band]
+            info["max_quality_drop"] = load.max_quality_drop
+            if fixed:
+                info["fixed"] = fixed
+        pick, why = top, ""
+        limit = budget.max_latency_ms
+        if limit is not None:
+            pool = band if may_move and load.mode == "prefer" else [top]
+            fits = [c for c in pool if eta(c) <= limit]
+            if fits:
+                pick = fits[0]  # the best-ranked candidate estimated to meet the budget
+                dec.budget["latency"] = "estimated_within_budget"
+                if pick is not top:
+                    why = f"latency budget {limit} ms — {describe(top)}; {describe(pick)} is the best-ranked candidate of comparable quality estimated to meet it"
+            elif budget.on_miss == "reject":
+                dec.budget["latency"] = "unmeetable"
+                dec.outcome = "latency_budget_unmeetable"
+                dec.reasons.append(
+                    f"no candidate {'of comparable quality ' if len(pool) > 1 else ''}is estimated to answer within the latency budget of {limit} ms"
+                    + (f" (the request stays on {top.deployment.id}: {fixed})" if fixed else "")
+                    + ": " + "; ".join(describe(c) for c in pool)
+                )
+                dec.remedies.append("raise modelsaar.budget.max_latency_ms, use on_miss: best_effort, or retry when the deployment is less busy; estimates are not guarantees")
+                dec.candidates = [c.as_dict() for c in cands]
+                dec.load = info
+                dec.overhead_ms = (time.monotonic() - t0) * 1000
+                self._record(dec)
+                raise NoEligibleDeployment(dec)
+            else:
+                pick = min(pool, key=lambda c: (eta(c), cands.index(c)))
+                dec.budget["latency"] = "estimated_over_budget_best_effort"
+                if pick is not top:
+                    why = f"latency budget {limit} ms cannot be met by estimate; soonest of comparable quality — {describe(pick)} (ranked first: {describe(top)})"
+        elif may_move:
+            soonest = min(band, key=lambda c: (eta(c), cands.index(c)))
+            if soonest is not top and eta(top) - eta(soonest) >= load.min_gain_ms:
+                pick = soonest
+                why = (
+                    f"{describe(top)}; {describe(soonest)} — estimated {eta(top) - eta(soonest):.0f} ms sooner, "
+                    f"quality {soonest.quality:.2f} vs {top.quality:.2f} (within max_quality_drop {load.max_quality_drop:g})"
+                )
+        if pick is not top:
+            if load.mode == "prefer":
+                cands.insert(0, cands.pop(cands.index(pick)))
+                pick.notes.append("load-aware: chosen over the ranking's first candidate (see decision.load)")
+                info.update(moved=True, chosen=pick.deployment.id, why=why, quality_given_up=round(top.quality - pick.quality, 3))
+            else:
+                info["would_move"] = {"to": pick.deployment.id, "why": why}
+        if may_move and load.mode == "prefer":
+            # Where the request may go if admission refuses it or its wait budget runs out: the other
+            # candidates of comparable quality, soonest first. Never set for a request that must stay put.
+            info["spill"] = [c.deployment.id for c in sorted(band, key=lambda c: (eta(c), cands.index(c))) if c is not cands[0]]
+        dec.load = info
 
     def _reasons(self, dec: Decision, chosen, n_eligible: int, n_excluded: int) -> list[str]:
         r = []

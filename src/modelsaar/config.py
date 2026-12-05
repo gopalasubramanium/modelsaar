@@ -344,6 +344,63 @@ class TokenEstimateConfig(StrictModel):
     exact_count_deadline_s: float = 1.5
 
 
+class LoadConfig(StrictModel):
+    """Latency- and load-aware selection (routing/latency.py; docs/routing.md "Slow and saturated deployments").
+
+    ``observe`` (default): the gateway measures serving latency on the requests it dispatches and every
+    decision record shows, per candidate, the estimated wait, service time and where each number comes
+    from — the choice itself is exactly what ranking decides. ``prefer``: among the candidates whose
+    estimated quality is within ``max_quality_drop`` of the top-ranked one, the request goes to the one
+    that is estimated to answer soonest, when that is at least ``min_gain_ms`` sooner. ``off``: nothing is
+    measured or estimated. Hard filters (capability, context, privacy, health, memory), pinned sessions,
+    tool round trips and continuations are never overridden in any mode."""
+
+    mode: Literal["off", "observe", "prefer"] = "observe"
+    # The most estimated quality a load-based move may give up, on the 0..1 scale of the candidates' quality.
+    max_quality_drop: float = Field(default=0.05, ge=0.0, le=1.0)
+    # A move must be estimated to answer at least this much sooner (hysteresis against flapping).
+    min_gain_ms: float = Field(default=250.0, ge=0.0, le=600_000.0)
+    # A load-based move never targets a deployment that is not resident (it would cost a model load and
+    # possibly an eviction) unless this is set.
+    allow_cold: bool = False
+    # Observations: used from this many samples on, while the newest is younger than stale_after_s.
+    min_samples: int = Field(default=3, ge=1, le=1000)
+    stale_after_s: float = Field(default=900.0, gt=0, le=7 * 24 * 3600)
+    ewma_alpha: float = Field(default=0.2, gt=0.0, le=1.0)
+
+
+class BudgetConfig(StrictModel):
+    """A time budget for requests of an alias (``aliases.<name>.budget``) or of one request
+    (``"modelsaar": {"budget": {...}}``; a request can tighten its alias's budget, never loosen it).
+
+    ``max_wait_ms`` is enforced exactly: the longest a request may wait for admission before it is
+    dispatched. When it runs out the request moves to another eligible candidate that has a free slot (only
+    where a load-based move is allowed) or is refused with ``503 wait_budget_exceeded`` — it never keeps
+    queueing. ``max_latency_ms`` is a target on the *estimated* time to answer (first byte of a stream,
+    the whole answer otherwise): the best-ranked candidate estimated to meet it is used; if none is,
+    ``on_miss`` decides between the soonest candidate (``best_effort``) and ``503 latency_budget_unmeetable``
+    (``reject``) before anything is dispatched."""
+
+    max_wait_ms: int | None = Field(default=None, ge=0, le=3_600_000)
+    max_latency_ms: int | None = Field(default=None, ge=1, le=3_600_000)
+    on_miss: Literal["best_effort", "reject"] = "best_effort"
+
+    def tightened_by(self, other: BudgetConfig | None) -> BudgetConfig:
+        """This budget with ``other`` applied on top: each limit is the smaller one; ``reject`` is sticky."""
+        if other is None:
+            return self
+        pick = lambda a, b: b if a is None else a if b is None else min(a, b)  # noqa: E731
+        return BudgetConfig(
+            max_wait_ms=pick(self.max_wait_ms, other.max_wait_ms),
+            max_latency_ms=pick(self.max_latency_ms, other.max_latency_ms),
+            on_miss="reject" if "reject" in (self.on_miss, other.on_miss) else "best_effort",
+        )
+
+    @property
+    def active(self) -> bool:
+        return self.max_wait_ms is not None or self.max_latency_ms is not None
+
+
 class RoutingConfig(StrictModel):
     default_profile: Literal["quality", "balanced", "fast"] = "quality"
     profiles: RoutingProfiles = RoutingProfiles()
@@ -362,6 +419,8 @@ class RoutingConfig(StrictModel):
     # replica when admission refuses the first. Different models are never treated as replicas, and a pinned
     # session, tool round trip or continuation stays where it is. "off": ranking order only (default).
     replica_scheduling: Literal["off", "least_loaded"] = "off"
+    # Latency- and load-aware selection among candidates of comparable quality (see LoadConfig).
+    load: LoadConfig = LoadConfig()
     # Backends the administrator may target for capacity-based model placement.
     cluster_workers: tuple[str, ...] = ()
     cluster_job_lease_s: float = Field(default=30.0, ge=1, le=3600)
@@ -383,6 +442,8 @@ class CascadeConfig(StrictModel):
 class AliasConfig(StrictModel):
     profile: Literal["quality", "balanced", "fast"] = "quality"
     cascade: CascadeConfig = CascadeConfig()
+    # Default time budget for requests of this alias (see BudgetConfig). None = no budget.
+    budget: BudgetConfig | None = None
     require_tags: tuple[str, ...] = ()
     require_vision: bool = False
     # Restrict to these deployment ids (optional).

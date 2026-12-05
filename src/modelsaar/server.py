@@ -15,6 +15,7 @@ import contextlib
 import hashlib
 import json
 import logging
+import math
 import time
 import uuid
 from collections.abc import AsyncIterator
@@ -29,6 +30,7 @@ from starlette.routing import Route
 
 from . import __version__, ensemble_text
 from .adapters.base import AdapterError, UpstreamResponse, UpstreamStream
+from .clock import expired, time_left
 from .cluster_jobs import ClusterJobs, Job
 from .config import Config
 from .conversations import REPLAYABLE, ConversationError, ConversationStore
@@ -63,6 +65,7 @@ from .protocol.openai import (
     error_body,
     parse_chat_request,
     parse_embeddings_request,
+    request_budget,
     sse_error_frame,
 )
 from .protocol.responses import (
@@ -79,6 +82,7 @@ from .protocol.responses import (
 )
 from .protocol.sse import SSEParser, StreamObserver, rewrite_model_field
 from .pulls import PullError
+from .registry import Deployment
 from .responses_store import ResponseStore, ResponseStoreError
 from .routing.admission import AdmissionRejected
 from .routing.cascade import acceptance_problem
@@ -140,7 +144,8 @@ def _json(status: int, body: dict[str, Any], headers: dict[str, str] | None = No
 
 
 def _no_eligible_response(dec: Decision) -> JSONResponse:
-    status = 404 if dec.outcome == "unknown_model" else 503 if dec.outcome == "admission_rejected" else 422
+    budget_refusal = dec.outcome == "latency_budget_unmeetable"
+    status = 404 if dec.outcome == "unknown_model" else 503 if dec.outcome == "admission_rejected" or budget_refusal else 422
     body = error_body(
         "; ".join(dec.reasons) or "no eligible deployment",
         code="no_eligible_deployment" if dec.outcome != "unknown_model" else "model_not_found",
@@ -153,7 +158,15 @@ def _no_eligible_response(dec: Decision) -> JSONResponse:
         },
     )
     headers = {"X-ModelSaar-Request-Id": dec.request_id}
-    if status == 503:
+    if budget_refusal:
+        # Refused by the caller's own latency budget before any dispatch: the estimates are in the message
+        # and per candidate; Retry-After is the soonest estimated wait among them.
+        waits = [c.get("timing", {}).get("expected_wait_ms") or 0 for c in dec.candidates]
+        headers["Retry-After"] = str(max(1, min(60, math.ceil(min(waits) / 1000.0)))) if waits and min(waits) else "2"
+        body["error"]["code"] = "latency_budget_unmeetable"
+        body["error"]["modelsaar"]["candidates"] = [{"deployment": c["deployment"], **c.get("timing", {})} for c in dec.candidates]
+        body["error"]["modelsaar"]["budget"] = dec.budget
+    elif status == 503:
         headers["Retry-After"] = "2"
         body["error"]["code"] = "admission_rejected"
     return _json(status, body, headers)
@@ -236,6 +249,14 @@ async def cluster_job_endpoint(request: Request) -> Response:
         req = parse_chat_request(body)
         if req.stream:
             raise ProtocolError("cluster jobs return a complete response; use stream=false", param="stream")
+        if request_budget(body) is not None:
+            # Refused before the job is claimed: a job that accepted a budget and then waited past it would
+            # be claiming something it does not do.
+            raise ProtocolError(
+                "cluster jobs do not take a time budget: a job is asynchronous and waits for one of its verified replicas "
+                "(poll its Location). Remove modelsaar.budget, or use /v1/chat/completions for a bounded wait",
+                code="budget_not_supported", param="modelsaar.budget",
+            )
         jid, job = jobs.claim(owner, headers.get("idempotency-key", ""), body, headers)
         job_headers = {"X-ModelSaar-Job-Id": jid, "Location": f"/v1/cluster/jobs/{jid}"}
         if job is None:
@@ -336,12 +357,12 @@ async def _chat_core(
 
     try:
         if deadline is None:
-            dec = await router.route_chat(body, req_headers, caller)
+            dec = await router.route_chat(body, req_headers, caller, job=cluster_job is not None)
         else:
-            left = deadline - time.monotonic()
+            left = time_left(deadline)
             if left <= 0:
                 return _late(None, "deadline", "the deadline passed before this model turn was routed; nothing was dispatched")
-            dec = await asyncio.wait_for(router.route_chat(body, req_headers, caller), left)
+            dec = await asyncio.wait_for(router.route_chat(body, req_headers, caller, job=cluster_job is not None), left)
     except asyncio.TimeoutError:
         return _late(None, "deadline", "the deadline passed while this model turn was being routed; nothing was dispatched")
     except NoEligibleDeployment as e:
@@ -356,6 +377,39 @@ async def _chat_core(
     attempts = 0
     max_attempts = 1 + (state.cfg.routing.max_failover_attempts if state.cfg.routing.pre_commit_failover else 0)
     tried: list[str] = []
+    # Time budget (alias and/or request): max_wait_ms is one allowance for all admission waiting of this
+    # request, whichever deployments it tries. When it is used up nothing waits any more.
+    wait_ms = dec.budget.get("max_wait_ms") if not cluster_job else None
+    wait_until = None if wait_ms is None else time.monotonic() + wait_ms / 1000.0
+    waited = 0.0  # seconds spent in admission so far
+
+    def _saturated(e: AdmissionRejected, dep_id: str, dep: Deployment, over_budget: bool) -> Response:
+        """No slot within the rules: say so, with an honest hint for when to come back."""
+        hold_ms, _ = router.latency.hold(dep, str(dec.requirements.get("primary_task") or "conversation"))
+        est_ms, queue = router.admission.expected_wait_ms(dep, hold_ms)
+        retry = str(max(1, min(60, math.ceil(est_ms / 1000.0)))) if est_ms else "2"
+        state.requests_failed += 1
+        dec.timing["admission_wait_ms"] = round(waited * 1000)
+        if over_budget:
+            dec.outcome = "wait_budget_exceeded"
+            dec.budget["wait"] = "exceeded"
+            dec.outcome_detail = f"waited {waited * 1000:.0f} ms of max_wait_ms={wait_ms} for {dep_id} ({queue}); nothing was dispatched"
+            message = (
+                f"the request's wait budget ({wait_ms} ms) ran out before a slot was free on {dep_id} ({queue})"
+                + (f"; it stays on that deployment because {dec.load['fixed']}" if dec.load.get("fixed") else "")
+                + "; nothing was dispatched"
+            )
+            code, status = "wait_budget_exceeded", 503
+        else:
+            dec.outcome, dec.outcome_detail = "admission_rejected", e.message
+            message, code, status = e.message, "admission_rejected", e.status
+        router.record(dec)
+        return _json(
+            status,
+            error_body(message, code=code, modelsaar={"request_id": dec.request_id, "deployment": dep_id, "estimated_wait_ms": round(est_ms), "queue": queue, "tried": list(tried)}),
+            {**base_headers, "Retry-After": retry},
+        )
+
     candidate_ids = [c["deployment"] for c in dec.candidates]
     if cluster_job:
         candidate_ids = cluster_job.candidates(router, dec)
@@ -399,10 +453,18 @@ async def _chat_core(
             if cluster_job:
                 reservation = await cluster_job.acquire(router, dep, dec.request_id)
             else:
-                reservation = await router.admission.acquire(dep, timeout=None, deadline=deadline)
+                t_wait = time.monotonic()
+                try:
+                    limit = deadline if wait_until is None else wait_until if deadline is None else min(deadline, wait_until)
+                    reservation = await router.admission.acquire(dep, timeout=None, deadline=limit)
+                finally:
+                    waited += time.monotonic() - t_wait
         except AdmissionRejected as e:
-            if deadline is not None and time.monotonic() >= deadline:
+            # ``e.deadline``: the bound given to acquire() ended the wait. Which of the two bounds that was
+            # is decided by comparing them, not by re-reading the clock (a timer may fire a tick early).
+            if deadline is not None and (expired(deadline) or (e.deadline and (wait_until is None or deadline <= wait_until))):
                 return _late(dec, "deadline", f"the deadline passed while waiting for admission to {dep_id} ({e.message}); nothing was dispatched", base_headers)
+            over_budget = wait_until is not None and (e.deadline or expired(wait_until))
             # Scheduling across hosts: a verified replica of the same model on another backend may take the
             # request (nothing has been dispatched). Never for a pinned or continuity-bound request.
             spill = next((r for r in dec.scheduling.get("replicas", []) if r not in tried), None) if dec.failover_allowed else None
@@ -410,15 +472,24 @@ async def _chat_core(
                 dec.reasons.append(f"replica scheduling: admission refused {dep_id} ({e.message}); spilling over to replica {spill}")
                 dec.chosen = spill
                 continue
-            state.requests_failed += 1
-            dec.outcome = "admission_rejected"
-            dec.outcome_detail = e.message
-            router.record(dec)
-            return _json(
-                e.status,
-                error_body(e.message, code="admission_rejected", modelsaar={"request_id": dec.request_id, "deployment": dep_id}),
-                {**base_headers, "Retry-After": "2"},
-            )
+            # Load-aware selection (routing.load.mode: prefer): another candidate of comparable quality may
+            # take the request — only one that has a free slot right now, so the move itself never queues.
+            # Never for a cluster job: it may only run on its verified replicas (handled just above).
+            if dec.failover_allowed and not cluster_job:
+                for other in dec.load.get("spill", []):
+                    odep = router.registry.get(other)
+                    if other in tried or odep is None or router.admission.feasibility(odep) or router.admission.expected_wait_ms(odep, 1.0)[0] > 0:
+                        continue
+                    why = f"wait budget of {wait_ms} ms used up on {dep_id}" if over_budget else f"admission refused {dep_id} ({e.message})"
+                    dec.reasons.append(f"load-aware selection: {why}; moving to {other}, which has a free slot and comparable quality")
+                    dec.load.setdefault("spilled", []).append({"from": dep_id, "to": other, "after_ms": round(waited * 1000)})
+                    dec.chosen = other
+                    break
+                else:
+                    other = None
+                if other:
+                    continue
+            return _saturated(e, dep_id, dep, over_budget)
         if reservation.evicted:
             dec.evictions.extend(reservation.evicted)
             dec.reasons.append(f"memory: unloaded idle {', '.join(reservation.evicted)} to make room for {dep_id} (lifecycle.auto_evict)")
@@ -432,6 +503,8 @@ async def _chat_core(
                 if notes:
                     dec.translation_notes = [f"{dep_id}: {n}" for n in notes]
             if req.stream:
+                t_dispatch = time.monotonic()
+                dec.timing = {"deployment": dep_id, "admission_wait_ms": round(waited * 1000)}
                 upstream: UpstreamStream = await adapter.chat(dep, body, stream=True, timeout=state.cfg.server.request_timeout_s)
                 if upstream.status >= 500 or upstream.status in (502, 503, 504):
                     # Nothing has been committed to the client yet: safe, bounded failover.
@@ -464,7 +537,7 @@ async def _chat_core(
                     )
                 # Circuit success and session pinning are recorded once the stream completes (see _relay).
                 return StreamingResponse(
-                    _relay(state, router, dec, dep_id, upstream, reservation, response_model, caller, req.n or 1),
+                    _relay(state, router, dec, dep_id, upstream, reservation, response_model, caller, req.n or 1, t_dispatch),
                     status_code=200,
                     media_type="text/event-stream",
                     headers={**headers, "Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
@@ -476,12 +549,13 @@ async def _chat_core(
                     except ProtocolError:
                         await reservation.release(submitted=False)
                         raise
+                t_dispatch = time.monotonic()
                 try:
                     call = adapter.chat(dep, body, stream=False, timeout=state.cfg.server.request_timeout_s)
                     if deadline is None:
                         resp: UpstreamResponse = await call
                     else:
-                        left = deadline - time.monotonic()
+                        left = time_left(deadline)
                         if left <= 0:
                             call.close()
                             await reservation.release(submitted=False)
@@ -501,6 +575,11 @@ async def _chat_core(
                     await reservation.mark_uncertain()
                 else:
                     await reservation.release()
+                served_ms = (time.monotonic() - t_dispatch) * 1000
+                if resp.status == 200:
+                    # A complete answer: one latency observation (dispatch -> answer; the slot was held as long).
+                    router.latency.record(dep, total_ms=served_ms, hold_ms=served_ms)
+                dec.timing = {"deployment": dep_id, "admission_wait_ms": round(waited * 1000), "service_ms": round(served_ms)}
                 if resp.status >= 500:
                     raise AdapterError(f"upstream {resp.status}", status=502, retryable=True)
                 if resp.status != 200:
@@ -658,6 +737,7 @@ async def _relay(
     response_model: str,
     caller: str,
     expected_choices: int,
+    dispatched_at: float | None = None,
 ) -> AsyncIterator[bytes]:
     """Relay upstream SSE to the client. After the first byte the response is committed.
 
@@ -673,6 +753,11 @@ async def _relay(
         async for chunk in upstream.aiter_bytes():
             if obs.first_byte_at is None:
                 obs.first_byte_at = time.monotonic()
+                if dispatched_at is not None:
+                    # Time to first byte: really observed even if the caller later goes away.
+                    ttft = (obs.first_byte_at - dispatched_at) * 1000
+                    dec.timing["ttft_ms"] = round(ttft)
+                    router.latency.record(router.registry.get(dep_id), ttft_ms=ttft)
             for ev in parser.feed(chunk):
                 obs.observe(ev)
                 if ev.kind == "malformed":
@@ -732,6 +817,10 @@ async def _relay(
             await upstream.close()
             # Only a validated, complete stream counts as a success for the circuit and for pinning.
             d = router.registry.get(dep_id)
+            if dispatched_at is not None:
+                held = (time.monotonic() - dispatched_at) * 1000
+                dec.timing["service_ms"] = round(held)
+                router.latency.record(d, hold_ms=held)  # a complete stream: how long one answer occupies a slot
             c = router.admission.circuit(d.backend_id) if d else None
             if c:
                 c.record_success()
@@ -816,7 +905,7 @@ async def _embed_core(
     try:
         reservation = await router.admission.acquire(dep, deadline=deadline)
     except AdmissionRejected as e:
-        late = deadline is not None and time.monotonic() >= deadline
+        late = deadline is not None and (e.deadline or expired(deadline))
         dec.outcome = "deadline" if late else "admission_rejected"
         router.record(dec)
         return _json(504 if late else e.status, error_body(e.message, code="deadline" if late else "admission_rejected"), headers)
@@ -829,7 +918,7 @@ async def _embed_core(
         if deadline is None:
             resp = await call
         else:
-            left = deadline - time.monotonic()
+            left = time_left(deadline)
             if left <= 0:
                 call.close()
                 await reservation.release(submitted=False)
@@ -1009,12 +1098,12 @@ async def _role_call(
         dec.outcome, dec.outcome_detail = "deadline", why
         return None, _json(504, error_body(why, code=code, modelsaar=diag), headers)
 
-    if deadline is not None and time.monotonic() >= deadline:
+    if expired(deadline):
         return late("deadline", "the deadline passed before this call was dispatched")
     try:
         reservation = await router.admission.acquire(dep, deadline=deadline)
     except AdmissionRejected as e:
-        if deadline is not None and time.monotonic() >= deadline:
+        if deadline is not None and (e.deadline or expired(deadline)):
             return late("deadline", f"the deadline passed while waiting for admission ({e.message}); nothing was dispatched")
         dec.outcome, dec.outcome_detail = "admission_rejected", e.message
         return None, _json(e.status, error_body(e.message, code="admission_rejected", modelsaar=diag), {**headers, "Retry-After": "2"})
@@ -1024,7 +1113,7 @@ async def _role_call(
         if deadline is None:
             resp = await call
         else:
-            left = deadline - time.monotonic()
+            left = time_left(deadline)
             if left <= 0:
                 call.close()
                 await reservation.release(submitted=False)
@@ -1256,7 +1345,7 @@ async def ensemble_endpoint(request: Request) -> Response:
 
     async def route(chat_body: dict[str, Any]) -> Decision:
         """Rank ``chat_body`` on the caller's alias within what is left of the deadline."""
-        left = t_end - time.monotonic()
+        left = time_left(t_end)
         if left <= 0:
             raise _EnsembleDeadline
         try:
@@ -1951,7 +2040,7 @@ async def _hosted_loop(
         return ("error", status, payload, keep)
 
     while True:
-        if time.monotonic() >= t_end:
+        if expired(t_end):
             reason = "tool_deadline"  # nothing new starts after the deadline: no tool call and no model turn
             break
         steps += 1
@@ -2016,7 +2105,7 @@ async def _hosted_loop(
                 yield ("item", it)
                 continue
             budget = min(hc.max_result_bytes, hc.max_total_result_bytes - bytes_used)
-            reason = "max_tool_calls" if calls >= max_calls else "tool_deadline" if time.monotonic() >= t_end else "tool_output_bytes" if budget < 256 else None
+            reason = "max_tool_calls" if calls >= max_calls else "tool_deadline" if expired(t_end) else "tool_output_bytes" if budget < 256 else None
             if reason:
                 break
             b = plan.bindings[it["name"]]
@@ -2269,6 +2358,8 @@ async def admin_status(request: Request) -> Response:
             "aliases": {a: r.alias_contract(a) for a in state.cfg.aliases},
             "deployments": r.registry.snapshot(),
             "admission": r.admission.stats(),
+            # Observed serving latency per deployment (routing.load; in memory, since this process started).
+            "latency": {"mode": state.cfg.routing.load.mode, "observed": r.latency.snapshot()},
             "affinity": r.affinity.stats(),
             "classifier": r.classifier.stats(),
             "security": {

@@ -15,6 +15,7 @@ import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 
+from ..clock import time_left
 from ..config import AdmissionConfig, BackendConfig, ResourcePool
 from ..registry import Deployment, observation_gb
 
@@ -212,6 +213,36 @@ class Admission:
         queued) / limit over its slots. 0 = idle, >= 1 = a new request would queue."""
         return max(((s.used + s.waiting) / max(1, s.limit) for s in self._slots_for(dep)), default=0.0)
 
+    def expected_wait_ms(self, dep: Deployment, hold_ms: float) -> tuple[float, str]:
+        """How long a request for ``dep`` arriving now is expected to wait for admission, and why.
+
+        For each slot (backend, pool) behind the deployment: with a free slot and nobody queued the wait
+        is zero. Otherwise the request needs ``ahead`` earlier requests to finish — everyone already
+        queued plus itself, minus the free slots — and a slot of ``limit`` servers finishes one every
+        ``hold_ms / limit``. In-flight requests are counted as if they had just started and uncertain
+        holds (a timed-out or abandoned request that may still be generating) as busy, and requests still
+        queued at the backend's slot are counted in the pool's queue too (they take the pool's slot next),
+        so the estimate errs on the long side. The tightest slot decides. Reads state only; reserves nothing."""
+        worst, text = 0.0, "free slot"
+        named = []
+        b = self._backends.get(dep.backend_id)
+        if b:
+            named.append((f"backend {dep.backend_id}", b))
+        if dep.resource_pool and dep.resource_pool in self._pools:
+            named.append((f"pool {dep.resource_pool}", self._pools[dep.resource_pool]))
+        upstream = 0  # requests still queued at an earlier slot join this one's queue next
+        for name, s in named:
+            queued = s.waiting + upstream
+            upstream = queued
+            ahead = queued + 1 - max(0, s.limit - s.used)
+            if ahead <= 0:
+                continue
+            wait = ahead * max(0.0, hold_ms) / max(1, s.limit)
+            if wait >= worst:
+                worst = wait
+                text = f"{name}: {s.active} active" + (f" + {s.uncertain} uncertain" if s.uncertain else "") + f" of {s.limit}, {queued} queued"
+        return worst, text
+
     def forget_resident(self, dep: Deployment) -> None:
         """An unload was confirmed by the runtime's own residency listing: the weights are no longer assumed
         resident. Call it only on confirmed absence — never on the unload call's answer alone."""
@@ -388,9 +419,11 @@ class Admission:
         try:
             for s in slots:
                 t = timeout if timeout is not None else s.queue_timeout_s
+                by_deadline = False
                 if deadline is not None:
-                    t = min(t, deadline - time.monotonic())
-                await self._acquire_one(s, t)
+                    left = time_left(deadline)
+                    by_deadline, t = left <= t, min(t, left)
+                await self._acquire_one(s, t, by_deadline)
                 acquired.append(s)
             # Atomic with the slot: the memory check runs after the pool slot is held, so two
             # concurrent admissions cannot both pass against the same free budget.
@@ -407,15 +440,15 @@ class Admission:
                 if deadline is None:
                     evicted = await self.make_room(dep)
                 else:
-                    left = deadline - time.monotonic()
+                    left = time_left(deadline)
                     if left <= 0:
-                        raise AdmissionRejected(why + " (no time left to make room before the caller's deadline)", status=503)
+                        raise AdmissionRejected(why + " (no time left to make room before the caller's deadline)", status=503, deadline=True)
                     room = asyncio.ensure_future(self.make_room(dep))
                     try:
                         evicted = await asyncio.wait_for(asyncio.shield(room), left)
                     except asyncio.TimeoutError:
                         room.add_done_callback(lambda t: t.cancelled() or t.exception())  # runs on; its result is in the lifecycle log
-                        raise AdmissionRejected(why + " (the caller's deadline passed while making room; the unload in progress finishes and is recorded)", status=503) from None
+                        raise AdmissionRejected(why + " (the caller's deadline passed while making room; the unload in progress finishes and is recorded)", status=503, deadline=True) from None
                 if dep.id in self.draining:
                     raise AdmissionRejected("deployment is being unloaded by the lifecycle manager", status=503)
                 why = self.memory_blocker(dep)
@@ -439,7 +472,10 @@ class Admission:
         res.evicted = evicted
         return res
 
-    async def _acquire_one(self, s: _Slot, timeout: float) -> None:
+    async def _acquire_one(self, s: _Slot, timeout: float, by_deadline: bool = False) -> None:
+        """``by_deadline``: the bound in ``timeout`` is the caller's deadline, not the slot's queue timeout.
+        The rejection says so itself, because re-reading the clock afterwards is not reliable: an event-loop
+        timer may fire up to one clock tick (about 16 ms on Windows) before ``time.monotonic()`` reaches it."""
         async with s.cond:
             if s.used >= s.limit:
                 if s.waiting >= s.max_queue:
@@ -452,12 +488,12 @@ class Admission:
                         remaining = deadline - time.monotonic()
                         if remaining <= 0:
                             self.queue_timeouts += 1
-                            raise AdmissionRejected("admission queue timeout", status=503)
+                            raise AdmissionRejected("admission queue timeout", status=503, deadline=by_deadline)
                         try:
                             await asyncio.wait_for(s.cond.wait(), timeout=remaining)
                         except asyncio.TimeoutError:
                             self.queue_timeouts += 1
-                            raise AdmissionRejected("admission queue timeout", status=503)
+                            raise AdmissionRejected("admission queue timeout", status=503, deadline=by_deadline) from None
                 finally:
                     s.waiting -= 1
             s.active += 1
@@ -495,7 +531,11 @@ class Admission:
 
 
 class AdmissionRejected(Exception):
-    def __init__(self, message: str, status: int = 503) -> None:
+    """``deadline``: the wait ended because the caller's own deadline (``acquire(deadline=...)``) passed,
+    not because of the slot's queue limits."""
+
+    def __init__(self, message: str, status: int = 503, deadline: bool = False) -> None:
         super().__init__(message)
         self.message = message
         self.status = status
+        self.deadline = deadline

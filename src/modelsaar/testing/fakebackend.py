@@ -55,6 +55,12 @@ class FakeModel:
     refusal: str | None = None
     # Simulated per-token delay in seconds (for latency/perf tests).
     token_delay_s: float = 0.0
+    # Simulated time before the answer (non-streamed) or the first byte (streamed), in seconds.
+    latency_s: float = 0.0
+    # When set, a chat request for this model is held (before ``latency_s``) until the event is set, for at
+    # most 30 s. Lets a test keep a slot occupied for exactly as long as it needs, and release it when its
+    # preconditions hold, instead of guessing a duration. ``FakeBackend.active`` counts the held requests.
+    hold: threading.Event | None = None
     remote: bool = False
     loaded: bool = False
     # Simulated "skill": which tasks this model answers correctly in the eval harness.
@@ -538,9 +544,18 @@ class FakeBackend:
         with self._lock:
             self.active += 1
             self.max_active = max(self.max_active, self.active)
+            # Read together with the count: once a test sees ``active`` rise, this request's delay and gate
+            # are fixed, whatever the test sets on the model afterwards.
+            gate, delay = m.hold, m.latency_s
         if self.flavor == "llamaswap":
             m.loaded = True  # llama-swap starts the model's upstream server on its first request
         try:
+            if gate is not None:
+                give_up = time.monotonic() + 30.0
+                while not gate.is_set() and time.monotonic() < give_up:
+                    await asyncio.sleep(0.005)
+            if delay:
+                await asyncio.sleep(delay)
             if m.behaviour == "slow":
                 await asyncio.sleep(1.0)
             if m.behaviour == "stall":

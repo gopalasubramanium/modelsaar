@@ -30,9 +30,12 @@ class Candidate:
     affinity_adjust: float
     score: float = 0.0
     notes: list[str] = field(default_factory=list)
+    # Time-to-answer estimate (routing/latency.py) when load awareness is on; shown, and in "prefer" used.
+    timing: dict[str, Any] = field(default_factory=dict)
 
     def as_dict(self) -> dict[str, Any]:
         return {
+            **({"timing": self.timing} if self.timing else {}),
             "deployment": self.deployment.id,
             "quality": round(self.quality, 3),
             "uncertainty": round(self.uncertainty, 3),

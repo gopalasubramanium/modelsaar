@@ -83,7 +83,7 @@ class _Counts(dict):
     __getattr__ = dict.__getitem__
 
 
-TEST_COUNTS = _Counts(total=595, reviewer=29, sandbox=7)  # Non-live tests collected at the built revision.
+TEST_COUNTS = _Counts(total=638, reviewer=29, sandbox=7)  # Non-live tests collected at the built revision.
 
 
 # ---- support matrix: one row per claim, with the kind of evidence behind it ------------------------
@@ -111,7 +111,9 @@ SUPPORT = [
     {"kind": "Behaviour", "item": "Strict JSON schema, image input and context-size routing; unsupported media rejected before dispatch", "evidence": "fixture, live", "note": ""},
     {"kind": "Behaviour", "item": "Pool memory budgets (incl. assumed residency between polls), uncertain-occupancy holds on stream/probe/embedding timeouts, probes under gateway admission", "evidence": "fixture, live", "note": "A private runtime test observed memory at two contexts. Timeout and uncertain-hold behavior is covered by controlled tests."},
     {"kind": "Behaviour", "item": "Opt-in in 0.2: cascades, bounded voting over closed choices, replica scheduling across backends, learning from feedback with a holdout gate, the LLM-judge pass", "evidence": "fixture, live", "note": "Two-host routing, cascade escalation, a closed-choice vote, a judge and feedback-policy activation and rollback all ran with real models on synthetic inputs. Routing benefit on typical user traffic remains unmeasured."},
-    {"kind": "Platform", "item": "macOS (arm64) and Linux (x86_64): source install, gateway, probes, evaluation; Linux (arm64): installer install, upgrade and rollback, gateway", "evidence": "live", "note": "Windows: use WSL2; native Windows is untested."},
+    {"kind": "Platform", "item": "macOS (arm64) and Linux (x86_64): source install, gateway, probes, evaluation; Linux (arm64): installer install, upgrade and rollback, gateway", "evidence": "live", "note": "The one-line installer covers Windows through WSL2 only; for native Windows see the next row."},
+    {"kind": "Platform", "item": "Native Linux, macOS and Windows: the installed wheel (init, discover, serve, authenticated chat and streaming, clean stop, upgrade in place from 0.3.0) and the full non-live test suite", "evidence": "fixture", "note": "CI on GitHub-hosted runners for every commit, against the controlled fake backend (`scripts/wheel_e2e.py`, `docs/platforms.md`). No inference runtime runs in those jobs; Windows ACLs and running as a Windows service are not checked."},
+    {"kind": "Behaviour", "item": "Slow and saturated deployments: observed serving latency and expected wait per candidate (`routing.load`, default `observe`), opt-in load-aware selection (`prefer`) and time budgets (`max_wait_ms`, `max_latency_ms`)", "evidence": "fixture", "note": "`tests/test_load_aware_routing.py` asserts the gateway's behaviour with latencies the fixture produces on purpose. Whether `prefer` improves response times on a given machine is not established by it; estimates are not guarantees."},
     {"kind": "Platform", "item": "Docker Compose (gateway only; models stay with your runtime)", "evidence": "fixture", "note": "Fresh-volume start is checked by `scripts/compose-smoke.sh`, which CI runs on x86_64 and arm64 for every commit against the controlled fake backend."},
 ]
 

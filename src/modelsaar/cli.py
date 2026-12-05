@@ -26,6 +26,7 @@ from .config import (
     write_config_atomic,
     write_key_file,
 )
+from .localaddr import local_url, port_state
 
 
 def _out(obj: Any, as_json: bool = False) -> None:
@@ -58,14 +59,14 @@ def _admin_client(cfg: Config) -> httpx.Client:
     keys = read_keys(cfg.resolve(cfg.server.admin_key_file))
     if not keys:
         sys.exit("admin key file missing; run `modelsaar keys rotate --admin`")
-    return httpx.Client(base_url=f"http://{cfg.server.host}:{cfg.server.port}", headers={"Authorization": f"Bearer {keys[0]}"}, timeout=30)
+    return httpx.Client(base_url=local_url(cfg), headers={"Authorization": f"Bearer {keys[0]}"}, timeout=30)
 
 
 def _api_client(cfg: Config) -> httpx.Client:
     keys = read_keys(cfg.resolve(cfg.server.api_keys_file))
     if not keys:
         sys.exit("api key file missing; run `modelsaar keys rotate`")
-    return httpx.Client(base_url=f"http://{cfg.server.host}:{cfg.server.port}", headers={"Authorization": f"Bearer {keys[0]}"}, timeout=120)
+    return httpx.Client(base_url=local_url(cfg), headers={"Authorization": f"Bearer {keys[0]}"}, timeout=120)
 
 
 # --------------------------------------------------------------------------- #
@@ -162,12 +163,19 @@ def cmd_discover(args: argparse.Namespace) -> None:
 
 def _gateway_listening(cfg: Config) -> str | None:
     """'gateway' when a ModelSaar gateway answers /healthz on the configured address, 'other' when
-    something else holds the port, None when the port is free."""
-    url = f"http://{cfg.server.host}:{cfg.server.port}"
-    try:
-        r = httpx.get(f"{url}/healthz", timeout=2.0)
-    except httpx.ConnectError:
+    something else holds the port — or when that could not be ruled out — and None only when the port is
+    known to be free (an exclusive local bind succeeded, or the connection was definitely refused).
+
+    Offline probing and live evaluation run inference outside a gateway's admission control, so this
+    check is conservative: a connection that merely times out is not proof that nobody is there."""
+    state, why = port_state(cfg.server.host, cfg.server.port)
+    if state == "free":
         return None
+    if state == "unknown":
+        print(f"note: could not establish that {cfg.server.host}:{cfg.server.port} is free ({why}); treating it as in use", file=sys.stderr)
+        return "other"
+    try:
+        r = httpx.get(f"{local_url(cfg)}/healthz", timeout=2.0)
     except httpx.HTTPError:
         return "other"
     try:
@@ -292,7 +300,7 @@ def cmd_serve(args: argparse.Namespace) -> None:
     app, router, auth, store = build(cfg)
     if not auth.configured:
         sys.exit("API/admin key files are missing; run `modelsaar keys ensure` (or `modelsaar init`)")
-    url = f"http://{cfg.server.host}:{cfg.server.port}"
+    url = local_url(cfg)
     print(f"ModelSaar {__version__} on {url}/v1  (config {cfg.config_path}, hash {cfg.config_hash})")
     print(f"API key file:   {cfg.resolve(cfg.server.api_keys_file)}")
     print(f"admin key file: {cfg.resolve(cfg.server.admin_key_file)}")
@@ -321,6 +329,16 @@ def cmd_status(args: argparse.Namespace) -> None:
         st = d["state"]
         print(f"  {d['id']:40s} {d['role']:10s} healthy={st['healthy']} loaded={st['loaded']} ctx={d['context_length']} tools={d['capabilities']['tools']['value']}")
     print(f"admission: {s['admission']}")
+    lat = s.get("latency") or {}
+    if lat.get("observed"):
+        print(f"observed latency (routing.load.mode={lat.get('mode')}; recent requests through this gateway, not a benchmark):")
+        for dep_id, o in lat["observed"].items():
+            parts = [
+                f"{label} ~{o[f'{k}_ms']} ms (n={o[f'{k}_samples']}, newest {o[f'{k}_age_s']} s ago)"
+                for k, label in (("total", "answer"), ("ttft", "first byte"), ("hold", "slot held"))
+                if o.get(f"{k}_samples")
+            ]
+            print(f"  {dep_id:40s} " + "  ".join(parts))
 
 
 def cmd_lifecycle(args: argparse.Namespace) -> None:
@@ -513,7 +531,7 @@ def gateway_identity(base_url: str, timeout: float = 5.0) -> tuple[str, dict[str
 
 def cmd_test(args: argparse.Namespace) -> None:
     cfg = _load(args)
-    base = f"http://{cfg.server.host}:{cfg.server.port}"
+    base = local_url(cfg)
     kind, health = gateway_identity(base)
     if kind == "none":
         sys.exit(
@@ -579,7 +597,7 @@ def cmd_client_config(args: argparse.Namespace) -> None:
         aliases = asyncio.run(_run())
     if not aliases:
         print("warning: no alias currently has a usable deployment; generating config with `auto` placeholders")
-    t = ClientTarget(gateway_url=f"http://{cfg.server.host}:{cfg.server.port}", aliases=aliases or None, in_docker=args.docker)
+    t = ClientTarget(gateway_url=local_url(cfg), aliases=aliases or None, in_docker=args.docker)
     if args.client not in CLIENTS:
         sys.exit(f"unknown client; choose one of {CLIENTS}")
     print(render(args.client, t))
@@ -1006,7 +1024,21 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+def _tolerant_output() -> None:
+    """Never let printing end a command. Model output and a few of our own marks are not representable in
+    every console code page (a Windows console or pipe is typically cp1252 or cp437, and a POSIX locale may
+    be plain ASCII); an unencodable character is shown as ``?`` instead of raising UnicodeEncodeError
+    half-way through a command that already did its work. The stream's encoding itself is left alone."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            if (stream.encoding or "").lower().replace("-", "") != "utf8":
+                stream.reconfigure(errors="replace")  # type: ignore[union-attr]
+        except (AttributeError, ValueError, OSError):
+            pass  # replaced or closed stream (embedding, tests): nothing to adjust
+
+
 def main(argv: list[str] | None = None) -> None:
+    _tolerant_output()
     p = build_parser()
     args = p.parse_args(argv)
     args.fn(args)

@@ -11,6 +11,7 @@ import time
 import uvicorn
 
 from .config import Config
+from .localaddr import local_url
 from .routing.router import Router
 from .security import Auth
 from .server import build_app
@@ -50,7 +51,7 @@ class GatewayThread:
 
     @property
     def url(self) -> str:
-        return f"http://{self.cfg.server.host}:{self.cfg.server.port}"
+        return local_url(self.cfg)
 
     def start(self) -> str:
         config = uvicorn.Config(self.app, host=self.cfg.server.host, port=self.cfg.server.port, log_level="error")

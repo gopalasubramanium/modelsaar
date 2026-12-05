@@ -203,6 +203,8 @@ against real models (owner's GX10 via Tailscale, 2026-10-11); **D** documented f
 | Exact chat-template token counts and served context for vLLM / llama.cpp; Ollama served-context options — `docs/routing.md` | F; L for llama.cpp per-slot context and exact token counts. L for vLLM: discovered 2,048 tokens and matched completion usage on three English and Chinese prompts. |
 | Managed lifecycle (opt-in), llama-swap composition — `docs/lifecycle.md` | F; L for managed Ollama load, protected unload and release. L for llama-swap v279 startup on the first chat and confirmed per-model unload. |
 | Cascades, adaptive learning (both opt-in) — `docs/cascades-and-learning.md`; LLM judge (separate report) — `docs/evaluation.md` | F; no benefit claim on real traffic |
+| Observed latency and expected wait per candidate; opt-in load-aware selection and time budgets (unreleased) — `docs/routing.md` | F; no benefit claim on real traffic |
+| Installed wheel and full test suite on native Linux, macOS and Windows (unreleased) — `docs/platforms.md` | F / installed entry point in CI; no inference runtime in those jobs |
 
 ## Limitations
 
@@ -232,6 +234,21 @@ larger of its estimate and its last observation and is never loaded to be measur
 gateway does not know are counted too. Still a budget, not an out-of-memory guarantee: a never-observed
 model has only its estimate, an observation is up to one refresh interval old, and nothing reads physical
 memory ([docs/routing.md](docs/routing.md#memory-budgets)).
+
+**Slow and saturated deployments (after 0.3.0, unreleased).** The gateway measures how long each
+deployment actually takes on the requests it dispatches and estimates the wait for a slot, and shows both
+per candidate in every decision record. By default (`routing.load.mode: observe`) that changes no routing.
+With `prefer`, a request moves to a deployment of comparable estimated quality that is estimated to answer
+sooner, and an alias or a request can carry a time budget: `max_wait_ms` bounds the wait for a slot
+exactly, `max_latency_ms` is a target on the estimate. Capability, privacy, memory and health filters are
+never traded for speed, and a request bound to a deployment (tool round trip, pinned session, explicit
+deployment) is never moved. Estimates come from recent traffic through this gateway; they are not
+guarantees or benchmarks ([docs/routing.md](docs/routing.md#slow-and-saturated-deployments-routingload-time-budgets)).
+
+**Operating systems.** Linux, macOS and native Windows are checked on every push by installing the built
+wheel and driving it end to end against the fixture backend, including an upgrade from 0.3.0
+([docs/platforms.md](docs/platforms.md)). What stays compatible within a major version, and what each
+kind of evidence establishes: [docs/stable-contract.md](docs/stable-contract.md).
 
 **Ollama request fields.** Only what Ollama documents, or what was measured on a named version, is
 forwarded. Refused with a reason rather than altered: `tool_choice` required/named, `logit_bias`, `n` > 1,
