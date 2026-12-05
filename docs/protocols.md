@@ -131,7 +131,8 @@ Rules:
   chat completions, and a stored one would make every later turn fail; so that turn is not stored —
   `422 conversation_output_not_replayable` (the message carries the model's refusal text), or a terminal
   `response.failed` on a stream — and the conversation is unchanged and usable. Outside a conversation a
-  refusal is returned as an ordinary answer.
+  refusal is returned as an ordinary answer. A streaming response carries the refusal fragments in
+  `response.refusal.delta` and the complete refusal in `response.refusal.done`.
 * **One stored representation.** An item is serialised once, as compact UTF-8 JSON; `max_item_bytes` is the
   size of exactly those bytes (three-byte characters count as three), and those bytes are what is stored.
 * **Storable items** are the ones the Responses translation can replay: `message` (text and inline image

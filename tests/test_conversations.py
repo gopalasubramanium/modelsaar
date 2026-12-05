@@ -521,6 +521,18 @@ def test_an_answer_that_cannot_be_replayed_is_not_stored(fake):
         assert "I can't help with that." in err["message"] and "unchanged" in err["message"]
         items = g.client.get(f"/v1/conversations/{cid}/items", params={"order": "asc"}).json()["data"]
         assert len(items) == 1, "neither the input nor the refusal joined the conversation"
+        # Streaming preserves the two refusal fragments. A refused turn must also stay out of history.
+        for extra, terminal in [({}, "response.completed"), ({"conversation": cid}, "response.failed")]:
+            with g.client.stream("POST", "/v1/responses", json={"model": "auto", "input": "do it", "stream": True, **extra}) as stream:
+                events = list(sse(stream))
+            assert events[-1][0] == terminal
+            assert "".join(d["delta"] for name, d in events if name == "response.refusal.delta") == "I can't help with that."
+            assert [d["refusal"] for name, d in events if name == "response.refusal.done"] == ["I can't help with that."]
+            saved = events[-1][1]["response"]
+            assert saved["output"][-1]["content"] == [{"type": "refusal", "refusal": "I can't help with that."}]
+            if extra:
+                assert saved["error"]["code"] == "conversation_output_not_replayable"
+        assert len(g.client.get(f"/v1/conversations/{cid}/items").json()["data"]) == 1
         # The turn was released and the conversation still works.
         for m in fake.models.values():
             m.refusal = None
