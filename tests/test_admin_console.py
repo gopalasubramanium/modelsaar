@@ -825,7 +825,10 @@ def test_a_preview_can_route_a_sample_under_both_configurations_without_touching
     sm = post(g, "preview", changes={"routing.research.min_trials": 6}, sample=sample).json()["sample"]
     assert sm["changed"] is False and sm["summary"].startswith(f"This sample would go to {SCOUT} either way, for the same reasons")
     sm = post(g, "preview", changes={"routing.default_profile": "fast", "aliases.auto.profile": "fast"}, sample={"model": "auto", "messages": [{"role": "user", "content": "hello"}]}).json()["sample"]
-    assert sm["current"]["profile"] == "quality" and sm["proposed"]["profile"] == "fast" and "either way" in sm["summary"] or sm["changed"]
+    assert sm["current"]["profile"] == "quality" and sm["proposed"]["profile"] == "fast" and (sm["changed"] or "but not for the same reasons" in sm["summary"])
+    # Same deployment, different classification: not presented as "unaffected".
+    sm = post(g, "preview", changes={"routing.research.detect": False}, sample={"model": CODER, "messages": [{"role": "user", "content": "do deep web research on Bitcoin"}]}).json()["sample"]
+    assert sm["changed"] is False and sm["current"]["task"] == "research" and sm["proposed"]["task"] != "research" and "but not for the same reasons" in sm["summary"]
     # A sample that would be refused is shown as refused on both sides.
     sm = post(g, "preview", changes={"routing.load.mode": "prefer"}, sample={"model": "nope", "messages": [{"role": "user", "content": "x"}]}).json()["sample"]
     assert sm["current"]["chosen"] is None and sm["current"]["class"] == "refused" and sm["summary"].startswith("This sample would be refused either way")

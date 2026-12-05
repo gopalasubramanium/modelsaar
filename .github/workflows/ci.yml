@@ -96,6 +96,31 @@ jobs:
       - name: Unit, contract and fault-injection tests (fixture backends only)
         run: pytest -q -rs -m "not live"
 
+  # The admin console (/admin/ui) in a real browser: the key stays in the tab and travels in a header only,
+  # no request to another origin, no content-security-policy violation, client-chosen strings rendered as
+  # text, dry run, settings preview (with a sample request) / apply / undo and a concurrent change, keyboard
+  # operation, 320 to 1280 px without overflow, 200 % text, axe-core (WCAG 2.1 A/AA, serious and critical)
+  # in light and dark. Chromium only. A missing browser or axe fails the job instead of skipping the tests.
+  console:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e '.[dev]' playwright
+          python -m playwright install --with-deps chromium
+          npm install --no-save axe-core@4.10.3
+      - name: Admin console browser tests
+        env:
+          MODELSAAR_REQUIRE_BROWSER: "1"
+          AXE_PATH: node_modules/axe-core/axe.min.js
+        run: pytest -rs tests/test_admin_console_browser.py
+
   # Wire compatibility of /v1/responses and /v1/messages with the official client libraries: the installed
   # `modelsaar serve` is driven by the openai and anthropic Python SDKs (pinned) against the repository's
   # fake backend. Simulated models; no credentials, no external inference.

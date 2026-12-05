@@ -56,7 +56,7 @@ follow the same additive rule: Responses and Conversations, Anthropic Messages
   Parse the structured fields.
 * The numbers in estimates, scores and observed latency, and therefore which deployment a given request
   lands on when several qualify. The *rules* are the contract; the outcome depends on your evidence and load.
-* `/admin/ui`, the SQLite state file's schema, the Python modules (`modelsaar.*` is not a library API),
+* `/admin/ui` and the `/admin/console/*` endpoints behind it ([admin console](admin-console.md)), the SQLite state file's schema, the Python modules (`modelsaar.*` is not a library API),
   the fixture backend (`modelsaar.testing`), `scripts/`.
 * Values labelled as heuristics or priors (`size-heuristic`, `uncalibrated`, `prior:*`).
 

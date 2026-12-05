@@ -18,6 +18,12 @@ What this module is careful about:
   against the full configuration model, previewed, applied only on explicit confirmation and only if the
   configuration has not changed since the preview, written to ``config.yaml`` atomically with a backup, and
   can be undone. No free-form YAML, no file paths, no commands.
+* **A dry run sends nothing anywhere.** The console's "explain without sending" and the sample request of
+  a settings preview use ``Router.route_chat(dry=True)``: no model, tokenizer endpoint or classifier is
+  asked and no record is written. A preview routes its sample on a router view with the proposed
+  configuration (``Router.with_config``); the running configuration object is never swapped for it.
+* **Bounded, scrubbed.** Request bodies are read incrementally under a limit. URLs are shown without
+  credentials or query values, and validation messages do not echo configuration values.
 """
 
 from __future__ import annotations
@@ -1249,8 +1255,8 @@ async def sample_comparison(state, cfg: Config, proposed: Config | None, sample:
         summary = "This sample would be refused either way; the change does not make it routable."
     elif current["chosen"] != after["chosen"]:
         summary = f"This sample would go to {a} now and to {b} with the change."
-    elif current["candidates"] != after["candidates"] or current["load"] != after["load"]:
-        summary = f"This sample would go to {a} either way; the scores or load estimates behind that differ."
+    elif any(current[k] != after[k] for k in ("task", "profile", "candidates", "load", "why", "excluded")):
+        summary = f"This sample would go to {a} either way, but not for the same reasons: its classification, scores or estimates differ between the two sides."
     else:
         summary = f"This sample would go to {a} either way, for the same reasons: the change does not affect this request."
     return {"available": True, "changed": current["chosen"] != after["chosen"], "summary": summary, "current": current, "proposed": after, "note": DRY_RUN_NOTE + " Occupancy and observed latency are those of this instant, so a later request may differ."}
