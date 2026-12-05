@@ -162,7 +162,12 @@ def observed(g) -> dict:
 # --------------------------------------------------------------------------- #
 def test_serving_latency_is_measured_from_real_dispatches(hosts):
     a, b = hosts
-    a.models["alpha:8b"].latency_s = 0.25
+    delay_s = 0.25
+    a.models["alpha:8b"].latency_s = delay_s
+    # The event loop can wake a timer one monotonic tick early. Reading the
+    # elapsed interval can lose another tick on coarse clocks (Windows 3.12).
+    clock_tick_s = time.get_clock_info("monotonic").resolution
+    lower_bound_ms = 1000 * (delay_s - max(0.010, 2 * clock_tick_s))
     g = _gw(a, b, mode="observe")
     try:
         assert observed(g) == {}
@@ -171,9 +176,8 @@ def test_serving_latency_is_measured_from_real_dispatches(hosts):
         with g.client.stream("POST", "/v1/chat/completions", json={"model": A, "messages": MSG, "stream": True}) as s:
             b"".join(s.iter_bytes())
         o = observed(g)[A]
-        # The backend waits 250 ms before it answers: whatever this machine adds, never less than that.
-        assert o["total_samples"] == 3 and o["total_ms"] >= 240, o
-        assert o["ttft_samples"] == 1 and o["ttft_ms"] >= 240 and o["hold_samples"] == 4 and o["hold_ms"] >= 240, o
+        assert o["total_samples"] == 3 and o["total_ms"] >= lower_bound_ms, o
+        assert o["ttft_samples"] == 1 and o["ttft_ms"] >= lower_bound_ms and o["hold_samples"] == 4 and o["hold_ms"] >= lower_bound_ms, o
         assert all(o[f"{k}_age_s"] is not None for k in ("total", "ttft", "hold")), o
         assert B not in observed(g), "nothing was dispatched there, so nothing is claimed"
         # A failed dispatch is not a latency observation.
@@ -182,9 +186,13 @@ def test_serving_latency_is_measured_from_real_dispatches(hosts):
         a.models["alpha:8b"].behaviour = "ok"
         assert observed(g)[A]["total_samples"] == 3 and observed(g)[A]["hold_samples"] == 4
         # The decision of an answered request says what it actually cost.
+        start = time.monotonic()
         r = ask(g, A)
+        round_trip_ms = 1000 * (time.monotonic() - start)
+        assert r.status_code == 200
         t = decision(g, r)["timing"]
-        assert t["deployment"] == A and t["admission_wait_ms"] >= 0 and t["service_ms"] >= 240
+        assert t["deployment"] == A and t["admission_wait_ms"] >= 0
+        assert lower_bound_ms <= t["service_ms"] <= round_trip_ms + 1
         assert g.admin.get("/admin/status").json()["latency"]["mode"] == "observe"
     finally:
         g.gw.stop()
