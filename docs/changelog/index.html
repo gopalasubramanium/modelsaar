@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=b3986818">
+<link rel="stylesheet" href="/assets/site.css?v=c78d8343">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Changelog", "description": "What changed in each ModelSaar revision.", "url": "https://modelsaar.com/docs/changelog/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Changelog", "item": "https://modelsaar.com/docs/changelog/"}]}</script>
 </head>
 <body>
@@ -49,7 +49,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 </header>
 <main id="main" class="docs">
 <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Changelog</li></ol></nav>
-<article class="doc"><header class="doc-head"><h1>Changelog</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/b3986818fd8788ae1fc09407aee772560f8eec7f/CHANGELOG.md"><code>CHANGELOG.md</code></a> at commit <code>b3986818fd87</code>. The repository file is authoritative.</p></header><h2 id="unreleased-after-020">Unreleased (after 0.2.0)</h2>
+<article class="doc"><header class="doc-head"><h1>Changelog</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/c78d83431a53393240706d3c2ebd0e2e9dc9f3ba/CHANGELOG.md"><code>CHANGELOG.md</code></a> at commit <code>c78d83431a53</code>. The repository file is authoritative.</p></header><h2 id="unreleased-after-020">Unreleased (after 0.2.0)</h2>
 <p>Work on the README's limitations and the first step of the expanded roadmap
 (<code>docs/roadmap-expanded.md</code>, issue #32). Defaults that change behaviour are called out; everything else is
 additive. Fixture-tested unless a live check is named.</p>
@@ -117,6 +117,12 @@ additive. Fixture-tested unless a live check is named.</p>
   session hints are refused (<code>400 unsupported_routing_hint</code>). The deadline is wall clock: routing,
   admission waits and each upstream call run against what is left; a call cut in flight keeps an
   uncertain slot hold, and an eviction already started is never cancelled half-way.</li>
+<li><strong>Opt-in model downloads</strong> (expanded roadmap E3; <code>docs/lifecycle.md</code>): <code>lifecycle.allow_pull</code> with a
+  <code>pull_allowlist</code>, off by default. <code>modelsaar lifecycle pull &lt;backend&gt; &lt;model:tag&gt;</code> (admin) asks the
+  backend's runtime to download an exact allow-listed name; the gateway never fetches model data and never
+  sends <code>insecure</code>; an inference request never starts a download. A pinned digest is enforced at
+  discovery — a pinned name is routable only at its pin, otherwise withheld. A failed transfer stays out of routing pending administrator verification. Store budget checked before any transfer; oversize, stall and
+  overall timeouts; one pull per backend; cancellable; job record survives a restart.</li>
 <li><strong>Built-in page segmentation for the OCR layout stage</strong> (expanded roadmap E7, step 1;
   <code>docs/pipelines.md</code>): <code>pipelines.ocr.layout.engine: builtin</code> finds text blocks and their reading order
   on clean, upright pages with a classical recursive X-Y cut — no layout service, no model, no network
@@ -506,7 +512,7 @@ served context, <code>eval --deployments</code> subset filter.</p></article>
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/b3986818fd8788ae1fc09407aee772560f8eec7f">b3986818fd87</a> on 2026-12-05. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0">v0.2.0</a> (commit 31b8dc68de6a), which the installer pins.</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/c78d83431a53393240706d3c2ebd0e2e9dc9f3ba">c78d83431a53</a> on 2026-12-05. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0">v0.2.0</a> (commit 31b8dc68de6a), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -518,6 +524,6 @@ served context, <code>eval --deployments</code> subset filter.</p></article>
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=b3986818" defer></script>
+<script src="/assets/site.js?v=c78d8343" defer></script>
 </body>
 </html>

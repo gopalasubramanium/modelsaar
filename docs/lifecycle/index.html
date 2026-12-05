@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=b3986818">
+<link rel="stylesheet" href="/assets/site.css?v=c78d8343">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Managed model lifecycle", "description": "Load and unload models under leases and inspect which deployment is resident.", "url": "https://modelsaar.com/docs/lifecycle/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Managed model lifecycle", "item": "https://modelsaar.com/docs/lifecycle/"}]}</script>
 </head>
 <body>
@@ -49,7 +49,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 </header>
 <main id="main" class="docs">
 <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Managed model lifecycle</li></ol></nav>
-<article class="doc"><header class="doc-head"><h1>Managed model lifecycle</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/b3986818fd8788ae1fc09407aee772560f8eec7f/docs/lifecycle.md"><code>docs/lifecycle.md</code></a> at commit <code>b3986818fd87</code>. The repository file is authoritative.</p></header><p>By default ModelSaar cooperates with inference servers that the user manages: it observes what is loaded
+<article class="doc"><header class="doc-head"><h1>Managed model lifecycle</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/c78d83431a53393240706d3c2ebd0e2e9dc9f3ba/docs/lifecycle.md"><code>docs/lifecycle.md</code></a> at commit <code>c78d83431a53</code>. The repository file is authoritative.</p></header><p>By default ModelSaar cooperates with inference servers that the user manages: it observes what is loaded
 and never loads, unloads or downloads anything. This page describes the <strong>optional</strong> managed mode. It
 exists for operators who want to preload a model before a session, or free memory explicitly, through the
 gateway's own admission rules instead of talking to the runtime behind its back.</p>
@@ -70,8 +70,10 @@ modelsaar lifecycle unload ollama/qwen3.8:latest
 modelsaar lifecycle release lease_ab12cd34ef56
 </code></pre>
 <p>The CLI talks to the running gateway (<code>GET /admin/lifecycle</code>, <code>POST /admin/lifecycle/{load,unload,release}</code>,
-admin key). There is no automatic eviction, no background unloading and no model download: every operation
-is an explicit administrator action on an explicitly managed backend.</p>
+admin key). By default there is no automatic eviction, no background unloading and no model download: every
+operation is an explicit administrator action on an explicitly managed backend. Two further switches,
+each off by default, are described at the end of this page: automatic eviction of idle models and model
+downloads from an allowlist.</p>
 <h2 id="rules">Rules</h2>
 <table tabindex="0">
 <thead>
@@ -160,7 +162,7 @@ load/unload and llama-swap's <code>/running</code> and unload): unmanaged refusa
 release, active-model protection, draining, memory-budget refusal, serialised concurrent operations, the
 CLI, llama-swap residency and per-model unload. On the GX10, real Ollama protected a leased model
 from unload, and llama-swap v279 started a real llama.cpp model on demand and confirmed its unload.
-<a href="https://github.com/gopalasubramanium/modelsaar/blob/b3986818fd8788ae1fc09407aee772560f8eec7f/docs/live-runs/2026-12-05-gateway-capabilities/README.md">Live evidence</a>.</p>
+<a href="https://github.com/gopalasubramanium/modelsaar/blob/c78d83431a53393240706d3c2ebd0e2e9dc9f3ba/docs/live-runs/2026-12-05-gateway-capabilities/README.md">Live evidence</a>.</p>
 <h2 id="opt-in-automatic-eviction-unreleased-after-020">Opt-in automatic eviction (unreleased; after 0.2.0)</h2>
 <p>Off by default, and a second switch on top of <code>managed</code>:</p>
 <pre tabindex="0"><code class="language-yaml">backends:
@@ -221,14 +223,112 @@ models at what the runtime reports, the candidate at its cold figure.</p>
 still a budget), or protection against thrash — two workloads that alternate between models that do not
 fit together will swap on every switch; <code>evict_min_idle_s</code> turns that into refusals instead. The runtime
 may also evict on its own (Ollama's keep-alive); the gateway only sees that at the next residency refresh.</p>
-<p>Hardware validation covered two aliases of one real Ollama deployment. A lease taken under either name protected the resident model. Releasing the lease allowed eviction and dispatch of its replacement. <a href="https://github.com/gopalasubramanium/modelsaar/blob/b3986818fd8788ae1fc09407aee772560f8eec7f/docs/live-runs/2026-12-05-gateway-capabilities/README.md">Live evidence</a>.</p></article>
+<p>Hardware validation covered two aliases of one real Ollama deployment. A lease taken under either name protected the resident model. Releasing the lease allowed eviction and dispatch of its replacement. <a href="https://github.com/gopalasubramanium/modelsaar/blob/c78d83431a53393240706d3c2ebd0e2e9dc9f3ba/docs/live-runs/2026-12-05-gateway-capabilities/README.md">Live evidence</a>.</p>
+<h2 id="opt-in-model-downloads-unreleased-after-020">Opt-in model downloads (unreleased; after 0.2.0)</h2>
+<p>Off by default, and a separate switch from <code>auto_evict</code>. With it an <strong>administrator</strong> can ask a managed
+backend's runtime to download a model that the operator has named on that backend's allowlist.</p>
+<pre tabindex="0"><code class="language-yaml">backends:
+  - id: ollama
+    lifecycle:
+      managed: true
+      allow_pull: true                  # default false
+      pull_allowlist:                   # exact names with their tag, as the runtime lists them
+        - model: gemma3:4b
+          digest: sha256:a2af6cc3eb7f…  # optional pin: 64 hex characters as `ollama list --digests` / /api/tags show
+          size_gb: 3.4                  # declared download size (1e9 bytes); required with a store budget
+        - qwen3:8b                      # a bare name = no pin, no declared size
+      pull_store_budget_gb: 200         # optional; listed sizes + declared size must fit, checked before any transfer
+      pull_timeout_s: 7200
+      pull_stall_timeout_s: 300         # a pull that reports nothing for this long is cancelled
+</code></pre>
+<pre tabindex="0"><code>modelsaar lifecycle pull ollama gemma3:4b --wait    # backend id, exact model name; --wait follows it to the end
+modelsaar lifecycle status                          # progress, allowlist, withheld models, history
+modelsaar lifecycle pull-cancel ollama
+</code></pre>
+<p>(<code>POST /admin/lifecycle/pull {"backend", "model"}</code> → <code>202</code> with the job, or <code>200</code> when the model is already
+there; <code>POST /admin/lifecycle/pull-cancel {"backend"}</code>; progress in <code>GET /admin/lifecycle</code>.)</p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>rule</th>
+<th>detail</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>who can start a download</td>
+<td>the admin key, through the CLI or the admin API. <strong>Nothing else</strong>: a request for an absent model is an ordinary <code>404 model_not_found</code>; no alias, probe, evaluation, eviction or scheduled task pulls anything</td>
+</tr>
+<tr>
+<td>what can be downloaded</td>
+<td>only a name on that backend's <code>pull_allowlist</code>, matched exactly, tag included (<code>gemma3</code> does not match <code>gemma3:4b</code>); anything else is <code>403 pull_not_allowed</code></td>
+</tr>
+<tr>
+<td>who connects where</td>
+<td>the <strong>runtime</strong> downloads from its own registry. The gateway sends the model's name to the runtime (<code>POST /api/pull</code>) and reads status objects back; it never fetches model data, never contacts a registry, and never sends the runtime's <code>insecure</code> option</td>
+</tr>
+<tr>
+<td>pinned digest</td>
+<td>a name with a <code>digest</code> is registered for routing <strong>only while the runtime lists it at exactly that digest</strong> — checked at every discovery, whoever installed the model and whenever it appeared. Otherwise it is <em>withheld</em> (<code>pull.withheld</code> in the status)</td>
+</tr>
+<tr>
+<td>a pull that ends at another digest</td>
+<td>state <code>digest_mismatch</code>; the model is withheld from routing, including after restart. Ollama deletes by mutable name. An administrator can inspect and clean up the store; the gateway cannot establish exclusive ownership of a tag</td>
+</tr>
+<tr>
+<td>a model already in the store</td>
+<td>nothing is transferred (<code>200</code>). At another digest than the pin: <code>409 digest_mismatch</code>, nothing transferred <strong>or removed</strong> — the gateway does not replace or delete a model it did not create</td>
+</tr>
+<tr>
+<td>store budget</td>
+<td>with <code>pull_store_budget_gb</code>, the sizes the runtime lists plus the entry's declared <code>size_gb</code> must fit, <strong>before</strong> any transfer (<code>507 pull_over_budget</code>, including if a listed size is unknown). While a transfer runs, layer totals above the declared size (+5 %) cancel it (<code>over_size</code>)</td>
+</tr>
+<tr>
+<td>one at a time</td>
+<td>one pull per runtime endpoint, including through another backend alias; a second is <code>409 pull_in_progress</code></td>
+</tr>
+<tr>
+<td>cancel</td>
+<td>closes the connection to the runtime, which is how a pull is cancelled; the terminal state is then read from the runtime's listing. If the runtime finishes despite cancellation, the model stays withheld until an administrator repeats the request and verifies its digest and size</td>
+</tr>
+<tr>
+<td>every terminal state comes from the listing</td>
+<td><code>ok</code> means the runtime lists the model (at the pin, if any) — not that the transfer said <code>success</code>. <code>failed</code>, <code>cancelled</code>, <code>over_size</code>, <code>digest_mismatch</code> each say whether the model is present and whether routing has accepted it</td>
+</tr>
+<tr>
+<td>restart</td>
+<td>the job record is kept in the state database. A pull that was running when the gateway stopped reads <code>interrupted</code>; <code>lifecycle pull</code> again resumes it (Ollama resumes a cancelled pull from where it left off), <code>pull-cancel</code> clears it</td>
+</tr>
+<tr>
+<td>audit</td>
+<td><code>/admin/lifecycle</code> history has a <code>pull</code> entry per job with its outcome</td>
+</tr>
+</tbody>
+</table>
+<p>What the gateway cannot do, and does not pretend to:</p>
+<ul>
+<li><strong>It cannot see or remove partially downloaded layers.</strong> The runtime has no documented interface for
+  them. After a cancelled or failed pull the status says that the model is not listed and that partial
+  layers are the runtime's to resume or discard.</li>
+<li><strong>It does not know the free space on the runtime's disk.</strong> The budget is arithmetic on the sizes the
+  runtime lists (shared layers are counted once per model, so the sum errs high) and the size you declare.</li>
+<li><strong>An unpinned entry trusts the tag.</strong> The runtime verifies each layer against the manifest it fetched;
+  which manifest a tag points to is the registry's answer on that day. Pin a digest when that matters.
+  The job says <code>pinned: false</code>.</li>
+<li><strong>It is not an updater.</strong> A name that is already in the store is never pulled again or replaced.</li>
+</ul>
+<p>Runtimes: Ollama (<code>/api/tags</code>, <code>/api/pull</code>). Other backend types answer <code>501</code>.</p>
+<p>Tests cover authentication, the opt-in switch, concurrent requests, cancellation before transfer and
+during verification, budget accounting, digest checks, and recovery after restart. The
+<a href="https://github.com/gopalasubramanium/modelsaar/blob/c78d83431a53393240706d3c2ebd0e2e9dc9f3ba/docs/live-runs/2026-12-05-gateway-capabilities/README.md#controlled-downloads-on-a-disposable-ollama">real Ollama trial</a>
+also checked cancellation and retry using a separate store with two small models.</p></article>
 </main>
 <footer class="foot">
   <div class="foot-grid">
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/b3986818fd8788ae1fc09407aee772560f8eec7f">b3986818fd87</a> on 2026-12-05. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0">v0.2.0</a> (commit 31b8dc68de6a), which the installer pins.</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/c78d83431a53393240706d3c2ebd0e2e9dc9f3ba">c78d83431a53</a> on 2026-12-05. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0">v0.2.0</a> (commit 31b8dc68de6a), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -240,6 +340,6 @@ may also evict on its own (Ollama's keep-alive); the gateway only sees that at t
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=b3986818" defer></script>
+<script src="/assets/site.js?v=c78d8343" defer></script>
 </body>
 </html>
