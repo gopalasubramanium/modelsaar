@@ -59,8 +59,7 @@ protocols:
 ```
 
 * `store: true` persists the finished response object and that turn's input in the gateway's state
-  database, scoped to the calling API key. This is the one place where the gateway keeps prompts and
-  answers at rest; it is per request (`store` omitted = not stored), time-limited and deletable.
+  database, scoped to the calling API key. Response storage is per request (`store` omitted = not stored), time-limited and deletable.
 * `previous_response_id` continues from a stored response of the same key: the stored turns are replayed
   as ordinary history (text and tool calls) before the new `input`, and the request is routed and filtered
   like any other. A chain is one affinity session, so follow-up turns prefer the deployment that answered

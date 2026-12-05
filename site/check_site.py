@@ -233,6 +233,8 @@ STALE_CLAIMS = (
     "no package or image is published", "is published yet", "not published yet", "still predates",
     "installer pin is unchanged", "installer still pins", "remain separate owner decisions", "remains a separate owner decision",
     "pinned candidate commit", "pins one candidate commit", "newer candidate commit", "staged candidate",
+    "the released ollama embedding path accepts text", "on main the conversations api exists as an opt-in",
+    "the one place where the gateway keeps prompts and answers at rest",
     # protocol surfaces that exist since 0.2 must not be described as missing
     "anthropic messages return an explicit 501", "anthropic messages (explicit 501)", "returns 501 for /v1/responses",
     "which modelsaar does not implement", "ocr and decision-model pipelines not implemented", "not run with a real model or a real agent client",

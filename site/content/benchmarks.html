@@ -1,6 +1,6 @@
 <section aria-labelledby="bm-title">
   <h1 id="bm-title">Benchmarks and evidence</h1>
-  <p class="lede">Does automatic routing help? Three recorded runs in October 2026 show the same held-out task score as the strongest single model — never a statistically established advantage — with lower latency when the router picks a resident fast model and no capability violations. Nothing more is claimed. Every number on this page is read from the report files in the repository at build time and can be regenerated from the per-request records.</p>
+  <p class="lede">Does automatic routing help? Three recorded runs in October 2026 found no statistically established quality advantage over the strongest single model, with lower latency when the router picks a resident fast model and no capability violations. Nothing more is claimed. Every number on this page is read from the report files in the repository at build time and can be regenerated from the per-request records.</p>
 </section>
 
 <section aria-labelledby="method-title">
@@ -31,7 +31,7 @@
 
 <section aria-labelledby="stagec-title">
   <h2 id="stagec-title">Third run — {{ facts.live_eval('stagec')['date'] }}, {{ facts.live_eval('stagec')['models'] }}, Ollama {{ facts.live_eval('stagec')['ollama'] }}</h2>
-  <p>Every generative model the roadmap names on the machine: {{ ', '.join(d['id'].split('/',1)[1] for d in facts.live_eval('stagec')['deployments']) }}. Same runtime as the second run; the classifier stayed off.</p>
+  <p>The eight deployments in the October test plan: {{ ', '.join(d['id'].split('/',1)[1] for d in facts.live_eval('stagec')['deployments']) }}. Same runtime as the second run; the classifier stayed off.</p>
   {{ c.benchmark_table(site, 'stagec') }}
   <p><strong>Reading it.</strong> Automatic routing selected <code>{{ list(facts.live_eval('stagec')['selection'])[0] }}</code> — the fixed-strong model — on all {{ list(facts.live_eval('stagec')['selection'].values())[0] }} tasks, so the two policies share every outcome ({{ facts.live_eval('stagec')['auto_successes'] }} of 32 each) and the same median latency ({{ facts.seconds(facts.live_eval('stagec')['auto_row']['p50']) }}). Among the three candidates with equal measured quality the choice was decided by which model happened to be resident when the routed phase began: here the thinking model was and the fast coder was not, the mirror image of the first two runs. That is the router's residency weight doing what it is designed to do, and it is also the main limit of this benchmark design — see below. The slow vision-capable model <code>muse-glimmer</code> failed its live vision probe although it declares vision, and the router excluded it from image tasks accordingly.</p>
 </section>
@@ -42,7 +42,7 @@
     <li><strong>n = 32</strong> held-out tasks per run; every 95 % confidence interval overlaps every other; equal point estimates do not establish equivalence and nothing here shows general superiority of routing over a well-chosen single model.</li>
     <li><strong>Residency decides ties.</strong> With measured quality equal across the top candidates, the router picks whatever is resident; in the harness that is an artefact of which per-model sweep ran last. The runs do not measure routing under realistic residency churn.</li>
     <li><strong>Cross-runtime.</strong> The accepted run used Ollama 0.40.3, the later two 0.40.5; differences between them are confounded by the runtime, a re-created tag and the pool, all at once.</li>
-    <li><strong>Budget.</strong> The 400-token budget systematically penalises thinking models (their reasoning counts against it): dozens of their failures are <em>suspected</em> budget terminations, unproven because the harness records no finish reason; no run was repeated at a larger budget.</li>
+    <li><strong>Budget.</strong> The 400-token budget systematically penalises thinking models (their reasoning counts against it): dozens of their failures are <em>suspected</em> budget terminations, unproven because the harness records no finish reason; the later <a href="{{ facts.REPO_URL }}/tree/{{ site.commit }}/docs/live-runs/2026-12-05-reasoning-budget">paired output-budget study</a> revisited the flagged Pass 1b cases.</li>
     <li>One machine, one gateway revision, synthetic tasks, the production gateway never in the loop.</li>
   </ul>
   <p><strong>Routing overhead</strong> — the time the gateway spends deciding, separate from end-to-end response latency — was p95 {{ facts.live_eval('pass1b')['routing']['overhead_ms_p95'] }} ms, {{ facts.live_eval('pass2')['routing']['overhead_ms_p95'] }} ms and {{ facts.live_eval('stagec')['routing']['overhead_ms_p95'] }} ms over the 32 routed requests of the three runs, with the deterministic task label matching the gold label {{ '%.0f' % (facts.live_eval('stagec')['routing']['task_label_accuracy']*100) }} % of the time and the classifier disabled.</p>
