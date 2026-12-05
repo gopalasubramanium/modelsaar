@@ -368,7 +368,7 @@ entries:
     role: embedding
     context_length: 8192
     embedding: { dimensions: 768, mrl: [128, 256, 512, 768], query_prefix: "task: search result | query: ", document_prefix: "title: {title} | text: ", normalized: true, multimodal: true }
-    intended_use_note: "Multimodal embedding/retrieval model (text, image, video, audio into one space); truncated vectors must be re-normalized. Image/audio items need an embeddings contract listing the modality and a backend path with a verified multimodal wire form (not Ollama, whose embed API is text-only)."
+    intended_use_note: "Multimodal embedding/retrieval model (text, image, video, audio into one space); truncated vectors must be re-normalized. Image/audio items need an embeddings contract listing the modality and a backend path with a verified multimodal wire form (for image/audio, native Ollama on supported versions; for video, a capable embedding backend)."
     sources: ["https://developers.googleblog.com/embeddinggemma-2-the-developer-guide/", "https://huggingface.co/google/embeddinggemma-2"]
 
   # ----------------------------------------------------------------- cloud-only / announced (never enabled by default)

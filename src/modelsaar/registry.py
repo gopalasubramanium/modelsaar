@@ -76,7 +76,8 @@ def observation_gb(o: dict[str, Any], pool_kind: str) -> float | None:
 
     size, vram = num(o.get("size"), True), num(o.get("size_vram"), False)
     if pool_kind == "unified":
-        b = size if size is not None else vram
+        # A GPU-only observation omits the host share of a unified pool.
+        b = size
     elif pool_kind == "gpu":
         b = vram if vram is not None else size
     elif pool_kind == "cpu":

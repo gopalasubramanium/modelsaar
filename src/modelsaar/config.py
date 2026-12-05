@@ -129,6 +129,8 @@ class BackendConfig(StrictModel):
     models: tuple[DeclaredModel, ...] = ()
     timeout_s: float = 600.0
     connect_timeout_s: float = 5.0
+    # Largest verified number of alternatives in one native chat completion.
+    max_chat_choices: int = Field(default=1, ge=1, le=16)
     # Per-backend concurrency ceiling (in addition to pool limits).
     max_concurrent: int = 4
     circuit_failure_threshold: int = 3

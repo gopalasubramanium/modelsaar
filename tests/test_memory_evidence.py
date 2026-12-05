@@ -51,7 +51,8 @@ def test_units_follow_the_pool_kind(kind, expected):
 def test_units_when_the_runtime_reports_only_one_figure():
     assert observation_gb({"size": 6 * GB}, "gpu") == 6.0  # GPU share unknown: the whole can only overcount
     assert observation_gb({"size": 6 * GB}, "cpu") == 6.0
-    assert observation_gb({"size_vram": 4 * GB}, "unified") == 4.0
+    assert observation_gb({"size_vram": 4 * GB}, "unified") is None
+    assert _dep(est=7.0, loaded=True, obs={"size_vram": 4 * GB}).pool_memory("unified")[0] == 7.0
     assert observation_gb({"size_vram": 4 * GB}, "cpu") is None  # nothing to subtract from
     for bad in (float("nan"), float("inf"), -1, True, "6"):
         assert observation_gb({"size": bad}, "unified") is None, bad

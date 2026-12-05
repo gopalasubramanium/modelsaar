@@ -159,8 +159,7 @@ model was run.
 Ollama `v0.40.16` tag (`api/types.go`, `EmbedRequest.Input`) accepts a string, a list of strings, a map with
 `text`, `image` or `audio` (base64), or a list mixing strings and such maps; the owner measured it on the
 GX10 with `embeddinggemma-2` on 2026-12-05 (two images and two audio clips, each two distinct 768-dimensional
-vectors; issue #32). That is a first-party source plus one measurement on one version, so the gateway ties
-the feature to that version.
+vectors; issue #32). The gateway uses 0.40.16 as the minimum version. The independent gateway check also passed on 0.40.21.
 
 *What the gateway does.* A `/v1/embeddings` request whose `input` contains at least one `image_url` or
 `input_audio` item, routed to an Ollama deployment, is sent as **one** native request —
@@ -197,9 +196,7 @@ deployments:
     capabilities: {vision: supported, audio_in: supported}   # only when /api/show does not already say so
 ```
 
-*Not established:* anything about retrieval quality or cross-modal alignment; behaviour on Ollama versions
-other than 0.40.16; other embedding models. Fixture-tested (`tests/test_ollama_native_embed.py`); the live
-check through the gateway is the owner's.
+A real gateway on the GX10 returned two distinct vectors for two images and two distinct vectors for two sounds. A single mixed request containing text, a red image, a tone and the same red image again returned four ordered, unit-norm vectors of width 768. Ollama 0.40.21 reported the model’s embedding, vision and audio capabilities at discovery. Retrieval quality and other models need separate measurements. [Hardware checks](live-runs/2026-12-05-gateway-capabilities/README.md).
 
 ## Bounded ensembles over closed choices
 
@@ -236,7 +233,4 @@ voting beat the best one on a real task has not been measured.
 
 `tests/test_pipelines.py` (9), `tests/test_multimodal.py` (7), `tests/test_ocr_layout.py` (9) and
 `tests/test_ensembles.py` (6): real HTTP against scripted fixture
-models that emulate the documented formats. **Not run:** Granite Guardian, GLM-OCR, an audio-capable
-model or a multimodal embedding model on real hardware — the default guardian template in particular has
-not been exercised against the real model, which is why it is configurable and why a malformed verdict is
-an error rather than a guess.
+models that emulate the documented formats. GLM-OCR recognition and native image/audio embeddings have also been exercised on the GX10. Check the [roadmap matrix](roadmap-matrix.md) for the exact model, runtime and validation available for each endpoint.

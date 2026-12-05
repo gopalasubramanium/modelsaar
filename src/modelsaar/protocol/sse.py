@@ -130,6 +130,9 @@ class StreamObserver:
     comments: int = 0  # keepalives and comments (ignored for validation)
     malformed: int = 0  # data frames that are not a completion structure
     malformed_sample: str = ""
+    expected_choices: int = 1
+    finished_choices: set[int] = field(default_factory=set)
+    tool_ids_by_choice: dict[int, list[str]] = field(default_factory=dict)
 
     def completion_problem(self) -> str | None:
         """Why the observed stream is not a validated completion, or None when it is one.
@@ -141,6 +144,8 @@ class StreamObserver:
             return f"upstream emitted {self.malformed} malformed SSE data frame(s) (first: {self.malformed_sample!r})"
         if not self.valid_chunks:
             return "upstream stream contained no completion chunk"
+        if self.expected_choices > 1 and len(self.finished_choices) != self.expected_choices:
+            return f"only {len(self.finished_choices)} of {self.expected_choices} alternatives finished"
         if not self.saw_done and self.finish_reason is None:
             return "upstream stream ended without a finish_reason or [DONE] (truncated)"
         return None
@@ -168,14 +173,27 @@ class StreamObserver:
         if obj.get("usage"):
             self.usage = obj["usage"]
         for ch in obj.get("choices") or []:
+            if not isinstance(ch, dict):
+                self.error = "malformed choice"
+                return
+            index = ch.get("index", 0 if self.expected_choices == 1 else None)
+            if type(index) is not int or not 0 <= index < self.expected_choices:
+                self.error = "missing or invalid choice index"
+                return
+            if self.expected_choices > 1 and index in self.finished_choices:
+                self.error = f"received data after choice {index} finished"
+                return
             if ch.get("finish_reason"):
                 self.finish_reason = ch["finish_reason"]
+                self.finished_choices.add(index)
             delta = ch.get("delta") or {}
             if delta.get("content"):
                 self.content_chunks += 1
             if delta.get("reasoning_content") or delta.get("reasoning"):
                 self.reasoning_chunks += 1
             for tc in delta.get("tool_calls") or []:
+                if isinstance(tc, dict) and tc.get("id"):
+                    self.tool_ids_by_choice.setdefault(index, []).append(str(tc["id"]))
                 self.tool_call_deltas += 1
                 if isinstance(tc.get("index"), int):
                     self.tool_call_indexes.add(tc["index"])

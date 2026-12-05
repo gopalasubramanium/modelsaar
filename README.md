@@ -195,14 +195,14 @@ against real models (owner's GX10 via Tailscale, 2026-10-11); **D** documented f
 | Admission limits, queue rejection, uncertain occupancy on disconnect | F |
 | Probes, fingerprint invalidation (endpoint + identity), embedding contracts (verified identity, output validation), local-only policy | F |
 | Privacy before payload operations (no `/tokenize`/classifier traffic to policy-excluded deployments), continuity (no failover inside tool round trips / pinned sessions), timeout holds, pool memory budgets, probes under gateway admission | F (`tests/test_hardening_2026_10_11.py`) |
-| Open WebUI / OpenClaw / OpenCode V1+V2 / Hermes configuration | D; live tool round trip **NOT RUN** |
+| Open WebUI / OpenClaw / OpenCode V1+V2 / Hermes configuration | D for the configuration guides; Open WebUI native tool execution was observed during RC testing. Other clients need their own live checks. |
 | Several real deployments routed by `auto` (chat → qwen3.6, code/tools → qwen3-coder, vision → qwen3.6, agent → gemma4) | **L** — see [docs/verification-report.md](docs/verification-report.md) |
 | Live evaluation vs fixed/rules/random/oracle baselines (3-deployment subset) | **L** (2026-10-11, pre-hardening evaluator: auto 0.875 vs fixed-strong 0.906, overlapping CIs, 0 capability violations — historical; a rerun with the repaired evaluator is recorded in docs/verification-report.md when complete) |
-| `POST /v1/responses` (stateless subset) and `POST /v1/messages` (Anthropic Messages), fail-closed translations onto the chat path — `docs/protocols.md` | F; **S**: official `openai` and `anthropic` Python SDKs against the installed `modelsaar serve` with simulated models (`scripts/protocol_sdk_check.py`); real model / agent client **NOT RUN** |
-| Stateful Responses via the opt-in local response store; `POST /v1/vote` and guardrail ensembles (closed choices); optional OCR layout stage; inline video input; replica scheduling across hosts — `docs/protocols.md`, `docs/pipelines.md`, `docs/cascades-and-learning.md` | F; nothing run on real models, a real layout service or two real hosts |
-| `POST /v1/guardrails`, `POST /v1/ocr`, audio input (`audio_in` probe), multimodal embedding items — `docs/pipelines.md` | F (scripted fixture models); real Granite Guardian / GLM-OCR / audio / multimodal-embedding model **NOT RUN**; multimodal embeddings through Ollama are refused (its embed API is text-only) |
-| Exact chat-template token counts and served context for vLLM / llama.cpp; Ollama served-context options — `docs/routing.md` | F (fixture servers emulating the documented endpoints); real vLLM / llama.cpp **NOT RUN** |
-| Managed lifecycle (opt-in), llama-swap composition — `docs/lifecycle.md` | F; real Ollama / llama-swap **NOT RUN** |
+| `POST /v1/responses` (stateless subset) and `POST /v1/messages` (Anthropic Messages), fail-closed translations onto the chat path — `docs/protocols.md` | F; **S**: official `openai` and `anthropic` Python SDKs against the installed `modelsaar serve` with simulated models (`scripts/protocol_sdk_check.py`); L: official SDKs and local real-model requests during the 0.2.0 release checks |
+| Stateful Responses via the opt-in local response store; `POST /v1/vote` and guardrail ensembles (closed choices); optional OCR layout stage; inline video input; replica scheduling across hosts — `docs/protocols.md`, `docs/pipelines.md`, `docs/cascades-and-learning.md` | F; L for the Responses store, a closed-choice vote and two physical replicas. Layout and video need separate live checks. |
+| `POST /v1/guardrails`, `POST /v1/ocr`, audio input (`audio_in` probe), multimodal embedding items — `docs/pipelines.md` | F; L for GLM-OCR recognition. Two image inputs and two audio inputs also produced distinct vectors on the native Ollama API. The 0.2.0 gateway restricts that path to text. Development builds also passed real image, audio and mixed-batch tests through the gateway. |
+| Exact chat-template token counts and served context for vLLM / llama.cpp; Ollama served-context options — `docs/routing.md` | F; L for llama.cpp per-slot context and exact token counts. Live vLLM validation remains open. |
+| Managed lifecycle (opt-in), llama-swap composition — `docs/lifecycle.md` | F; L for managed Ollama load, protected unload and release. Live llama-swap validation remains open. |
 | Cascades, adaptive learning (both opt-in) — `docs/cascades-and-learning.md`; LLM judge (separate report) — `docs/evaluation.md` | F; no benefit claim on real traffic |
 
 ## Limitations
@@ -221,7 +221,7 @@ served context directly. `doctor` names the source for every deployment.
 
 **Token counts.** Exact, with the runtime's own chat template, on vLLM (`/tokenize`) and llama.cpp
 (`/apply-template` + `/tokenize`) — on a real llama.cpp server the counts matched `prompt_tokens` for
-English and Chinese prompts (owner's check, 2026-12-05). Media is never counted by a tokenizer: images and
+English and Chinese prompts ([hardware checks, 2026-12-05](docs/live-runs/2026-12-05-gateway-capabilities/README.md)). Media is never counted by a tokenizer: images and
 video use a fixed allowance. Ollama documents no tokenizer endpoint, so its counts are a conservative
 estimate (chars/3, one token per wide character, overheads, +5 %). *(unreleased)* `modelsaar probe --which
 token_estimate` compares that estimate with the runtime's own `usage.prompt_tokens` on fixed synthetic
@@ -241,7 +241,7 @@ output audio, remote image URLs. *(unreleased)* `logprobs`/`top_logprobs` are fo
 where they were measured to work, and refused on older or unknown versions; `max_completion_tokens` is sent
 under the documented name `max_tokens`; neutral values such as `n: 1` no longer cause a refusal. For a
 field Ollama cannot serve, configure a deployment on a runtime that documents it — the gateway does not
-substitute one silently ([table](docs/routing.md#request-fields-on-the-ollama-path)).
+substitute one silently ([table](docs/routing.md#request-fields-on-the-ollama-path)). On llama.cpp, required and named tools and a single-token bias were verified on real requests. Development builds also support multiple choices via `backends[].max_chat_choices`; two alternatives completed in streaming and non-streaming mode.
 
 **Evidence for the 0.2 features.** Per feature, not blanket ([docs/roadmap-matrix.md](docs/roadmap-matrix.md)).
 Run on real models on the owner's hardware (2026-12-05, small synthetic inputs, protocol behaviour only):
@@ -250,7 +250,7 @@ judge pass, a small calibration run with isolated code tasks, OCR recognition wi
 managed load / leased unload on a real Ollama, exact llama.cpp token counts, `tool_choice` required/named
 and `logit_bias` on a real llama.cpp deployment, and least-loaded routing across two physical hosts.
 Fixture-tested only: a guardrail model, the OCR layout stage, audio and video input, multimodal embedding
-items through the gateway, llama-swap, vLLM, learned policies taking effect. None of it establishes answer
+items on vLLM, llama-swap, vLLM, learned policies taking effect. None of it establishes answer
 quality, speed or routing benefit.
 
 **Code evaluation.** Model-written code runs only inside bubblewrap or Docker (macOS `sandbox-exec` stays
