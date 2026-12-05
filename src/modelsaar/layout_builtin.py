@@ -16,8 +16,7 @@ Method. The page is reduced to an ink mask (Otsu threshold on the grey levels; a
 A region with an ink-free vertical band wider than a column-gap threshold through all of it is cut into
 columns; otherwise it is cut into horizontal bands at ink-free runs of rows at least a paragraph gap high
 (so the lines of one paragraph stay together), where neighbouring bands that share a gutter stay together
-as one band of columns. This repeats inside each part until neither cut applies. Projections are computed by Pillow in C (a box resize to one
-pixel per row or column); no array library is needed.
+as one band of columns. This repeats inside each part until neither cut applies. Pillow computes ink-presence projections in C. A thin heading still crosses a gutter even on a tall page.
 
 Bounds: the page was already limited by ``max_page_pixels`` before decoding; the recursion depth, the
 number of blocks and the minimum block size are fixed limits here; the existing crop budgets apply to the
@@ -30,7 +29,7 @@ from typing import Any
 
 MAX_DEPTH = 10
 MIN_BLOCK_PX = 8  # a block narrower or lower than this is noise, not text
-EMPTY = 2  # mean ink level (0..255) of a row/column at or below which it counts as white space
+
 
 
 def _otsu(hist: list[int]) -> int:
@@ -67,24 +66,14 @@ def ink_mask(page: Any) -> Any:
     return grey.point(lambda v: 255 if v > thr else 0)  # light text on a dark page
 
 
-def _profile(mask: Any, box: tuple[int, int, int, int], axis: str) -> list[int]:
-    """Mean ink per row (axis 'y') or per column (axis 'x') of ``box``."""
-    from PIL import Image
-
-    region = mask.crop(box)
-    w, h = region.size
-    line = region.resize((1, h), Image.BOX) if axis == "y" else region.resize((w, 1), Image.BOX)
-    return list(line.tobytes())  # mode L: one byte per row or column
-
-
 def _runs(profile: list[int]) -> tuple[list[tuple[int, int]], list[tuple[int, int]]]:
     """(ink runs, gap runs) as half-open index ranges; leading and trailing white space is not a gap."""
     ink: list[tuple[int, int]] = []
     start = None
     for i, v in enumerate(profile):
-        if v > EMPTY and start is None:
+        if v and start is None:
             start = i
-        elif v <= EMPTY and start is not None:
+        elif not v and start is not None:
             ink.append((start, i))
             start = None
     if start is not None:
@@ -131,9 +120,10 @@ def segment(page: Any, max_blocks: int = 512, paragraph_gap: float = 1.0, column
         if x2 - x1 < MIN_BLOCK_PX or y2 - y1 < MIN_BLOCK_PX:
             return None
         tight = (x1, y1, x2, y2)
-        rows_ink, rows_gap = _runs(_profile(mask, tight, "y"))
+        columns, rows = mask.crop(tight).getprojection()
+        rows_ink, rows_gap = _runs(rows)
         line_h = _median([b - a for a, b in rows_ink]) or float(y2 - y1)
-        cols_ink, cols_gap = _runs(_profile(mask, tight, "x"))
+        cols_ink, cols_gap = _runs(columns)
         cols = _split((x1, x2), cols_ink, cols_gap, max(column_gap * line_h, MIN_BLOCK_PX))
         rows = _split((y1, y2), rows_ink, rows_gap, max(paragraph_gap * line_h, 2.0))
         return tight, rows, cols

@@ -1515,7 +1515,8 @@ async def _translated_endpoint(request: Request, protocol: str) -> Response:
                         try:
                             # The same replay contract as for appended items: a turn whose output could not be
                             # replayed (a refusal part) would make every later turn of the conversation fail.
-                            responses_to_chat({"model": "conversation", "input": [{k: v for k, v in it.items() if k != "id"} for it in out_items]})
+                            if out_items:
+                                responses_to_chat({"model": "conversation", "input": [{k: v for k, v in it.items() if k != "id"} for it in out_items]})
                         except ProtocolError as e:
                             refusal = next((p.get("refusal") for it in out_items for p in it.get("content") or [] if isinstance(p, dict) and p.get("type") == "refusal"), None)
                             raise ConversationError(

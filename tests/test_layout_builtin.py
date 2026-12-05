@@ -58,6 +58,17 @@ def test_title_then_columns_in_reading_order():
         assert close(b["bbox"], want), (b["bbox"], want)
 
 
+def test_full_width_heading_stays_whole_on_a_tall_page():
+    page = Image.new("L", (640, 4000), 255)
+    draw = ImageDraw.Draw(page)
+    draw.rectangle((65, 16, 565, 39), fill=0)
+    lines(draw, 30, 270, 80, 175, fill=0)
+    lines(draw, 350, 590, 80, 175, fill=0)
+    blocks = segment(page)
+    assert blocks[0]["bbox"] == [65, 16, 566, 40]
+    assert len(blocks) == 3
+
+
 def test_bands_of_columns_between_full_width_blocks_and_aligned_paragraph_breaks():
     """A title, two columns, a full-width paragraph, three columns. Each band of columns is read column by
     column — also when the paragraph breaks of neighbouring columns happen to line up — and a full-width
