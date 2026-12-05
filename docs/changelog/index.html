@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=813abb16">
+<link rel="stylesheet" href="/assets/site.css?v=18614e43">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Changelog", "description": "What changed in each ModelSaar revision.", "url": "https://modelsaar.com/docs/changelog/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Changelog", "item": "https://modelsaar.com/docs/changelog/"}]}</script>
 </head>
 <body>
@@ -49,7 +49,62 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 </header>
 <main id="main" class="docs">
 <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Changelog</li></ol></nav>
-<article class="doc"><header class="doc-head"><h1>Changelog</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/813abb1662f75b139c3874c7562b48473c66b166/CHANGELOG.md"><code>CHANGELOG.md</code></a> at commit <code>813abb1662f7</code>. The repository file is authoritative.</p></header><h2 id="030-2026-12-05">0.3.0 — 2026-12-05</h2>
+<article class="doc"><header class="doc-head"><h1>Changelog</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/18614e438388f1db968d05c68febe7a8dbd75d74/CHANGELOG.md"><code>CHANGELOG.md</code></a> at commit <code>18614e438388</code>. The repository file is authoritative.</p></header><h2 id="100">1.0.0</h2>
+<p>See the <a href="/docs/releases/v1.0.0/">stable release and compatibility contract</a> for native platform coverage, agent-client verification, routing changes and rollback.</p>
+<p>Routing for slow and saturated deployments, native Linux, macOS and Windows checks, and the documents an
+operator needs to depend on a release. Upgrading needs no configuration change:
+<a href="/docs/stable-contract/#2-upgrading-from-03x">what changes and how to roll back</a>.</p>
+<ul>
+<li><strong>Observed latency and expected wait (<code>routing.load</code>, default <code>observe</code>).</strong> The gateway measures what
+  each deployment actually takes on the requests it dispatches — time to the complete answer, time to the
+  first byte of a stream, how long a request holds its slot — and estimates the admission wait from its own
+  slot accounting. Every decision record shows the estimate per candidate and where each number comes
+  from. <code>observe</code> changes no routing. Each kind of measurement has its own sample count and age; a
+  different model behind the same id starts again; nothing is persisted. Backend-neutral: no
+  runtime-specific interface is used. (<a href="/docs/routing/#slow-and-saturated-deployments-routingload-time-budgets">routing</a>)</li>
+<li><strong>Load-aware selection (<code>routing.load.mode: prefer</code>, opt-in).</strong> Among candidates within
+  <code>max_quality_drop</code> of the ranking's first choice, a request goes to the one estimated to answer soonest
+  when that is at least <code>min_gain_ms</code> sooner, and may spill over to one with a free slot when admission
+  refuses it. Hard filters are untouched, and a request bound to a deployment — tool round trip,
+  continuation, pinned session, explicit deployment, cascade, cluster job — is never moved.</li>
+<li><strong>Time budgets (<code>aliases.&lt;name&gt;.budget</code>, request <code>"modelsaar": {"budget": …}</code>).</strong> <code>max_wait_ms</code> is an
+  exact bound on admission waiting: when it runs out the request spills (<code>prefer</code>) or gets
+  <code>503 wait_budget_exceeded</code>, with nothing dispatched. <code>max_latency_ms</code> is a target on the estimate, with
+  <code>on_miss: best_effort</code> or <code>reject</code> (<code>503 latency_budget_unmeetable</code> before dispatch). A request can
+  tighten its alias's budget, never loosen it. Cluster jobs take no budget: a request budget on
+  <code>POST /v1/cluster/jobs</code> is <code>400 budget_not_supported</code>; an alias budget is recorded as not applied.</li>
+<li><strong>Behaviour change (small):</strong> <code>429</code> / <code>503 admission_rejected</code> on the chat path keep their status and
+  code; <code>Retry-After</code> is now the estimated wait (1–60 s, was a fixed 2) and the body adds
+  <code>estimated_wait_ms</code>, <code>queue</code> and <code>tried</code>.</li>
+<li><strong>Native Windows, macOS and Linux in CI.</strong> <code>os-wheel</code> installs the built wheel and drives it end to end
+  on each system and on Python 3.10 and 3.13 — init, discover, serve, refused and authenticated requests,
+  a stream, clean stop, and an upgrade in place from 0.3.0 that must keep the configuration and keys
+  (<code>scripts/wheel_e2e.py</code>). <code>os-unit</code> runs the full non-live suite on macOS and Windows.
+  (<a href="/docs/platforms/">platforms</a>)</li>
+<li><strong>Fixed, found by those jobs:</strong></li>
+<li>On Windows, whose clock ticks every 16 ms, a timer for a deadline can fire one tick before the clock
+    reads that deadline. A deadline or wait budget that ended during the admission wait was then reported
+    as an ordinary queue timeout, and after an ensemble candidate was cut at the deadline the next one was
+    still dispatched and cut at once, leaving a second uncertain slot hold. Admission now says itself
+    which bound ended the wait, and the last tick before a deadline counts as the deadline
+    (<code>modelsaar/clock.py</code>). The tests reproduce the Windows clock on every system.</li>
+<li>Offline <code>modelsaar probe</code> and live <code>modelsaar eval</code> refused to run on Windows because a closed port
+    only times out there within two seconds. <strong>Behaviour change:</strong> the configured port now counts as free
+    only when the system lets ModelSaar bind it exclusively. While another socket holds it, a connection
+    that times out <em>or is refused</em> is not proof (Windows and macOS refuse connections to a listener whose
+    accept queue is full, which 0.3.x read as "no gateway"): the command stops and says so;
+    <code>--allow-concurrent</code> overrides.</li>
+<li>With <code>server.host: 0.0.0.0</code> the CLI used the bind address as a destination, which Windows refuses. It
+    now talks to its gateway over loopback on every system.</li>
+<li>Printing text the console code page cannot show ended a command with <code>UnicodeEncodeError</code>.</li>
+<li>A CRLF checkout changed the two checksum-pinned evaluator files (<code>.gitattributes</code>).</li>
+<li><code>doctor</code> on Windows advised <code>chmod 600</code> for key files; it now reports where they are and warns when
+    they are outside the user profile.</li>
+<li><strong>Documents:</strong> <a href="/docs/stable-contract/">stable contract, upgrading and evidence</a>;
+  <a href="/docs/platforms/">Linux, macOS and Windows</a>; a comparison of the original design with the code in the
+  <a href="/docs/roadmap-matrix/">acceptance matrix</a> (§ 4).</li>
+</ul>
+<h2 id="030-2026-12-05">0.3.0 — 2026-12-05</h2>
 <p>This release delivers the expanded roadmap in <a href="https://github.com/gopalasubramanium/modelsaar/issues/32">issue #32</a>. The <a href="/docs/releases/v0.3.0/">release notes</a> explain the upgrade and the <a href="/docs/roadmap-matrix/">acceptance matrix</a> identifies the hardware and scope of each verification.</p>
 <ul>
 <li>The authenticated cluster jobs API accepts a caller-scoped idempotency key, records job ownership in SQLite and moves work between verified replicas only while submission can be ruled out.</li>
@@ -527,7 +582,7 @@ served context, <code>eval --deployments</code> subset filter.</p></article>
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/813abb1662f75b139c3874c7562b48473c66b166">813abb1662f7</a> on 2026-12-05. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.3.0">v0.3.0</a> (commit 0a85873ec074), which the installer pins.</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/18614e438388f1db968d05c68febe7a8dbd75d74">18614e438388</a> on 2026-12-05. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.0.0">v1.0.0</a> (commit 7f2317246c55), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -539,6 +594,6 @@ served context, <code>eval --deployments</code> subset filter.</p></article>
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=813abb16" defer></script>
+<script src="/assets/site.js?v=18614e43" defer></script>
 </body>
 </html>

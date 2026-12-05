@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=813abb16">
+<link rel="stylesheet" href="/assets/site.css?v=18614e43">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Release notes: 0.3.0", "description": "ModelSaar 0.3.0 features, hardware checks, upgrade behaviour and rollback.", "url": "https://modelsaar.com/docs/releases/v0.3.0/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "releases", "item": "https://modelsaar.com/docs/releases/"}, {"@type": "ListItem", "position": 4, "name": "Release notes: 0.3.0", "item": "https://modelsaar.com/docs/releases/v0.3.0/"}]}</script>
 </head>
 <body>
@@ -49,7 +49,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 </header>
 <main id="main" class="docs">
 <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Release notes: 0.3.0</li></ol></nav>
-<article class="doc"><header class="doc-head"><h1>Release notes: 0.3.0</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/813abb1662f75b139c3874c7562b48473c66b166/docs/releases/v0.3.0.md"><code>docs/releases/v0.3.0.md</code></a> at commit <code>813abb1662f7</code>. The repository file is authoritative.</p></header><p>ModelSaar routes requests from AI clients to the local models an operator configures. This version adds caller-owned conversations, media inputs on supported backends, operator-controlled model management and inference across explicitly configured workers.</p>
+<article class="doc"><header class="doc-head"><h1>Release notes: 0.3.0</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/18614e438388f1db968d05c68febe7a8dbd75d74/docs/releases/v0.3.0.md"><code>docs/releases/v0.3.0.md</code></a> at commit <code>18614e438388</code>. The repository file is authoritative.</p></header><p>ModelSaar routes requests from AI clients to the local models an operator configures. This version adds caller-owned conversations, media inputs on supported backends, operator-controlled model management and inference across explicitly configured workers.</p>
 <h2 id="what-changes-for-an-existing-installation">What changes for an existing installation</h2>
 <p>The gateway now caps a deployment's configured context at an observed lower served context. Memory admission uses reported resident bytes when available, including runtime allocations the old weights-only estimate missed. An installation close to its memory budget may refuse requests it previously accepted. Operators can inspect the source in <code>modelsaar doctor</code> and select <code>resource_pools[].memory_evidence: estimate</code> to retain the earlier accounting.</p>
 <p>The normal install continues to use the existing configuration, keys and state. The additional operations below require explicit configuration or request types. Older models and backends retain their declared restrictions.</p>
@@ -62,7 +62,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <li><strong>Estimates and backend options.</strong> When available, the gateway uses the runtime's chat-template token counts. Operators can calibrate an Ollama estimate against reported usage. The request-field policy reflects verified runtime support, and the evaluation isolation check reports what the operator's machine can run safely.</li>
 </ul>
 <h2 id="reading-the-evidence">Reading the evidence</h2>
-<p>The <a href="/docs/roadmap-matrix/">capability matrix</a> and <a href="https://github.com/gopalasubramanium/modelsaar/blob/813abb1662f75b139c3874c7562b48473c66b166/docs/live-runs/2026-12-05-gateway-capabilities/README.md">hardware checks</a> document the exact backends, models and inputs. The two-worker tests covered a worker disappearing while another job was queued and a lost acknowledgment after real generation. Model quality, OCR accuracy on representative documents and memory use on a different host require measurements there.</p>
+<p>The <a href="/docs/roadmap-matrix/">capability matrix</a> and <a href="https://github.com/gopalasubramanium/modelsaar/blob/18614e438388f1db968d05c68febe7a8dbd75d74/docs/live-runs/2026-12-05-gateway-capabilities/README.md">hardware checks</a> document the exact backends, models and inputs. The two-worker tests covered a worker disappearing while another job was queued and a lost acknowledgment after real generation. Model quality, OCR accuracy on representative documents and memory use on a different host require measurements there.</p>
 <h2 id="release-checks-on-the-gx10">Release checks on the GX10</h2>
 <p>An isolated installation upgraded from 0.2.0 to candidate <code>13535b669381</code> while the production service continued serving. Using <code>qwen3.8</code>, the candidate completed ordinary and streamed chat, a follow-up carrying reasoning history, and direct Responses and Messages requests. The official OpenAI 3.65.0 and Anthropic 2.17.0 Python clients both received replies. With response storage disabled, the gateway refused a stateful request. Rolling the isolated installation back to 0.2.0 restored working chat. Configuration and keys matched their original checksums through both changes. Fresh installs of both the wheel and source archive also passed the packaged command and resource checks.</p>
 <h2 id="upgrade-and-rollback">Upgrade and rollback</h2>
@@ -73,7 +73,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/813abb1662f75b139c3874c7562b48473c66b166">813abb1662f7</a> on 2026-12-05. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.3.0">v0.3.0</a> (commit 0a85873ec074), which the installer pins.</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/18614e438388f1db968d05c68febe7a8dbd75d74">18614e438388</a> on 2026-12-05. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.0.0">v1.0.0</a> (commit 7f2317246c55), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -85,6 +85,6 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=813abb16" defer></script>
+<script src="/assets/site.js?v=18614e43" defer></script>
 </body>
 </html>

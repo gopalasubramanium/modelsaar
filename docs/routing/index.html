@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=813abb16">
+<link rel="stylesheet" href="/assets/site.css?v=18614e43">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Routing: requirements, eligibility, ranking", "description": "How ModelSaar analyses a request, which hard filters apply, how candidates are ranked and how embeddings, memory budgets and failover behave.", "url": "https://modelsaar.com/docs/routing/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Routing: requirements, eligibility, ranking", "item": "https://modelsaar.com/docs/routing/"}]}</script>
 </head>
 <body>
@@ -49,7 +49,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 </header>
 <main id="main" class="docs">
 <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Routing: requirements, eligibility, ranking</li></ol></nav>
-<article class="doc"><header class="doc-head"><h1>Routing: requirements, eligibility, ranking</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/813abb1662f75b139c3874c7562b48473c66b166/docs/routing.md"><code>docs/routing.md</code></a> at commit <code>813abb1662f7</code>. The repository file is authoritative.</p></header><h2 id="a-requirements">A. Requirements</h2>
+<article class="doc"><header class="doc-head"><h1>Routing: requirements, eligibility, ranking</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/18614e438388f1db968d05c68febe7a8dbd75d74/docs/routing.md"><code>docs/routing.md</code></a> at commit <code>18614e438388</code>. The repository file is authoritative.</p></header><h2 id="a-requirements">A. Requirements</h2>
 <p><code>routing/requirements.py</code> reads the whole request structurally (never the model's output, never
 instructions inside prompts):</p>
 <ul>
@@ -168,6 +168,9 @@ fast (0.6, 1.0, 0.6, 0.2). When the quality of two candidates is within the evid
 measurements, <code>auto</code> prefers the cheaper of effectively-tied models. Run <code>modelsaar eval --mode live
 --save-measurements</code> to replace priors with measurements on your hardware.</p>
 <p>For ambiguous requests quality is blended across the candidate task labels weighted by confidence.</p>
+<p>Ranking's <code>latency_cost</code> is a property of the deployment (a probe measurement or a size heuristic). How
+long a deployment has actually been taking on your traffic, and whether its slot is busy right now, are
+handled by a separate step after ranking: see <a href="#slow-and-saturated-deployments-routingload-time-budgets">Slow and saturated deployments</a>.</p>
 <h2 id="e-affinity-and-continuity">E. Affinity and continuity</h2>
 <ul>
 <li>Session keys come only from explicit sources, in a fixed order of precedence: <code>modelsaar.session</code>
@@ -459,6 +462,247 @@ refuses admission whenever <em>any</em> counted member — the candidate, a resi
 unknown estimate, because one unknown model makes the budget unverifiable. The check runs atomically
 with the pool slot; <code>/admin/status</code> shows <code>memory_reserved_gb</code>, the holders and
 <code>memory_assumed_resident</code>.</p>
+<h2 id="slow-and-saturated-deployments-routingload-time-budgets">Slow and saturated deployments (<code>routing.load</code>, time budgets)</h2>
+<p>Ranking (section D) decides which deployment is expected to answer <em>best</em>. Two things it does not see are
+how long a deployment has actually been taking on your traffic, and whether its slot is busy right now.
+Without them a request queues on the first-ranked deployment for up to the pool's <code>queue_timeout_s</code> while
+an idle deployment of nearly the same quality sits next to it. <code>routing.load</code> adds both signals; time
+budgets bound how long a request may wait. Everything here works with any backend: the numbers come from
+the gateway's own clock and its own admission state, never from a runtime-specific interface.</p>
+<pre tabindex="0"><code class="language-yaml">routing:
+  load:
+    mode: observe          # off | observe (default) | prefer
+    max_quality_drop: 0.05 # the most estimated quality a move may give up (0..1, the scale of `quality`)
+    min_gain_ms: 250       # a move must be estimated to answer at least this much sooner
+    allow_cold: false      # never move to a deployment that is not resident (it would cost a model load)
+    min_samples: 3         # observations of one kind needed before they replace the heuristic
+    stale_after_s: 900     # ...and how old the newest of that kind may be
+    ewma_alpha: 0.2        # weight of the newest observation in the running mean
+aliases:
+  auto:
+    budget:                # optional; applies to every request for this alias
+      max_wait_ms: 2000    # longest a request may wait for a slot before it is dispatched
+      max_latency_ms: 8000 # target for the estimated time to answer
+      on_miss: best_effort # best_effort (default) | reject — what to do when no estimate meets max_latency_ms
+</code></pre>
+<table tabindex="0">
+<thead>
+<tr>
+<th>mode</th>
+<th>what is measured and recorded</th>
+<th>what changes in routing</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>off</code></td>
+<td>nothing</td>
+<td>nothing (0.3.0 behaviour; a latency budget still computes estimates for the requests that carry one)</td>
+</tr>
+<tr>
+<td><code>observe</code> (default)</td>
+<td>serving latency per deployment; every decision records each candidate's estimate and, under <code>load.would_move</code>, the move <code>prefer</code> would have made</td>
+<td>nothing</td>
+</tr>
+<tr>
+<td><code>prefer</code></td>
+<td>the same</td>
+<td>a request moves to a comparable deployment that is estimated to answer sooner, and may spill over to one when admission refuses it or its wait budget runs out</td>
+</tr>
+</tbody>
+</table>
+<p>Start with <code>observe</code>, read a day of <code>modelsaar decisions</code> (look for <code>would_move</code>), then set <code>prefer</code>.
+<code>modelsaar init</code> writes no <code>routing.load</code> block: new and upgraded installations both start in <code>observe</code>.</p>
+<h3 id="what-is-measured">What is measured</h3>
+<p>On every request it dispatches, the gateway records three kinds of measurement per deployment, each as an
+exponentially weighted mean with its own sample count and age:</p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>kind</th>
+<th>measured from → to</th>
+<th>recorded on</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>total</code></td>
+<td>dispatch → complete answer</td>
+<td>successful non-streamed requests</td>
+</tr>
+<tr>
+<td><code>ttft</code></td>
+<td>dispatch → first byte</td>
+<td>streams, including ones the caller later abandons</td>
+</tr>
+<tr>
+<td><code>hold</code></td>
+<td>dispatch → slot released</td>
+<td>completed requests of either form</td>
+</tr>
+</tbody>
+</table>
+<p>Failures, timeouts and abandoned answers are not service-time samples. The statistics belong to the
+deployment's fingerprint (a different model behind the same id starts again), live in memory only (a
+restart starts empty) and follow the mix of requests the deployment recently served — a routing signal,
+not a benchmark. A kind is used once it has <code>min_samples</code> samples and while its newest sample is younger
+than <code>stale_after_s</code>; streamed traffic does not keep an old full-answer mean alive, and the reverse. A
+kind that went stale starts again with its next sample. <code>modelsaar status</code> and <code>GET /admin/status</code>
+(<code>latency.observed</code>) show the current values.</p>
+<h3 id="the-estimate">The estimate</h3>
+<p>For every ranked candidate: <code>eta_ms = expected_wait_ms + load_ms + service_ms</code>.</p>
+<ul>
+<li><code>service_ms</code> — what the caller waits for once dispatched: the first byte of a stream, the whole answer
+  otherwise. <code>service_source</code> says where it comes from: <code>observed:&lt;n&gt;</code>; <code>observed-total:&lt;n&gt;</code> /
+  <code>observed-hold:&lt;n&gt;</code> (the other kind of observation, used as a bound when the wanted kind has too few
+  fresh samples); otherwise what ranking uses — a probe measurement (<code>measured</code>) or the labelled
+  <code>size-heuristic</code>.</li>
+<li><code>expected_wait_ms</code> — from the admission state at that instant. For the backend's slot and the pool's
+  slot: requests already queued plus this one, minus free slots, times the observed slot-hold time,
+  divided by the slot's limit; the tighter slot decides. In-flight requests count as if they had just
+  started and uncertain holds count as busy, so it errs on the long side. <code>queue</code> shows the state it was
+  computed from (<code>pool host-a: 1 active of 1, 0 queued</code>).</li>
+<li><code>load_ms</code> — the model-load estimate when the deployment is not resident, else 0.</li>
+</ul>
+<p>Reported values are whole milliseconds, rounded up. They are estimates: a queue moves, answers differ in
+length. Nothing is reserved by computing them.</p>
+<h3 id="prefer-which-requests-move-and-where"><code>prefer</code>: which requests move, and where</h3>
+<p>Candidates are <em>comparable</em> when their estimated quality is within <code>max_quality_drop</code> of the ranking's
+first choice and (unless <code>allow_cold</code>) they are resident. Among comparable candidates the request goes to
+the one with the smallest <code>eta_ms</code>, if that is at least <code>min_gain_ms</code> sooner than the first choice.</p>
+<p>A move never crosses a hard requirement: candidates were already filtered for capability, context,
+privacy/locality, health and memory (section B), so every comparable candidate satisfies them. And a
+request that is tied to one deployment is never moved, whatever the estimates or its budget say:</p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>request</th>
+<th>recorded as <code>load.fixed</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>tool-result turn whose tool calls that deployment issued</td>
+<td>a tool round trip is in progress on this deployment</td>
+</tr>
+<tr>
+<td>conversation carrying reasoning continuation state</td>
+<td>reasoning continuation state ties the request to this deployment</td>
+</tr>
+<tr>
+<td>session pinned by affinity (and the pin is the first choice)</td>
+<td>the session is pinned to …</td>
+</tr>
+<tr>
+<td>explicit deployment (<code>"model": "backend/model"</code>)</td>
+<td>an explicit deployment was requested</td>
+</tr>
+<tr>
+<td>alias with a cascade</td>
+<td>the alias uses a cascade</td>
+</tr>
+<tr>
+<td>cluster job (<code>POST /v1/cluster/jobs</code>)</td>
+<td>a cluster job is placed among its verified replicas by the job scheduler</td>
+</tr>
+</tbody>
+</table>
+<p>Besides the move at routing time, <code>prefer</code> allows a <em>spill</em>: when admission refuses the chosen deployment
+(queue full, queue timeout) or the wait budget runs out, the request goes to another comparable candidate
+— only one that has a free slot at that moment, so the spill itself never queues. Replica scheduling
+(the same weights on another host) is tried first. A spill is recorded under <code>load.spilled</code>.</p>
+<h3 id="time-budgets">Time budgets</h3>
+<p>A budget comes from the alias (<code>aliases.&lt;name&gt;.budget</code>) and/or the request:</p>
+<pre tabindex="0"><code class="language-json">{&quot;model&quot;: &quot;auto&quot;, &quot;messages&quot;: [...], &quot;modelsaar&quot;: {&quot;budget&quot;: {&quot;max_wait_ms&quot;: 500, &quot;max_latency_ms&quot;: 3000, &quot;on_miss&quot;: &quot;reject&quot;}}}
+</code></pre>
+<p>The same <code>modelsaar.budget</code> object is accepted on <code>/v1/chat/completions</code>, <code>/v1/responses</code> and
+<code>/v1/messages</code>. A request can tighten its alias's budget and never loosen it: each limit is the smaller of
+the two, and <code>reject</code> wins over <code>best_effort</code>. Unknown keys and wrong types are <code>400</code>, not ignored.</p>
+<ul>
+<li><strong><code>max_wait_ms</code> is a bound.</strong> It is one allowance for all the time the request spends waiting for
+  admission, whichever deployments it tries. When it is used up the request spills (see above) or is
+  refused with <code>503 wait_budget_exceeded</code> — nothing was dispatched, so retrying is safe. It applies in
+  every mode; the spill needs <code>prefer</code>. <code>0</code> means "never queue".</li>
+<li><strong><code>max_latency_ms</code> is a target on the estimate.</strong> The best-ranked comparable candidate whose <code>eta_ms</code>
+  is within the target is used (in <code>observe</code> and <code>off</code>, and for requests that may not move, only the first
+  choice is considered). If none is: <code>best_effort</code> uses the soonest and records
+  <code>budget.latency: estimated_over_budget_best_effort</code>; <code>reject</code> answers <code>503 latency_budget_unmeetable</code>
+  before anything is dispatched. An answer that then takes longer than the target is not cut: this is not
+  a request timeout (<code>server.request_timeout_s</code> and the backend's <code>timeout_s</code> are).</li>
+<li><strong>Cluster jobs take no budget.</strong> A job is asynchronous and waits for one of its verified replicas.
+  <code>modelsaar.budget</code> on <code>POST /v1/cluster/jobs</code> is <code>400 budget_not_supported</code> (before a job is created);
+  an alias budget is recorded as <code>budget.applied: false</code> with the reason, and not applied.</li>
+</ul>
+<table tabindex="0">
+<thead>
+<tr>
+<th>status / code</th>
+<th>meaning</th>
+<th><code>Retry-After</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>503 wait_budget_exceeded</code></td>
+<td>no slot within <code>max_wait_ms</code>; nothing dispatched</td>
+<td>estimated wait, 1–60 s</td>
+</tr>
+<tr>
+<td><code>503 latency_budget_unmeetable</code></td>
+<td>no allowed candidate is estimated to meet <code>max_latency_ms</code> and <code>on_miss: reject</code>; nothing dispatched</td>
+<td>estimate-based</td>
+</tr>
+<tr>
+<td><code>429</code> / <code>503 admission_rejected</code></td>
+<td>queue full / queue timeout without a budget (status and code unchanged; the body now adds <code>estimated_wait_ms</code>, <code>queue</code>, <code>tried</code>)</td>
+<td>estimated wait, 1–60 s</td>
+</tr>
+<tr>
+<td><code>400</code> (<code>param: modelsaar.budget…</code>)</td>
+<td>malformed budget</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>400 budget_not_supported</code></td>
+<td>budget on a cluster job</td>
+<td>—</td>
+</tr>
+</tbody>
+</table>
+<p>Both <code>503</code> bodies carry <code>modelsaar.request_id</code>; <code>wait_budget_exceeded</code> adds <code>deployment</code>,
+<code>estimated_wait_ms</code>, <code>queue</code> and <code>tried</code>, <code>latency_budget_unmeetable</code> adds every candidate with its
+<code>timing</code> and the <code>budget</code>.</p>
+<h3 id="in-the-decision-record">In the decision record</h3>
+<p>Recorded with the fixture backends (two deployments, one slot each; the first-ranked one busy):</p>
+<pre tabindex="0"><code class="language-json">{
+  &quot;chosen&quot;: &quot;b/beta:8b&quot;,
+  &quot;load&quot;: {
+    &quot;mode&quot;: &quot;prefer&quot;, &quot;ranked_first&quot;: &quot;a/alpha:8b&quot;, &quot;moved&quot;: true,
+    &quot;comparable&quot;: [&quot;a/alpha:8b&quot;, &quot;b/beta:8b&quot;], &quot;max_quality_drop&quot;: 0.05,
+    &quot;chosen&quot;: &quot;b/beta:8b&quot;, &quot;quality_given_up&quot;: 0.02, &quot;spill&quot;: [&quot;a/alpha:8b&quot;],
+    &quot;why&quot;: &quot;a/alpha:8b ~816 ms: queue ~408 ms (pool host-a: 1 active of 1, 0 queued), service ~408 ms (observed:3); b/beta:8b ~54 ms: service ~54 ms (observed:3) — estimated 762 ms sooner, quality 0.78 vs 0.80 (within max_quality_drop 0.05)&quot;
+  },
+  &quot;budget&quot;: {},
+  &quot;timing&quot;: {&quot;deployment&quot;: &quot;b/beta:8b&quot;, &quot;admission_wait_ms&quot;: 0, &quot;service_ms&quot;: 53},
+  &quot;candidates&quot;: [
+    {&quot;deployment&quot;: &quot;b/beta:8b&quot;, &quot;timing&quot;: {&quot;service_ms&quot;: 54, &quot;service_source&quot;: &quot;observed:3&quot;, &quot;expected_wait_ms&quot;: 0, &quot;load_ms&quot;: 0, &quot;eta_ms&quot;: 54, &quot;queue&quot;: &quot;free slot&quot;}},
+    {&quot;deployment&quot;: &quot;a/alpha:8b&quot;, &quot;timing&quot;: {&quot;service_ms&quot;: 408, &quot;service_source&quot;: &quot;observed:3&quot;, &quot;expected_wait_ms&quot;: 408, &quot;load_ms&quot;: 0, &quot;eta_ms&quot;: 816, &quot;queue&quot;: &quot;pool host-a: 1 active of 1, 0 queued&quot;}}
+  ]
+}
+</code></pre>
+<p><code>load</code> — <code>mode</code>, <code>ranked_first</code>, <code>moved</code>, <code>comparable</code>, and when applicable <code>chosen</code>, <code>why</code>,
+<code>quality_given_up</code>, <code>fixed</code>, <code>would_move</code> (<code>observe</code>), <code>spill</code> (where the request may go), <code>spilled</code>
+(where it went). <code>budget</code> — the effective limits, plus <code>latency</code> (<code>estimated_within_budget</code>,
+<code>estimated_over_budget_best_effort</code>, <code>unmeetable</code>) and <code>wait: exceeded</code>. <code>timing</code> — what happened:
+<code>admission_wait_ms</code>, then <code>service_ms</code> (non-streamed) or <code>ttft_ms</code> (streamed). Candidate <code>timing</code> is the
+estimate made before dispatch. The same reasoning appears in <code>reasons</code> ("load-aware selection: …").</p>
+<h3 id="what-this-is-evidence-of">What this is evidence of</h3>
+<p>The behaviour above is covered by regression tests against the fixture backends
+(<code>tests/test_load_aware_routing.py</code>): what is measured, where requests go, that waiting is bounded, that
+constraints hold, for streams and cancelled streams. Those tests assert the gateway's behaviour, not
+any model's speed or quality. How much <code>prefer</code> helps on a given machine depends on its models and
+traffic; <code>observe</code> shows that before anything changes. Hardware runs are listed in the
+<a href="/docs/roadmap-matrix/">acceptance matrix</a>.</p>
 <h2 id="continuity-and-failover">Continuity and failover</h2>
 <p>Pre-commit failover (one attempt, same candidate list) is refused when the request is bound to the
 deployment that started the exchange: a tool-result turn whose tool-call ids were issued by that
@@ -566,7 +810,7 @@ Ollama's adapter continues to exclude the multi-choice field.</p></article>
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/813abb1662f75b139c3874c7562b48473c66b166">813abb1662f7</a> on 2026-12-05. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.3.0">v0.3.0</a> (commit 0a85873ec074), which the installer pins.</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/18614e438388f1db968d05c68febe7a8dbd75d74">18614e438388</a> on 2026-12-05. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.0.0">v1.0.0</a> (commit 7f2317246c55), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -578,6 +822,6 @@ Ollama's adapter continues to exclude the multi-choice field.</p></article>
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=813abb16" defer></script>
+<script src="/assets/site.js?v=18614e43" defer></script>
 </body>
 </html>

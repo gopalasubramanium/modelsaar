@@ -1,0 +1,321 @@
+<!doctype html>
+<!--
+ModelSaar. Created by Gopala Subramanium: https://me.sgopala.com
+Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
+-->
+<html lang="en" data-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stable contract, upgrading, evidence · ModelSaar</title>
+<meta name="description" content="What keeps working within a major version, what changes when upgrading from 0.3.x, and what each kind of evidence does and does not establish.">
+<meta name="author" content="Gopala Subramanium">
+<link rel="canonical" href="https://modelsaar.com/docs/stable-contract/">
+
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="ModelSaar">
+<meta property="og:title" content="Stable contract, upgrading, evidence · ModelSaar">
+<meta property="og:description" content="What keeps working within a major version, what changes when upgrading from 0.3.x, and what each kind of evidence does and does not establish.">
+<meta property="og:url" content="https://modelsaar.com/docs/stable-contract/">
+<meta property="og:image" content="https://modelsaar.com/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="ModelSaar — one address for your local AI">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Stable contract, upgrading, evidence · ModelSaar">
+<meta name="twitter:description" content="What keeps working within a major version, what changes when upgrading from 0.3.x, and what each kind of evidence does and does not establish.">
+<meta name="twitter:image" content="https://modelsaar.com/assets/og.png">
+<meta name="theme-color" content="#0f5c50">
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/assets/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="sitemap" type="application/xml" href="/sitemap.xml">
+<link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/site.css?v=18614e43">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Stable contract, upgrading, evidence", "description": "What keeps working within a major version, what changes when upgrading from 0.3.x, and what each kind of evidence does and does not establish.", "url": "https://modelsaar.com/docs/stable-contract/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Stable contract, upgrading, evidence", "item": "https://modelsaar.com/docs/stable-contract/"}]}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <a class="wordmark" href="/" aria-label="ModelSaar home">
+    <svg class="mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" focusable="false"><path d="M3 6h7l4 8-4 8H3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="M14 14h11" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M10 6h5M10 22h5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" opacity=".45"/></svg>
+    <span>ModelSaar</span>
+  </a>
+  <nav class="main-nav" aria-label="Main">
+    <ul id="nav-list"><li><a href="/get-started/">Get started</a></li><li><a href="/how-it-works/">How it works</a></li><li><a href="/integrations/">Integrations</a></li><li><a href="/docs/" aria-current="page">Docs</a></li><li><a href="/benchmarks/">Benchmarks</a></li><li><a href="/privacy/">Privacy</a></li><li><a href="/roadmap/">Roadmap</a></li><li><a href="https://github.com/gopalasubramanium/modelsaar" rel="noopener">Source on GitHub</a></li></ul>
+  </nav>
+</header>
+<main id="main" class="docs">
+<nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Stable contract, upgrading, evidence</li></ol></nav>
+<article class="doc"><header class="doc-head"><h1>Stable contract, upgrading, evidence</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/18614e438388f1db968d05c68febe7a8dbd75d74/docs/stable-contract.md"><code>docs/stable-contract.md</code></a> at commit <code>18614e438388</code>. The repository file is authoritative.</p></header><p>Three things an operator needs before depending on a release: what will keep working, what changes on
+upgrade, and what each claim in these docs is actually based on.</p>
+<h2 id="1-the-contract">1. The contract</h2>
+<p>"Stable" means: within a major version these keep their meaning. Fields, endpoints, commands and
+configuration keys may be <strong>added</strong>; none of the ones listed is removed, renamed or given a different
+meaning without a new major version, and every change in behaviour is called out as <strong>Behaviour change</strong>
+in the <a href="/docs/changelog/">changelog</a>. Clients and scripts should ignore fields they do not know.</p>
+<h3 id="stable">Stable</h3>
+<table tabindex="0">
+<thead>
+<tr>
+<th>surface</th>
+<th>what is covered</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Authentication</td>
+<td><code>Authorization: Bearer &lt;key&gt;</code>; API keys for <code>/v1/*</code>, the admin key for <code>/admin/*</code>; a missing or wrong key is <code>401</code> before anything else is evaluated; <code>/healthz</code> and <code>/readyz</code> need no key and return only service identity, version and readiness counts</td>
+</tr>
+<tr>
+<td><code>POST /v1/chat/completions</code></td>
+<td>the fields documented in <a href="/docs/routing/">routing</a> and <a href="/docs/protocols/">protocols</a>, non-streamed and SSE; exactly one <code>data: [DONE]</code>; <code>model</code> is an alias (<code>auto</code>, <code>auto-*</code>, your own) or <code>backend/model</code></td>
+</tr>
+<tr>
+<td><code>POST /v1/embeddings</code>, <code>GET /v1/models</code>, <code>GET /healthz</code>, <code>GET /readyz</code></td>
+<td>request and response shapes; <code>/healthz</code> identifies the service (<code>service: modelsaar</code>, <code>version</code>)</td>
+</tr>
+<tr>
+<td>Response headers</td>
+<td><code>X-ModelSaar-Request-Id</code> on every routed response; <code>X-ModelSaar-Deployment</code> and <code>X-ModelSaar-Profile</code> when a deployment was chosen</td>
+</tr>
+<tr>
+<td>Request hints</td>
+<td>session identity through <code>affinity.session_headers</code> (default <code>X-ModelSaar-Session</code>) or <code>modelsaar.session</code>; <code>modelsaar.profile</code> (<code>quality</code>, <code>balanced</code>, <code>fast</code>); <code>modelsaar.budget</code>, which is validated strictly — a malformed budget is <code>400</code>. Other keys inside <code>modelsaar</code> are ignored, as in 0.3.x; do not rely on that</td>
+</tr>
+<tr>
+<td>Errors</td>
+<td>the envelope <code>{"error": {"message", "type", "param", "code", "modelsaar"?}}</code>; the meaning of each HTTP status and <code>code</code> below</td>
+</tr>
+<tr>
+<td>Decision record</td>
+<td>the fields in <a href="/docs/routing/#f-decision-record">routing § F</a> and the <code>load</code>, <code>budget</code>, <code>timing</code> objects; <code>GET /admin/decisions[/{id}]</code>, <code>modelsaar decisions</code>, <code>modelsaar explain</code></td>
+</tr>
+<tr>
+<td>Configuration</td>
+<td><code>version: 1</code> files; every documented key and its default; unknown keys are refused at load, not ignored; <code>modelsaar config validate</code> / <code>migrate</code></td>
+</tr>
+<tr>
+<td>CLI</td>
+<td>the commands <code>init</code>, <code>discover</code>, <code>serve</code>, <code>status</code>, <code>doctor</code>, <code>test</code>, <code>explain</code>, <code>decisions</code>, <code>keys</code>, <code>config</code>, <code>client-config</code>, <code>probe</code>, <code>uninstall</code>, their documented options, and exit status 0 for success, non-zero for failure</td>
+</tr>
+<tr>
+<td>Defaults that protect you</td>
+<td>loopback bind; key authentication always on; local-only routing unless <code>security.locality_mode</code> says otherwise; no prompt or response logging; no download, model load, eviction, tool execution or remote fetch that the configuration did not opt into; an unknown required capability never qualifies a deployment</td>
+</tr>
+<tr>
+<td>Routing guarantees</td>
+<td>hard requirements are filters, not preferences; nothing is silently truncated, dropped or weakened to make a model fit; a request bound to a deployment (tool round trip, continuation, pinned session, explicit deployment) is not moved; failover only before the response is committed; no fallback to a service you did not configure</td>
+</tr>
+</tbody>
+</table>
+<p>Error codes with a stable meaning on the core endpoints:</p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>status</th>
+<th><code>code</code></th>
+<th>meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>400</td>
+<td><code>invalid_request_error</code>, <code>unsupported_capability</code>, <code>unsupported_semantics</code>, <code>unsupported_routing_hint</code></td>
+<td>the request is malformed, or asks for something this path cannot honour exactly</td>
+</tr>
+<tr>
+<td>401 / 403</td>
+<td><code>authentication_error</code> / <code>permission_error</code></td>
+<td>key missing or wrong / not allowed for this key</td>
+</tr>
+<tr>
+<td>404</td>
+<td><code>model_not_found</code></td>
+<td>neither an alias nor a known deployment</td>
+</tr>
+<tr>
+<td>422</td>
+<td><code>no_eligible_deployment</code></td>
+<td>no deployment satisfies the request; <code>modelsaar.blockers</code> and <code>remedies</code> say why</td>
+</tr>
+<tr>
+<td>429 / 503</td>
+<td><code>admission_rejected</code></td>
+<td>queue full / no slot within the queue timeout; nothing was dispatched</td>
+</tr>
+<tr>
+<td>503</td>
+<td><code>wait_budget_exceeded</code>, <code>latency_budget_unmeetable</code></td>
+<td>the request's own time budget; nothing was dispatched</td>
+</tr>
+<tr>
+<td>5xx</td>
+<td><code>upstream_error</code>, <code>upstream_bad_response</code>, <code>upstream_timeout</code></td>
+<td>the backend failed, answered with something that is not a completion, or timed out; the code tells them apart</td>
+</tr>
+</tbody>
+</table>
+<h3 id="stable-where-you-turn-it-on">Stable where you turn it on</h3>
+<p>These are off (or inert) until configured. Their wire formats are documented on their own pages and
+follow the same additive rule: Responses and Conversations, Anthropic Messages
+(<a href="/docs/protocols/">protocols</a>); <code>/v1/decisions</code>; guardrails, OCR, audio and video inputs
+(<a href="/docs/pipelines/">pipelines</a>); <code>/v1/vote</code>, <code>/v1/ensemble</code>, cascades and learning
+(<a href="/docs/cascades-and-learning/">cascades and learning</a>); managed lifecycle, eviction and downloads
+(<a href="/docs/lifecycle/">lifecycle</a>); hosted tools (<a href="/docs/hosted-tools/">hosted tools</a>); cluster jobs and placement
+(<a href="/docs/roadmap-expanded/">expanded roadmap</a>); <code>routing.load.mode: prefer</code> and time budgets
+(<a href="/docs/routing/#slow-and-saturated-deployments-routingload-time-budgets">routing</a>).</p>
+<h3 id="not-a-contract">Not a contract</h3>
+<ul>
+<li>The wording of human-readable output: CLI text, log lines, <code>reasons</code>, <code>why</code>, <code>queue</code>, error <code>message</code>.
+  Parse the structured fields.</li>
+<li>The numbers in estimates, scores and observed latency, and therefore which deployment a given request
+  lands on when several qualify. The <em>rules</em> are the contract; the outcome depends on your evidence and load.</li>
+<li><code>/admin/ui</code>, the SQLite state file's schema, the Python modules (<code>modelsaar.*</code> is not a library API),
+  the fixture backend (<code>modelsaar.testing</code>), <code>scripts/</code>.</li>
+<li>Values labelled as heuristics or priors (<code>size-heuristic</code>, <code>uncalibrated</code>, <code>prior:*</code>).</li>
+</ul>
+<h2 id="2-upgrading-from-03x">2. Upgrading from 0.3.x</h2>
+<p>No configuration change is needed and none is made for you. Upgrade as before
+(<a href="/docs/installation/#upgrade">installation</a>); your <code>config.yaml</code>, key files and state are kept — CI checks
+exactly that on Linux, macOS and Windows by installing 0.3.0, initialising it, and installing the new build
+over it (<a href="/docs/platforms/">platforms</a>).</p>
+<p>What is different after the upgrade, without touching the configuration:</p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>area</th>
+<th>0.3.x</th>
+<th>now</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Routing choice</td>
+<td>ranking</td>
+<td><strong>unchanged.</strong> <code>routing.load.mode</code> defaults to <code>observe</code>: latency is measured and estimates are recorded; no request goes anywhere else</td>
+</tr>
+<tr>
+<td>Decision records, <code>/admin/status</code>, <code>modelsaar status</code></td>
+<td>—</td>
+<td>new <code>load</code>, <code>budget</code>, <code>timing</code>, per-candidate <code>timing</code>; <code>latency.observed</code></td>
+</tr>
+<tr>
+<td><code>429</code> / <code>503 admission_rejected</code> on chat</td>
+<td>fixed <code>Retry-After: 2</code></td>
+<td>same status and code; <code>Retry-After</code> is the estimated wait (1–60 s) and the body adds <code>estimated_wait_ms</code>, <code>queue</code>, <code>tried</code></td>
+</tr>
+<tr>
+<td><code>"modelsaar": {"budget": …}</code> on a request</td>
+<td>not a known key</td>
+<td>validated and applied; malformed is <code>400</code>; on <code>POST /v1/cluster/jobs</code> it is <code>400 budget_not_supported</code></td>
+</tr>
+<tr>
+<td>CLI when <code>server.host</code> is <code>0.0.0.0</code> or <code>::</code></td>
+<td>used that address as the destination (fails on Windows)</td>
+<td>talks to the gateway over loopback; <code>serve</code> prints and <code>client-config</code> writes the loopback URL. A specific address is used as it is</td>
+</tr>
+<tr>
+<td>Offline <code>probe</code>, live <code>eval</code>: "is a gateway on the configured port?"</td>
+<td>an HTTP request with a 2 s timeout; a refused connection meant "free"</td>
+<td>the port is free only if the system lets ModelSaar bind it exclusively; while another socket holds it, a connection that times out or is refused stops the command (override: <code>--allow-concurrent</code>). On Windows these commands no longer stop for a port that is simply closed. On Windows and macOS they may stop for up to a minute after a gateway on that port was stopped (<a href="/docs/platforms/">platforms</a>)</td>
+</tr>
+<tr>
+<td>CLI output on a console that is not UTF-8</td>
+<td>could end with <code>UnicodeEncodeError</code></td>
+<td>prints <code>?</code> for characters the console cannot show</td>
+</tr>
+<tr>
+<td><code>doctor</code> on Windows</td>
+<td>warned that key files are "readable by other users (chmod 600)"</td>
+<td>reports where the key files are and warns only when they are outside the user profile</td>
+</tr>
+<tr>
+<td>A hosted-tools or ensemble deadline on Windows</td>
+<td>one that ended during the admission wait could be reported as a <code>503</code> queue timeout; after a call was cut at the deadline the next one could still be dispatched and cut at once</td>
+<td>reported as the deadline, and nothing is dispatched in the last clock tick before it (as on Linux and macOS)</td>
+</tr>
+</tbody>
+</table>
+<p>To use the new routing: read <code>modelsaar decisions</code> for <code>would_move</code> entries, then set
+<code>routing.load.mode: prefer</code> and, if you want bounded waiting, <code>aliases.&lt;name&gt;.budget</code>
+(<a href="/docs/routing/#slow-and-saturated-deployments-routingload-time-budgets">routing</a>). Restart the gateway.</p>
+<p><strong>Rolling back to 0.3.x.</strong> Reinstall it (<a href="/docs/installation/#rollback">installation</a>). If you added
+<code>routing.load</code> or an alias <code>budget</code>, remove them first: 0.3.x refuses configuration keys it does not know.
+Nothing else needs undoing — observed latency is kept in memory only and the state file's schema is unchanged.</p>
+<h2 id="3-what-the-evidence-covers">3. What the evidence covers</h2>
+<p>Every claim in these docs has one of four kinds of evidence, and they are not interchangeable:</p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>kind</th>
+<th>what it is</th>
+<th>what it establishes</th>
+<th>what it does not</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Fixture</strong></td>
+<td>the test suite against the repository's controlled backend over real HTTP, on every push</td>
+<td>the gateway's own behaviour: routing rules, limits, errors, accounting, protocol translation</td>
+<td>anything about a real runtime, a real model's speed or the quality of its answers</td>
+</tr>
+<tr>
+<td><strong>Installed entry point</strong></td>
+<td>the built wheel or the installer, driven as a user would, against the fixture</td>
+<td>packaging, paths, sockets, signals, upgrade, per operating system</td>
+<td>the same limits as fixture</td>
+</tr>
+<tr>
+<td><strong>Live</strong></td>
+<td>a dated run on named hardware with real models (<a href="/docs/verification-report/">verification report</a>, <code>docs/live-runs/</code>)</td>
+<td>that the thing worked there, then, with those versions</td>
+<td>other hardware, other versions, typical traffic</td>
+</tr>
+<tr>
+<td><strong>Not run</strong></td>
+<td>a procedure exists; nobody executed it</td>
+<td>nothing</td>
+<td>—</td>
+</tr>
+</tbody>
+</table>
+<p>For what this release adds:</p>
+<ul>
+<li><strong>Latency- and load-aware selection, budgets:</strong> fixture (<code>tests/test_load_aware_routing.py</code>): what is
+  measured, where requests go, that waiting is bounded, that capability, privacy, affinity, quality and
+  capacity limits hold, for streams and cancelled streams, and for cluster jobs. The latencies in those
+  tests are produced by the fixture on purpose. Whether <code>prefer</code> improves response times on your
+  machines is not established by them; <code>observe</code> is the default so that you can see it first. Live runs
+  are listed in the <a href="/docs/roadmap-matrix/">acceptance matrix</a>, including a <a href="https://github.com/gopalasubramanium/modelsaar/blob/18614e438388f1db968d05c68febe7a8dbd75d74/docs/live-runs/2026-12-05-load-routing/README.md">two-host comparison</a>.</li>
+<li><strong>Estimates</strong> are computed from recent requests through this gateway and the admission state at one
+  instant. They are not guarantees, not benchmarks, and reset on restart.</li>
+<li><strong>Windows, macOS, Linux:</strong> installed entry point plus the full fixture suite on GitHub-hosted runners
+  (<a href="/docs/platforms/">platforms</a>). A separate workflow also generates and streams text with real llama.cpp on each operating system.</li>
+</ul>
+<p>The <a href="/docs/roadmap-matrix/">acceptance matrix</a> keeps this per feature, including a comparison of the original
+design with the code as it is.</p></article>
+</main>
+<footer class="foot">
+  <div class="foot-grid">
+    <div>
+      <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
+      <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/18614e438388f1db968d05c68febe7a8dbd75d74">18614e438388</a> on 2026-12-05. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.0.0">v1.0.0</a> (commit 7f2317246c55), which the installer pins.</p>
+    </div>
+    <ul class="foot-links">
+      <li><a href="/get-started/">Get started</a></li>
+      <li><a href="/docs/">Documentation</a></li>
+      <li><a href="/benchmarks/">Benchmarks and evidence</a></li>
+      <li><a href="/privacy/">Privacy</a></li>
+      <li><a href="https://github.com/gopalasubramanium/modelsaar/issues">Report a problem</a></li>
+      <li><a href="/llms.txt">llms.txt</a></li>
+    </ul>
+  </div>
+</footer>
+<script src="/assets/site.js?v=18614e43" defer></script>
+</body>
+</html>

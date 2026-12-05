@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=813abb16">
+<link rel="stylesheet" href="/assets/site.css?v=18614e43">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "OpenCode", "description": "Connecting OpenCode (V1 and V2 config schemas) to ModelSaar.", "url": "https://modelsaar.com/docs/clients/opencode/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "clients", "item": "https://modelsaar.com/docs/clients/"}, {"@type": "ListItem", "position": 4, "name": "OpenCode", "item": "https://modelsaar.com/docs/clients/opencode/"}]}</script>
 </head>
 <body>
@@ -49,9 +49,9 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 </header>
 <main id="main" class="docs">
 <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">OpenCode</li></ol></nav>
-<article class="doc"><header class="doc-head"><h1>OpenCode</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/813abb1662f75b139c3874c7562b48473c66b166/docs/clients/opencode.md"><code>docs/clients/opencode.md</code></a> at commit <code>813abb1662f7</code>. The repository file is authoritative.</p></header><p>Verified against opencode.ai/docs (updated Oct 8 2026), opencode.ai/v2/docs, the live config schema
-and the <code>dev</code> source on 2026-10-11 (sources in <a href="https://github.com/gopalasubramanium/modelsaar/blob/813abb1662f75b139c3874c7562b48473c66b166/docs/research/clients-2026-10-11.md">research/clients-2026-10-11.md</a>, §3).
-Test status: configuration keys <strong>documented</strong>; live OpenCode tool round trip <strong>NOT RUN</strong> in this build.</p>
+<article class="doc"><header class="doc-head"><h1>OpenCode</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/18614e438388f1db968d05c68febe7a8dbd75d74/docs/clients/opencode.md"><code>docs/clients/opencode.md</code></a> at commit <code>18614e438388</code>. The repository file is authoritative.</p></header><p>Verified against opencode.ai/docs (updated Oct 8 2026), opencode.ai/v2/docs, the live config schema
+and the <code>dev</code> source on 2026-10-11 (sources in <a href="https://github.com/gopalasubramanium/modelsaar/blob/18614e438388f1db968d05c68febe7a8dbd75d74/docs/research/clients-2026-10-11.md">research/clients-2026-10-11.md</a>, §3).
+OpenCode 2.3.0 on macOS completed a file-read tool round trip through ModelSaar and a real GX10 Ollama deployment on 2026-12-05. The V1 guide remains documentation-level. <a href="https://github.com/gopalasubramanium/modelsaar/blob/18614e438388f1db968d05c68febe7a8dbd75d74/docs/live-runs/2026-12-05-agent-clients/README.md">Run record</a></p>
 <p><strong>Never mix the two schemas.</strong> <code>modelsaar client-config opencode</code> emits V1; <code>opencode-v2</code> emits V2;
 <code>--apply</code> refuses to write a V1 block into a V2 file and vice versa.</p>
 <h2 id="v1-opencodeaidocs">V1 (<code>opencode.ai/docs</code>)</h2>
@@ -91,14 +91,13 @@ Models are declared manually.</p>
       &quot;package&quot;: &quot;@opencode/ai/providers/openai-compatible&quot;,
       &quot;settings&quot;: { &quot;baseURL&quot;: &quot;http://127.0.0.1:8484/v1&quot; },
       &quot;models&quot;: {
-        &quot;auto&quot;: { &quot;name&quot;: &quot;ModelSaar auto&quot;, &quot;capabilities&quot;: { &quot;tools&quot;: true, &quot;input&quot;: [&quot;text&quot;], &quot;output&quot;: [&quot;text&quot;] } }
+        &quot;auto&quot;: { &quot;name&quot;: &quot;ModelSaar auto&quot;, &quot;limit&quot;: { &quot;context&quot;: 32768, &quot;output&quot;: 8192 }, &quot;capabilities&quot;: { &quot;tools&quot;: true, &quot;input&quot;: [&quot;text&quot;], &quot;output&quot;: [&quot;text&quot;] } }
       }
     }
   }
 }
 </code></pre>
-<p>(<code>limit</code> sub-keys for V2 were not shown in the fetched docs; omit them unless your schema validator
-accepts them.)</p>
+<p>Use the limits from <code>modelsaar client-config opencode-v2</code> for each alias. OpenCode can reserve 32,000 output tokens when the limit is omitted. That can exceed a local deployment’s served context before it reads the prompt. <a href="https://opencode.ai/config.json">OpenCode configuration schema</a></p>
 <h2 id="session-continuity">Session continuity</h2>
 <p>OpenCode sets <code>toolChoice</code> only when a caller asks (none by default) and streams tool deltas.
 <code>options.setCacheKey: true</code> (V1) attaches the session id as a prompt cache key <em>inside the AI SDK</em>;
@@ -121,7 +120,7 @@ request a concrete deployment id (e.g. <code>modelsaar/ollama/qwen3.8:27b</code>
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/813abb1662f75b139c3874c7562b48473c66b166">813abb1662f7</a> on 2026-12-05. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.3.0">v0.3.0</a> (commit 0a85873ec074), which the installer pins.</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/18614e438388f1db968d05c68febe7a8dbd75d74">18614e438388</a> on 2026-12-05. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.0.0">v1.0.0</a> (commit 7f2317246c55), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -133,6 +132,6 @@ request a concrete deployment id (e.g. <code>modelsaar/ollama/qwen3.8:27b</code>
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=813abb16" defer></script>
+<script src="/assets/site.js?v=18614e43" defer></script>
 </body>
 </html>

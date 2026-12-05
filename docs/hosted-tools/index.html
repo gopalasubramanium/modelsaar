@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=813abb16">
+<link rel="stylesheet" href="/assets/site.css?v=18614e43">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Hosted tools (opt-in)", "description": "The operator-declared tool catalogue on the Responses API: document search, fixed HTTP calls and local MCP servers, with per-key allowlists, limits and an audit.", "url": "https://modelsaar.com/docs/hosted-tools/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Hosted tools (opt-in)", "item": "https://modelsaar.com/docs/hosted-tools/"}]}</script>
 </head>
 <body>
@@ -49,7 +49,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 </header>
 <main id="main" class="docs">
 <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Hosted tools (opt-in)</li></ol></nav>
-<article class="doc"><header class="doc-head"><h1>Hosted tools (opt-in)</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/813abb1662f75b139c3874c7562b48473c66b166/docs/hosted-tools.md"><code>docs/hosted-tools.md</code></a> at commit <code>813abb1662f7</code>. The repository file is authoritative.</p></header><p>By default ModelSaar executes no tools: a model's tool call is returned to the caller, who runs it. With
+<article class="doc"><header class="doc-head"><h1>Hosted tools (opt-in)</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/18614e438388f1db968d05c68febe7a8dbd75d74/docs/hosted-tools.md"><code>docs/hosted-tools.md</code></a> at commit <code>18614e438388</code>. The repository file is authoritative.</p></header><p>By default ModelSaar executes no tools: a model's tool call is returned to the caller, who runs it. With
 <code>hosted_tools.enabled</code> the gateway can run <strong>a catalogue the operator declared</strong> on <code>POST /v1/responses</code>
 and loop until the model answers:</p>
 <pre tabindex="0"><code>model turn ──► hosted call(s) the model asked for ──► model turn ──► … ──► answer
@@ -485,7 +485,7 @@ redirecting and unreachable servers; a stale index; the CLI; authorization by th
 matching 12-character prefix grants nothing); separate MCP sessions for two keys on one server; the single
 deadline across planning, admission, the first and a later model turn, and embedding; the admin request
 bound.</p>
-<p>A <a href="https://github.com/gopalasubramanium/modelsaar/blob/813abb1662f75b139c3874c7562b48473c66b166/docs/live-runs/2026-12-05-gateway-capabilities/README.md#hosted-tools-through-the-responses-api">hardware run</a>
+<p>A <a href="https://github.com/gopalasubramanium/modelsaar/blob/18614e438388f1db968d05c68febe7a8dbd75d74/docs/live-runs/2026-12-05-gateway-capabilities/README.md#hosted-tools-through-the-responses-api">hardware run</a>
 exercised all three tool types with Qwen2.5-0.5B-Instruct, real document embeddings, and the official
 Python MCP SDK using both JSON and SSE. The official OpenAI Python client also read a streamed file search.
 Every final answer contained the fresh value returned by the corresponding tool. The two-document
@@ -498,7 +498,7 @@ chooses tools require evaluation on that workload.</p>
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/813abb1662f75b139c3874c7562b48473c66b166">813abb1662f7</a> on 2026-12-05. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.3.0">v0.3.0</a> (commit 0a85873ec074), which the installer pins.</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/18614e438388f1db968d05c68febe7a8dbd75d74">18614e438388</a> on 2026-12-05. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.0.0">v1.0.0</a> (commit 7f2317246c55), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -510,6 +510,6 @@ chooses tools require evaluation on that workload.</p>
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=813abb16" defer></script>
+<script src="/assets/site.js?v=18614e43" defer></script>
 </body>
 </html>

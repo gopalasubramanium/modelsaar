@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=813abb16">
+<link rel="stylesheet" href="/assets/site.css?v=18614e43">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Troubleshooting", "description": "Common failures when installing or running ModelSaar and what to do about them.", "url": "https://modelsaar.com/docs/troubleshooting/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Troubleshooting", "item": "https://modelsaar.com/docs/troubleshooting/"}]}</script>
 </head>
 <body>
@@ -49,7 +49,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 </header>
 <main id="main" class="docs">
 <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Troubleshooting</li></ol></nav>
-<article class="doc"><header class="doc-head"><h1>Troubleshooting</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/813abb1662f75b139c3874c7562b48473c66b166/docs/troubleshooting.md"><code>docs/troubleshooting.md</code></a> at commit <code>813abb1662f7</code>. The repository file is authoritative.</p></header><p>Start with <code>modelsaar doctor</code> — it checks most of the items below and prints a remedy per finding.</p>
+<article class="doc"><header class="doc-head"><h1>Troubleshooting</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/18614e438388f1db968d05c68febe7a8dbd75d74/docs/troubleshooting.md"><code>docs/troubleshooting.md</code></a> at commit <code>18614e438388</code>. The repository file is authoritative.</p></header><p>Start with <code>modelsaar doctor</code> — it checks most of the items below and prints a remedy per finding.</p>
 <table tabindex="0">
 <thead>
 <tr>
@@ -118,6 +118,31 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <td><code>422 … locality policy local_only</code></td>
 <td>model is cloud-forwarded (<code>:cloud</code>) or backend declared remote</td>
 <td>pull a local model, or deliberately set <code>security.locality_mode: allow_remote</code></td>
+</tr>
+<tr>
+<td><code>503 wait_budget_exceeded</code></td>
+<td>the request (or its alias) has a <code>max_wait_ms</code> budget and no slot became free within it; nothing was dispatched</td>
+<td>retry after <code>Retry-After</code>; raise the budget; set <code>routing.load.mode: prefer</code> so the request can use a comparable idle deployment (<a href="/docs/routing/#slow-and-saturated-deployments-routingload-time-budgets">routing</a>)</td>
+</tr>
+<tr>
+<td><code>503 latency_budget_unmeetable</code></td>
+<td><code>max_latency_ms</code> with <code>on_miss: reject</code>, and no allowed candidate is estimated to answer in time; the body lists each candidate's estimate</td>
+<td>raise the target or use <code>on_miss: best_effort</code>; estimates come from recent requests and reset on restart</td>
+</tr>
+<tr>
+<td>requests queue on one deployment while a similar one is idle</td>
+<td>ranking picks the best-ranked deployment and does not look at its queue unless asked to</td>
+<td><code>routing.load.mode: prefer</code>; check <code>modelsaar decisions</code> for <code>would_move</code> first</td>
+</tr>
+<tr>
+<td><code>probe</code> / <code>eval --mode live</code>: <code>could not establish that HOST:PORT is free … treating it as in use</code></td>
+<td>another socket holds the configured gateway port and it could not be established that nothing is serving there: the connection timed out or was refused (a busy listener, a process that holds the port without accepting, a firewall, or — on Windows and macOS — a gateway stopped less than a minute ago)</td>
+<td>run it again in a minute; find what holds the port; or pass <code>--allow-concurrent</code> if you accept inference outside the gateway's admission control</td>
+</tr>
+<tr>
+<td>Windows: <code>?</code> in place of some characters in CLI output</td>
+<td>the console code page cannot show them</td>
+<td>cosmetic; <code>chcp 65001</code> or <code>PYTHONUTF8=1</code> gives UTF-8 output (<a href="/docs/platforms/">platforms</a>)</td>
 </tr>
 <tr>
 <td><code>503 admission_rejected</code> / <code>429</code></td>
@@ -189,7 +214,7 @@ prompt content unless <code>security.log_prompts: true</code>, which is for debu
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/813abb1662f75b139c3874c7562b48473c66b166">813abb1662f7</a> on 2026-12-05. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.3.0">v0.3.0</a> (commit 0a85873ec074), which the installer pins.</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/18614e438388f1db968d05c68febe7a8dbd75d74">18614e438388</a> on 2026-12-05. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.0.0">v1.0.0</a> (commit 7f2317246c55), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -201,6 +226,6 @@ prompt content unless <code>security.log_prompts: true</code>, which is for debu
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=813abb16" defer></script>
+<script src="/assets/site.js?v=18614e43" defer></script>
 </body>
 </html>
