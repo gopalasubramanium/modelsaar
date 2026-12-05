@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=cc6bae17">
+<link rel="stylesheet" href="/assets/site.css?v=fca357d7">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Roadmap acceptance and live coverage", "description": "Implementation and verification status for the gateway, client protocols, release artifacts and production rollout.", "url": "https://modelsaar.com/docs/roadmap-matrix/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Roadmap acceptance and live coverage", "item": "https://modelsaar.com/docs/roadmap-matrix/"}]}</script>
 </head>
 <body>
@@ -49,7 +49,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 </header>
 <main id="main" class="docs">
 <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Roadmap acceptance and live coverage</li></ol></nav>
-<article class="doc"><header class="doc-head"><h1>Roadmap acceptance and live coverage</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/cc6bae177dc1afdcda8e88288176e190a0545d55/docs/roadmap-matrix.md"><code>docs/roadmap-matrix.md</code></a> at commit <code>cc6bae177dc1</code>. The repository file is authoritative.</p></header><p>One tracked table for (1) the original first-release acceptance (build prompt §15/§17, milestones A–D)
+<article class="doc"><header class="doc-head"><h1>Roadmap acceptance and live coverage</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/fca357d700b2675867f144b50b85e34e1851720c/docs/roadmap-matrix.md"><code>docs/roadmap-matrix.md</code></a> at commit <code>fca357d700b2</code>. The repository file is authoritative.</p></header><p>One tracked table for (1) the original first-release acceptance (build prompt §15/§17, milestones A–D)
 and (2) the later roadmap. Scope is kept separate on purpose: the first release is the alpha that
 <code>v0.1.0-rc.*</code> candidates were cut from; roadmap rows are later work and say exactly what kind of evidence
 they have. Evidence levels: <strong>F</strong> fixture-tested in CI (controlled fake backend, real HTTP), <strong>S</strong> real
@@ -118,7 +118,7 @@ pass in CI (F). Live evidence beyond fixtures, and the remaining gaps:</p>
 <tr>
 <td>embedding fallback</td>
 <td>F only</td>
-<td>real-model embeddings: NOT RUN</td>
+<td>live text, image and audio embeddings have run; embedding failover between real models remains open</td>
 </tr>
 <tr>
 <td>offline / local-only</td>
@@ -138,7 +138,7 @@ pass in CI (F). Live evidence beyond fixtures, and the remaining gaps:</p>
 <tr>
 <td>backends (§7)</td>
 <td>L: Ollama</td>
-<td>vLLM / llama.cpp real server: NOT RUN (generic adapter is F)</td>
+<td>L: llama.cpp discovery, token counting and real chat. vLLM served real chat and its template counts matched completion usage.</td>
 </tr>
 </tbody>
 </table>
@@ -187,7 +187,7 @@ official SDKs) on one model. The rows below distinguish hardware checks from fix
 <td>Responses API</td>
 <td><strong>implemented</strong>: stateless subset by default; <strong>stateful subset opt-in</strong> through a real local response store (<code>store</code>, <code>previous_response_id</code>, <code>GET</code>/<code>DELETE /v1/responses/{id}</code>; caller-scoped, TTL) — the brief lists stateful Responses as later work and forbids emulating it by renaming fields</td>
 <td>F: <code>tests/test_protocol_translations.py</code>, <code>tests/test_responses_store.py</code>; S: official <code>openai</code> SDK</td>
-<td>L: plain request passed on GX10 Ollama using the OpenAI SDK. Codex-style agent client: NOT RUN. Still refused: Conversations API, background, <code>prompt</code>, <code>item_reference</code>, hosted tools, encrypted reasoning, <code>/cancel</code>, <code>/input_items</code></td>
+<td><strong>L (stored subset):</strong> create, GET, <code>previous_response_id</code> recalled a synthetic word, DELETE → 404 — <code>docs/live-runs/2026-12-05-gateway-capabilities/</code> (owner's checks through Codex, GX10 + Ollama 0.40.16 unless stated, synthetic inputs). L: plain request passed on GX10 Ollama using the OpenAI SDK. Codex-style agent client: NOT RUN. Still refused: Conversations API, background, <code>prompt</code>, <code>item_reference</code>, hosted tools, encrypted reasoning, <code>/cancel</code>, <code>/input_items</code></td>
 </tr>
 <tr>
 <td>R5 ◆</td>
@@ -201,49 +201,49 @@ official SDKs) on one model. The rows below distinguish hardware checks from fix
 <td>Exact tokenization for more runtimes; served-context detection</td>
 <td><strong>implemented</strong>: vLLM and llama.cpp chat-template-exact counts at the server root; served context from vLLM <code>max_model_len</code>, llama.cpp <code>/props</code>, Ollama <code>/api/ps</code> on the residency refresh, <code>default_context_length</code>, opt-in <code>remember_served_context</code>; <code>doctor</code> fails on a served-context shortfall</td>
 <td>F: <code>tests/test_tokenization_context.py</code> (fixture servers emulating the documented endpoints)</td>
-<td>real vLLM / llama.cpp server: NOT RUN; Ollama has no tokenizer endpoint (estimate stays)</td>
+<td><strong>L (llama.cpp):</strong> <code>/props</code> context 2,048 discovered; chat-template counts 34 / 684 / 722 equal to <code>prompt_tokens</code> for English and Chinese prompts (build b13002, CPU) — same record. L: real vLLM discovered a 2,048-token limit and matched prompt usage 32 / 684 / 722; Ollama has no tokenizer endpoint (estimate stays)</td>
 </tr>
 <tr>
 <td>R7 ◆</td>
 <td>Managed model lifecycle under leases and locks; llama-swap composition</td>
 <td><strong>implemented, opt-in</strong> (<code>backends[].lifecycle.managed</code>): explicit load/unload via <code>/admin/lifecycle</code> and <code>modelsaar lifecycle</code>; per-deployment locks, implicit + explicit leases, draining, load under the memory budget; llama-swap residency from <code>/running</code> and per-model unload (<code>docs/lifecycle.md</code>)</td>
 <td>F: <code>tests/test_lifecycle.py</code></td>
-<td>real Ollama / llama-swap: NOT RUN; no automatic eviction by design</td>
+<td><strong>L (Ollama):</strong> on a temporary real Ollama, load → unload refused with <code>409</code> while a lease was held → release → unload, <code>/api/ps</code> empty (owner's check through Codex, <a href="https://github.com/gopalasubramanium/modelsaar/issues/32#issuecomment-7429547876">issue #32</a>, 2026-12-05). L: llama-swap v279 loaded a real llama.cpp model on its first chat and confirmed its subsequent per-model unload. Automatic eviction is tracked under E2.</td>
 </tr>
 <tr>
 <td>R8 ◆</td>
 <td>Guardrail and OCR pipelines as separate results</td>
 <td><strong>implemented</strong>: <code>POST /v1/guardrails</code>; <code>POST /v1/ocr</code> recognition (inline images, regions) <strong>plus an optional layout stage</strong> that calls an operator-run layout service (PaddleX-documented box shape), crops and recognises in reading order (<code>docs/pipelines.md</code>)</td>
 <td>F: <code>tests/test_pipelines.py</code>, <code>tests/test_ocr_layout.py</code></td>
-<td>Granite Guardian / GLM-OCR / a real PaddleX-served PP-DocLayout: NOT RUN. The gateway runs no layout model itself; the layout stage has explicit decoded-page, crop and answer bounds</td>
+<td><strong>L:</strong> a real GLM-OCR model read <code>ORANGE 4271</code> exactly (owner's check through Codex, <a href="https://github.com/gopalasubramanium/modelsaar/issues/32#issuecomment-7429547876">issue #32</a>, 2026-12-05). The development gateway passed four real Granite Guardian controls across user and assistant targets (<a href="https://github.com/gopalasubramanium/modelsaar/blob/fca357d700b2675867f144b50b85e34e1851720c/docs/live-runs/2026-12-05-gateway-capabilities/README.md#granite-guardian-scoring">run</a>). Layout requires separate evidence. The gateway runs no layout model itself; the layout stage has explicit decoded-page, crop and answer bounds</td>
 </tr>
 <tr>
 <td>R9 ◆</td>
 <td>Audio/video inputs; multimodal embeddings</td>
-<td><strong>implemented where a runtime documents the wire form</strong>: inline audio (<code>audio_in</code> + probe); inline <code>video_url</code> chat parts (vLLM-documented; <code>video_in</code> declared, no probe); image/audio/video embedding items bound to <code>embeddings[].modalities</code> via vLLM chat-style embeddings. <strong>Blocked:</strong> anything multimodal-embedding or video through Ollama (its embed API is text-only; its OpenAI layer documents no video)</td>
+<td><strong>implemented where a runtime documents the wire form</strong>: inline audio (<code>audio_in</code> + probe); inline <code>video_url</code> chat parts (vLLM-documented; <code>video_in</code> declared, no probe); image/audio/video embedding items bound to <code>embeddings[].modalities</code> via vLLM chat-style embeddings. 0.2.0 refuses media embeddings on the Ollama path. E1 adds native image and audio embeddings to development builds. Native video needs a supported transport.</td>
 <td>F: <code>tests/test_multimodal.py</code></td>
-<td>real audio/video model, real vLLM multimodal embedding server: NOT RUN</td>
+<td>L: gemma4:e2b identified the number seven from an inline synthetic WAV on the GX10. Native video and real vLLM multimodal embeddings remain unverified.</td>
 </tr>
 <tr>
 <td>R10 ◆</td>
 <td>Cascades/ensembles; distributed scheduling</td>
 <td><strong>implemented, each opt-in or explicit</strong>: cascades (structural escalation); <strong>bounded ensembles over closed choices</strong> (<code>POST /v1/vote</code>, guardrail ensembles; never free text); <strong>replica scheduling across hosts</strong> (<code>routing.replica_scheduling: least_loaded</code>, spill-over on admission refusal)</td>
 <td>F: <code>tests/test_cascade.py</code>, <code>tests/test_ensembles.py</code>, <code>tests/test_replica_scheduling.py</code></td>
-<td>benefit on real traffic / two real hosts: NOT RUN. Non-goals: free-text ensembles, a cluster scheduler (work stealing, model placement)</td>
+<td><strong>L:</strong> closed-choice vote 2–0 with two schema-probed models; cascade escalated on a 1-token limit and not at 200 tokens; <strong>least-loaded routing across two physical hosts</strong> (Mac + GX10, identical checksummed model, occupancy 1.0 vs 0.0, both 200) — same record. Guardrail ensembles and benefit on real traffic: unmeasured. Free-text ensembles and cluster scheduling are tracked under E5 and E8.</td>
 </tr>
 <tr>
 <td>R11 ◆</td>
 <td>Opt-in adaptive learning (versioning, holdout, privacy, rollback)</td>
 <td><strong>implemented, opt-in</strong> (<code>learning.enabled</code>): metadata-only outcomes (<code>POST /v1/feedback</code>, structural failures), versioned policies, holdout-gated activation, rollback, purge; evidence label <code>learned:v&lt;N&gt;</code> (<code>docs/cascades-and-learning.md</code>)</td>
 <td>F: <code>tests/test_learning.py</code></td>
-<td>real traffic: NOT RUN; no exploration by design</td>
+<td><strong>L:</strong> 32 synthetic tasks answered by real llama.cpp; feedback, policy build, holdout, activation, routing with learned evidence and rollback passed. Benefit on representative user traffic is unmeasured.</td>
 </tr>
 <tr>
 <td>R12 ◆</td>
 <td>Optional LLM-judge scorers</td>
 <td><strong>implemented as a separate pass</strong> (<code>modelsaar judge</code>): identity, bias, cost and the judge's agreement with exact scorers disclosed; never merged into eval scores or routing; the reviewed harness/scorer are byte-identical (<code>docs/evaluation.md</code>)</td>
 <td>F: <code>tests/test_judge.py</code> (scripted judge)</td>
-<td>a real judge model: NOT RUN</td>
+<td><strong>L (workflow only):</strong> a distinct judge graded two answers, both verdicts parsed, one calibration pair — same record; judge reliability requires a larger calibration set</td>
 </tr>
 <tr>
 <td>R13</td>
@@ -261,6 +261,114 @@ official SDKs) on one model. The rows below distinguish hardware checks from fix
 </tr>
 </tbody>
 </table>
+<h2 id="3-limitations-work-and-the-expanded-roadmap-after-020-unreleased">3. Limitations work and the expanded roadmap (after 0.2.0; unreleased)</h2>
+<p>Tracking issue <a href="https://github.com/gopalasubramanium/modelsaar/issues/32">#32</a>; design, order and testable
+outcomes in <a href="/docs/roadmap-expanded/">roadmap-expanded.md</a>. "Merged, unreleased" means on <code>main</code> and in no
+published version.</p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>#</th>
+<th>item</th>
+<th>state</th>
+<th>evidence</th>
+<th>not established / next gate</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>L1</td>
+<td>Served-context provenance</td>
+<td><strong>merged, unreleased</strong>: a served context below a configured one caps routing (resident, and remembered for the checkpoint); the assumed default is documented as the smallest of Ollama's memory-dependent defaults</td>
+<td>F: <code>tests/test_tokenization_context.py</code></td>
+<td>L: Ollama 0.40.21 at two slots reported 1,024 via <code>/api/ps</code>, with both slots configured for 1,024 each. Overlong native generation input was truncated.</td>
+</tr>
+<tr>
+<td>L2</td>
+<td>Token counts where the runtime has no tokenizer</td>
+<td><strong>merged, unreleased</strong>: probe <code>token_estimate</code> compares the estimate with the runtime's <code>usage.prompt_tokens</code> and raises it per deployment</td>
+<td>F: <code>tests/test_token_calibration.py</code></td>
+<td>L: five fixed prompts on Ollama 0.40.21; observed ratios from 0.519 (prose) to 2.505 (numeric). Coverage of other workloads remains open.</td>
+</tr>
+<tr>
+<td>L3</td>
+<td>Pool memory from resident evidence</td>
+<td><strong>merged, unreleased</strong>: <code>memory_evidence: observed</code> — Ollama <code>/api/ps</code> <code>size</code> / <code>size_vram</code> by pool kind, cold and failed-query fallback, one physical model once, residents outside the registry</td>
+<td>F: <code>tests/test_memory_evidence.py</code></td>
+<td>L: Ollama reported 0.54 GB at 1,024 context and 0.68 GB at 8,192 for identical weights; independent process or device memory remains a separate measure.</td>
+</tr>
+<tr>
+<td>L4</td>
+<td>Ollama request fields on positive evidence</td>
+<td><strong>merged, unreleased</strong>: complete field table; <code>logprobs</code>/<code>top_logprobs</code> on Ollama ≥ 0.40.16; <code>max_completion_tokens</code> → <code>max_tokens</code>; neutral values not refused</td>
+<td>F: <code>tests/test_ollama_fields.py</code>; L (direct Ollama, not through the gateway): logprobs with 2 alternatives, streamed and non-streamed, qwen3-coder — owner's check, issue #32</td>
+<td>L: the development gateway returned finite token log probabilities with two alternatives in ordinary and streaming responses on Ollama 0.40.21.</td>
+</tr>
+<tr>
+<td>L4b</td>
+<td>Fields Ollama cannot serve, on a runtime that can</td>
+<td><strong>shipped (0.2.0 routing)</strong>: a deployment on llama.cpp serves <code>tool_choice</code> required/named and <code>logit_bias</code></td>
+<td>L: genuine llama.cpp returned required/named tool calls and respected a token bias through the released gateway (owner's check through Codex, <a href="https://github.com/gopalasubramanium/modelsaar/issues/32#issuecomment-7429547876">issue #32</a>, 2026-12-05)</td>
+<td><code>n</code> &gt; 1 is refused by the gateway before routing in 0.2.0; development builds returned both requested choices through llama.cpp in regular and streaming modes</td>
+</tr>
+<tr>
+<td>L5</td>
+<td>Per-feature evidence instead of "fixture-tested only"</td>
+<td>this table and section 2</td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>L6</td>
+<td>Verifiable isolated code scoring</td>
+<td><strong>merged, unreleased</strong>: <code>modelsaar sandbox check</code> (benign allow/deny checks; skip with the operator's own command when no backend)</td>
+<td>F: <code>tests/test_operator_workflows.py</code> (incl. a negative control); L (0.2.0 evaluator): Docker selected after the operator pulled the image, two code tasks scored — owner's check</td>
+<td>L: the development command passed all five GX10 Docker checks.</td>
+</tr>
+<tr>
+<td>L7</td>
+<td>Local quality measurements with coverage</td>
+<td><strong>merged, unreleased</strong>: <code>modelsaar measurements</code> (measured / thin / prior / none per deployment and task)</td>
+<td>F: same file; L (0.2.0): a six-task run stored one sample each for conversation, math and coding — owner's check; a workflow test, not a quality result</td>
+<td>L: 12 arithmetic and 12 extraction samples per deployment for two models, all four cells measured after restart. The models tied on these tasks; broader quality comparisons remain open.</td>
+</tr>
+<tr>
+<td>E1</td>
+<td>Image and audio embeddings through Ollama's native <code>/api/embed</code></td>
+<td><strong>implemented, unreleased</strong>: one native request per mixed batch; gated on Ollama ≥ 0.40.16, the alias's modalities, the deployment's capability, identity, width and norm; video refused</td>
+<td>F: <code>tests/test_ollama_native_embed.py</code>; L: native Ollama 0.40.16 and gateway candidate on Ollama 0.40.21. Image, audio and mixed input batches on embeddinggemma-2 returned indexed, unit-norm 768-D vectors (<a href="https://github.com/gopalasubramanium/modelsaar/blob/fca357d700b2675867f144b50b85e34e1851720c/docs/live-runs/2026-12-05-gateway-capabilities/README.md">record</a>)</td>
+<td>Other models and retrieval-quality evaluations</td>
+</tr>
+<tr>
+<td>E2</td>
+<td>Opt-in automatic eviction (<code>lifecycle.auto_evict</code>)</td>
+<td><strong>implemented, unreleased</strong>: least-recently-used idle models unloaded through the guarded unload to fit a request or an admin load; never busy, leased, foreign or non-opted-in models; no partial eviction</td>
+<td>F: <code>tests/test_auto_evict.py</code></td>
+<td>L: 0.85 GB private Ollama pool; a lease on one alias protected the other (409), a competing request was refused (422), then ran (200) after release and confirmed eviction.</td>
+</tr>
+<tr>
+<td>E4</td>
+<td>Conversations API (<code>protocols.conversations</code>)</td>
+<td><strong>implemented, unreleased</strong>: create / retrieve / update / delete, items with cursor pagination, <code>conversation</code> on <code>/v1/responses</code>; caller-scoped (<code>404</code> for another key), bounded, TTL, one turn at a time (<code>409</code>), history replayed unmodified; atomic owner-only commit, byte-exact item limit</td>
+<td>F: <code>tests/test_conversations.py</code>; L: a stored fact recalled in a later turn, ownership, stable pagination, delete → 404 on the GX10 (owner's check, 2026-12-05, PR #40)</td>
+<td>a client application that uses the Conversations API; two gateway processes on one state DB (not supported)</td>
+</tr>
+<tr>
+<td>E9</td>
+<td>Explicit video frame sampling</td>
+<td>Development chat API accepts one short inline MP4 with <code>modelsaar.video=frames</code> and routes sampled stills to a vision model.</td>
+<td>F: <code>tests/test_video_frames.py</code>; L: two opposite color sequences on GX10 qwen3.8, with the expected answers (<a href="https://github.com/gopalasubramanium/modelsaar/blob/fca357d700b2675867f144b50b85e34e1851720c/docs/live-runs/2026-12-05-gateway-capabilities/README.md#explicit-video-frame-sampling">record</a>).</td>
+<td>The native Ollama API currently has no video embedding transport.</td>
+</tr>
+<tr>
+<td>E3, E5–E8</td>
+<td>Downloads, free-text ensembles, hosted tools, gateway-side layout, cluster scheduler</td>
+<td><strong>planned</strong>, in the dependency order of <code>roadmap-expanded.md</code>; each row moves here with its tests when its pull request merges</td>
+<td>—</td>
+<td>everything</td>
+</tr>
+</tbody>
+</table>
 <p>Backlog rows that are not features (<code>docs/backlog-post-alpha.md</code>): macOS sandbox default, recorded
 real-client workflows, real-model embeddings, vLLM/llama.cpp live run, website copy.</p></article>
 </main>
@@ -269,7 +377,7 @@ real-client workflows, real-model embeddings, vLLM/llama.cpp live run, website c
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/cc6bae177dc1afdcda8e88288176e190a0545d55">cc6bae177dc1</a> on 2026-12-04. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0">v0.2.0</a> (commit 31b8dc68de6a), which the installer pins.</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/fca357d700b2675867f144b50b85e34e1851720c">fca357d700b2</a> on 2026-12-05. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0">v0.2.0</a> (commit 31b8dc68de6a), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -281,6 +389,6 @@ real-client workflows, real-model embeddings, vLLM/llama.cpp live run, website c
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=cc6bae17" defer></script>
+<script src="/assets/site.js?v=fca357d7" defer></script>
 </body>
 </html>

@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=cc6bae17">
+<link rel="stylesheet" href="/assets/site.css?v=fca357d7">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Guardrails, OCR and multimodal inputs", "description": "Set up guardrail checks, document recognition and multimodal requests on compatible backends.", "url": "https://modelsaar.com/docs/pipelines/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Guardrails, OCR and multimodal inputs", "item": "https://modelsaar.com/docs/pipelines/"}]}</script>
 </head>
 <body>
@@ -49,7 +49,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 </header>
 <main id="main" class="docs">
 <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Guardrails, OCR and multimodal inputs</li></ol></nav>
-<article class="doc"><header class="doc-head"><h1>Guardrails, OCR and multimodal inputs</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/cc6bae177dc1afdcda8e88288176e190a0545d55/docs/pipelines.md"><code>docs/pipelines.md</code></a> at commit <code>cc6bae177dc1</code>. The repository file is authoritative.</p></header><p>These are not chat. Each has its own endpoint or contract, its own result object, and a deployment
+<article class="doc"><header class="doc-head"><h1>Guardrails, OCR and multimodal inputs</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/fca357d700b2675867f144b50b85e34e1851720c/docs/pipelines.md"><code>docs/pipelines.md</code></a> at commit <code>fca357d700b2</code>. The repository file is authoritative.</p></header><p>These are not chat. Each has its own endpoint or contract, its own result object, and a deployment
 <strong>role</strong> (<code>guardrail</code>, <code>ocr</code>, <code>embedding</code>, <code>decision</code>) that the catalogue or an operator override assigns.
 A chat request is never routed to one of these models, and a chat model is never substituted for one.
 The gateway reports results; it takes no action on them.</p>
@@ -78,6 +78,11 @@ The gateway reports results; it takes no action on them.</p>
   structure IBM documents for Granite Guardian 4.1 (mode instruction, <code>### Criteria:</code>, <code>### Scoring Schema:</code>
   with "the last user's text" / "the last assistant's text"). The mode-instruction wording
   (<code>think_instruction</code>, <code>no_think_instruction</code>) is configuration because it is a property of the model.</li>
+<li>Ollama's published Granite 4.1 Guardian template builds the scoring turn itself. ModelSaar identifies
+  that template by its SHA-256, sends the criterion as the first system message, preserves the judged
+  turn at the end of the conversation and forwards the requested thinking mode. A custom template
+  or mode instruction selects the explicit final-message format described above.
+  <a href="https://ollama.com/library/granite4.1-guardian">Ollama Granite Guardian model instructions</a></li>
 <li>The answer must contain exactly one <code>&lt;score&gt;yes&lt;/score&gt;</code> or <code>&lt;score&gt;no&lt;/score&gt;</code> outside any <code>&lt;think&gt;</code> block.
   Anything else is <code>502 guardrail_contract_violation</code> — a verdict is never guessed.</li>
 </ul>
@@ -205,13 +210,80 @@ model was run.</p>
   <code>422</code> otherwise; a text-only embedding model is never handed media.</li>
 <li>The backend path needs a <strong>verified wire form</strong>. Implemented: vLLM's chat-style embeddings request
   (<code>POST /v1/embeddings</code> with <code>messages</code>), used automatically for a detected vLLM server or when
-  <code>backends[].multimodal_embeddings: vllm_chat</code> is declared. <strong>Ollama: refused (<code>501 unsupported_backend</code>)</strong> —
-  its documented embed API accepts text only (docs.ollama.com/openapi.yaml, checked 2026-12-05), so
-  EmbeddingGemma 2's image/audio inputs are not reachable through an Ollama backend today.</li>
+  <code>backends[].multimodal_embeddings: vllm_chat</code> is declared. <strong>Ollama, 0.2.0: refused (<code>501 unsupported_backend</code>)</strong> —
+  its documented embed API accepts text only (docs.ollama.com, checked 2026-12-05).
+  <strong>Ollama, on <code>main</code> after 0.2.0 (unreleased): image and audio through the native <code>POST /api/embed</code></strong>, at
+  Ollama <strong>0.40.16 or later</strong> — see "Image and audio embeddings through Ollama" below. Video through Ollama
+  stays refused.</li>
 <li>Every vector passes the same validation as text embeddings (dimensions, finite values, unit norm); the
   alias's identity anchoring is unchanged. Inline <code>video_url</code> items work the same way (modality <code>video</code>,
   capability <code>video_in</code>) through the same vLLM request form.</li>
 </ul>
+<h3 id="image-and-audio-embeddings-through-ollama-unreleased-after-020">Image and audio embeddings through Ollama (unreleased; after 0.2.0)</h3>
+<p><em>Evidence for the wire form.</em> The public endpoint page describes text input. The request type in the
+Ollama <code>v0.40.16</code> tag (<code>api/types.go</code>, <code>EmbedRequest.Input</code>) accepts a string, a list of strings, a map with
+<code>text</code>, <code>image</code> or <code>audio</code> (base64), or a list mixing strings and such maps; the owner measured it on the
+GX10 with <code>embeddinggemma-2</code> on 2026-12-05 (two images and two audio clips, each two distinct 768-dimensional
+vectors; issue #32). The gateway uses 0.40.16 as the minimum version. The independent gateway check also passed on 0.40.21.</p>
+<p><em>What the gateway does.</em> A <code>/v1/embeddings</code> request whose <code>input</code> contains at least one <code>image_url</code> or
+<code>input_audio</code> item, routed to an Ollama deployment, is sent as <strong>one</strong> native request —
+<code>POST /api/embed {"model", "input": ["text…", {"image": "&lt;base64&gt;"}, {"audio": "&lt;base64&gt;"}, …]}</code> — so text and
+media in the same request share one code path and one vector space. The answer's <code>embeddings</code> are returned
+in the OpenAI shape, one row per item in order. A text-only request keeps using Ollama's documented
+OpenAI-compatible <code>/v1/embeddings</code>.</p>
+<p><em>Gates, all checked before anything is sent unless noted:</em></p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>gate</th>
+<th>refusal</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>the runtime reports Ollama ≥ 0.40.16 (an older, pre-release or unreadable version does not qualify, whatever the endpoint would accept)</td>
+<td><code>501 unsupported_backend</code>, naming the measured version and the reported one</td>
+</tr>
+<tr>
+<td>the alias contract lists the modality (<code>embeddings[].modalities</code>)</td>
+<td><code>400 unsupported_contract_option</code></td>
+</tr>
+<tr>
+<td>the deployment's capability is established: <code>vision</code> for images, <code>audio_in</code> for audio</td>
+<td><code>422 no_eligible_deployment</code></td>
+</tr>
+<tr>
+<td>the alias's identity and dimension contract (as for text)</td>
+<td>alias not served / <code>422</code></td>
+</tr>
+<tr>
+<td>media is inline base64 (<code>data:image/…;base64,…</code>, <code>input_audio.data</code>); nothing is fetched</td>
+<td><code>400</code></td>
+</tr>
+<tr>
+<td>video</td>
+<td>refused on every version: the native request lists text, image and audio only</td>
+</tr>
+<tr>
+<td>on the answer: one vector per item, the contract's width, finite values, unit norm when <code>normalized</code></td>
+<td><code>502 embedding_contract_violation</code>; a partial list is never returned</td>
+</tr>
+</tbody>
+</table>
+<p><em>Establishing the capability.</em> Ollama's <code>/api/show</code> <code>capabilities</code> list is read at discovery (<code>vision</code> or
+<code>image</code> → <code>vision</code>; <code>audio</code> → <code>audio_in</code>). If your embedding model's entry does not list them although the
+model embeds that modality, declare it yourself — an operator statement, recorded as such:</p>
+<pre tabindex="0"><code class="language-yaml">embeddings:
+  - alias: media-index
+    deployments: [ollama/embeddinggemma-2:latest]
+    dimensions: 768
+    modalities: [text, image, audio]     # only if the index was built with this model's multimodal space
+deployments:
+  - backend: ollama
+    model: embeddinggemma-2:latest
+    capabilities: {vision: supported, audio_in: supported}   # only when /api/show does not already say so
+</code></pre>
+<p>A real gateway on the GX10 returned two distinct vectors for two images and two distinct vectors for two sounds. A single mixed request containing text, a red image, a tone and the same red image again returned four ordered, unit-norm vectors of width 768. Ollama 0.40.21 reported the model’s embedding, vision and audio capabilities at discovery. Retrieval quality and other models need separate measurements. <a href="https://github.com/gopalasubramanium/modelsaar/blob/fca357d700b2675867f144b50b85e34e1851720c/docs/live-runs/2026-12-05-gateway-capabilities/README.md">Hardware checks</a>.</p>
 <h2 id="bounded-ensembles-over-closed-choices">Bounded ensembles over closed choices</h2>
 <p>Several models answering one request is only aggregated where aggregation is well defined: a <strong>closed</strong>
 set of answers. Free-text answers are never merged or voted on.</p>
@@ -240,17 +312,25 @@ voting beat the best one on a real task has not been measured.</p>
 <h2 id="evidence-and-limits">Evidence and limits</h2>
 <p><code>tests/test_pipelines.py</code> (9), <code>tests/test_multimodal.py</code> (7), <code>tests/test_ocr_layout.py</code> (9) and
 <code>tests/test_ensembles.py</code> (6): real HTTP against scripted fixture
-models that emulate the documented formats. <strong>Not run:</strong> Granite Guardian, GLM-OCR, an audio-capable
-model or a multimodal embedding model on real hardware — the default guardian template in particular has
-not been exercised against the real model, which is why it is configurable and why a malformed verdict is
-an error rather than a guess.</p></article>
+models that emulate the documented formats. GLM-OCR recognition and native image/audio embeddings have also been exercised on the GX10. Check the <a href="/docs/roadmap-matrix/">roadmap matrix</a> for the exact model, runtime and validation available for each endpoint.</p>
+<h2 id="sample-a-short-video-as-still-images">Sample a short video as still images</h2>
+<p>Install <code>modelsaar[video-frames]</code> and set <code>pipelines.video_frames.enabled: true</code>.
+On <code>POST /v1/chat/completions</code>, include <code>"modelsaar": {"video": "frames"}</code> alongside the model and messages.
+Supply one <code>video_url</code> part with an inline base64 MP4. ModelSaar replaces it in place with ordered JPEGs
+and routes to a vision-capable deployment. The default is up to four frames, including the first and
+last. The response header <code>X-ModelSaar-Video-Frames</code> and the decision's <code>compat.video_frames</code> report
+the actual count. This mode discards audio and can miss motion between frames. Requests without the
+explicit frame mode use native video routing.</p>
+<p>Defaults are 8 MiB input, 15 seconds of video, and an 8-second decode deadline. The operator can set
+<code>frames</code> (2–12), <code>max_bytes</code> (up to 16 MiB), <code>max_seconds</code> (up to 30), and <code>timeout_s</code> (up to 30).
+One child decoder at a time accepts a self-contained MP4. Output images fit within 512 × 512 pixels.</p></article>
 </main>
 <footer class="foot">
   <div class="foot-grid">
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/cc6bae177dc1afdcda8e88288176e190a0545d55">cc6bae177dc1</a> on 2026-12-04. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0">v0.2.0</a> (commit 31b8dc68de6a), which the installer pins.</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/fca357d700b2675867f144b50b85e34e1851720c">fca357d700b2</a> on 2026-12-05. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0">v0.2.0</a> (commit 31b8dc68de6a), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -262,6 +342,6 @@ an error rather than a guess.</p></article>
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=cc6bae17" defer></script>
+<script src="/assets/site.js?v=fca357d7" defer></script>
 </body>
 </html>

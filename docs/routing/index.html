@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=cc6bae17">
+<link rel="stylesheet" href="/assets/site.css?v=fca357d7">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Routing: requirements, eligibility, ranking", "description": "How ModelSaar analyses a request, which hard filters apply, how candidates are ranked and how embeddings, memory budgets and failover behave.", "url": "https://modelsaar.com/docs/routing/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Routing: requirements, eligibility, ranking", "item": "https://modelsaar.com/docs/routing/"}]}</script>
 </head>
 <body>
@@ -49,7 +49,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 </header>
 <main id="main" class="docs">
 <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Routing: requirements, eligibility, ranking</li></ol></nav>
-<article class="doc"><header class="doc-head"><h1>Routing: requirements, eligibility, ranking</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/cc6bae177dc1afdcda8e88288176e190a0545d55/docs/routing.md"><code>docs/routing.md</code></a> at commit <code>cc6bae177dc1</code>. The repository file is authoritative.</p></header><h2 id="a-requirements">A. Requirements</h2>
+<article class="doc"><header class="doc-head"><h1>Routing: requirements, eligibility, ranking</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/fca357d700b2675867f144b50b85e34e1851720c/docs/routing.md"><code>docs/routing.md</code></a> at commit <code>fca357d700b2</code>. The repository file is authoritative.</p></header><h2 id="a-requirements">A. Requirements</h2>
 <p><code>routing/requirements.py</code> reads the whole request structurally (never the model's output, never
 instructions inside prompts):</p>
 <ul>
@@ -280,6 +280,64 @@ dimensions, finite values, unit norm when <code>normalized: true</code>); a viol
 embedding_contract_violation</code>, never a 200. <code>query_prefix</code>/<code>document_prefix</code> are not applied by the
 gateway (inputs are forwarded verbatim) and are rejected when non-empty. A concrete embedding
 deployment id can also be requested directly.</p>
+<h2 id="request-fields-on-the-ollama-path">Request fields on the Ollama path</h2>
+<p><em>On <code>main</code> after 0.2.0 — not in a released version yet. 0.2.0 behaves as described in its tagged copy of this file.</em></p>
+<p>Ollama's OpenAI layer receives only what positive evidence covers. The documentation
+(docs.ollama.com/api/openai-compatibility, checked 2026-12-05) decides, except where a behaviour was
+measured on a named Ollama version; a runtime that reports an older, pre-release or unreadable version is
+treated as the documentation describes. <code>OLLAMA_FIELD_POLICY</code> in <code>adapters/ollama.py</code> is the table, and a
+test fails when the gateway accepts a field the table does not classify.</p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>field(s)</th>
+<th>on the Ollama path</th>
+<th>evidence</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>messages</code> (text, base64 images), <code>tools</code>, <code>response_format</code>, <code>stream</code>, <code>stream_options.include_usage</code>, <code>temperature</code>, <code>top_p</code>, <code>max_tokens</code>, <code>stop</code>, <code>seed</code>, <code>presence_penalty</code>, <code>frequency_penalty</code>, <code>reasoning_effort</code></td>
+<td>forwarded unchanged</td>
+<td>documented as supported</td>
+</tr>
+<tr>
+<td><code>max_completion_tokens</code></td>
+<td>sent as <code>max_tokens</code> (same bound; it wins over a <code>max_tokens</code> sent alongside)</td>
+<td>Ollama documents <code>max_tokens</code> only</td>
+</tr>
+<tr>
+<td><code>logprobs</code>, <code>top_logprobs</code></td>
+<td>forwarded when the runtime reports <strong>Ollama ≥ 0.40.16</strong>; refused (422) on anything older or unreadable</td>
+<td>documentation lists "Logprobs" as unsupported; measured on 0.40.16 by the owner on the GX10, streamed and non-streamed, 2026-12-05 (<code>openai/openai.go</code> of that tag; issue #32)</td>
+</tr>
+<tr>
+<td><code>tool_choice</code></td>
+<td><code>auto</code> omitted (Ollama's default); <code>none</code> expressed by omitting the tools; <code>required</code>/named refused</td>
+<td>documented as unsupported</td>
+</tr>
+<tr>
+<td><code>logit_bias</code>, <code>n</code> &gt; 1, <code>modalities</code> beyond text, <code>audio</code> (output), <code>web_search_options</code></td>
+<td>refused (422) when actively used</td>
+<td>documented as unsupported, or not listed and not expressible</td>
+</tr>
+<tr>
+<td><code>user</code>, <code>metadata</code>, <code>store</code>, <code>prompt_cache_key</code>, <code>service_tier</code>, <code>prediction</code>, <code>parallel_tool_calls</code></td>
+<td>not forwarded; the decision record notes it</td>
+<td>not listed; the answer does not depend on them (<code>parallel_tool_calls: true</code> is routed only to a deployment whose parallel tool calls were probed; <code>false</code> cannot be enforced by this runtime and the note says so)</td>
+</tr>
+<tr>
+<td>image URLs that are not inline <code>data:</code></td>
+<td>refused before dispatch</td>
+<td>documented as unsupported; the gateway never fetches remote media</td>
+</tr>
+</tbody>
+</table>
+<p>A field carrying its neutral value asks for nothing and is never a reason to refuse: <code>n: 1</code>,
+<code>logprobs: false</code>, <code>modalities: ["text"]</code>, an empty <code>logit_bias</code>, or <code>null</code>. When a request needs
+something Ollama cannot serve, the truthful alternative is an explicitly configured deployment on a
+runtime that documents it (for example vLLM for <code>tool_choice: required</code>), addressed by an alias that
+lists it — the gateway does not substitute a backend on its own and does not approximate the field.</p>
 <h2 id="memory-budgets">Memory budgets</h2>
 <p>A <code>resource_pools[].memory_gb</code> is a hard admission constraint: resident weights (deployments the
 runtime reports loaded), every distinct deployment currently reserved (incl. an uncertain hold after
@@ -294,12 +352,109 @@ residency query (<code>/api/ps</code> errors while the runtime is otherwise heal
 and assumed occupancy is kept until the query succeeds again. A reservation released because the
 connection was refused before the request was sent (<code>connect</code> failure) does not assume residency —
 nothing reached the runtime — so failover to another deployment is not blocked by phantom weights;
-any outcome where loading or computation may have started keeps the conservative assumption. The
-estimates are weights-only (<code>memory_gb_estimate</code> with its provenance: Ollama size × 1.15, operator
-declaration or override); KV cache, workspace and runtime overhead are covered only by the margin, so
-this is a budget, not an OOM guarantee, and nothing here measures physical memory. Unified memory is
-counted once per pool; a deployment is counted once however many requests it serves. Unknown
-estimates follow <code>unknown_memory_policy</code>: <code>allow</code> counts them as 0 and labels the decision; <code>reject</code>
+any outcome where loading or computation may have started keeps the conservative assumption.</p>
+<h3 id="which-figure-is-counted-for-a-model-memory_evidence">Which figure is counted for a model (<code>memory_evidence</code>)</h3>
+<p><em>On <code>main</code> after 0.2.0 — not in a released version yet. 0.2.0 behaves as described in its tagged copy of this file.</em></p>
+<p>With the default <code>memory_evidence: observed</code>, the figure comes from the best evidence available for the
+model's present state:</p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>state of the model</th>
+<th>figure counted</th>
+<th>source shown in the decision</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>resident, and the runtime reports its footprint (Ollama <code>/api/ps</code>)</td>
+<td>the runtime's own number, in the pool's units (below)</td>
+<td><code>observed: ollama /api/ps</code></td>
+</tr>
+<tr>
+<td>resident, with an operator <code>memory_gb_estimate</code> above the observation</td>
+<td>the operator's value (an override is a floor, never undercut)</td>
+<td><code>operator override (floor; …)</code></td>
+</tr>
+<tr>
+<td>not resident (cold candidate), or dispatched but not yet observed</td>
+<td>the larger of the static estimate and the <strong>last observation</strong> of the same checkpoint</td>
+<td><code>last observed: ollama /api/ps (not resident now …)</code> or the estimate's provenance</td>
+</tr>
+<tr>
+<td>never observed</td>
+<td>the static estimate (Ollama: weights file size × 1.15; other runtimes: declared)</td>
+<td>the estimate's provenance</td>
+</tr>
+<tr>
+<td>nothing known</td>
+<td>unknown → <code>unknown_memory_policy</code></td>
+<td><code>unknown</code></td>
+</tr>
+</tbody>
+</table>
+<p>Units follow <code>resource_pools[].kind</code>, using the two fields Ollama documents for a running model
+(<code>size</code> "Size of the model in bytes", <code>size_vram</code> "VRAM usage in bytes"; <code>ollama ps</code> derives its
+CPU/GPU split from them):</p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>pool <code>kind</code></th>
+<th>counted for a resident model</th>
+<th>why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>unified</code> (default; Apple silicon, NVIDIA unified-memory boards such as the GX10)</td>
+<td><code>size</code></td>
+<td>GPU and CPU allocations come out of the same memory</td>
+</tr>
+<tr>
+<td><code>gpu</code></td>
+<td><code>size_vram</code> (falls back to <code>size</code> when the runtime gives no GPU share — that can only overcount)</td>
+<td>the budget is the GPU's memory; a CPU-offloaded part does not use it</td>
+</tr>
+<tr>
+<td><code>cpu</code></td>
+<td><code>size − size_vram</code></td>
+<td>what sits in system memory</td>
+</tr>
+<tr>
+<td><code>remote</code></td>
+<td>static figures only</td>
+<td>nothing local is observed</td>
+</tr>
+</tbody>
+</table>
+<p>What this closes, and what it does not:</p>
+<ul>
+<li><strong>The undercount of the weights-only estimate.</strong> A loaded model's <code>size</code> includes the allocation for its
+  context, which a file-size estimate cannot know (a large <code>OLLAMA_CONTEXT_LENGTH</code> can multiply it). While
+  the model is resident the observation replaces the estimate in both directions — no undercount, and no
+  overcount where × 1.15 was too much.</li>
+<li><strong>Cold models.</strong> A model that is not resident is never loaded to be measured. It is counted at the larger
+  of its estimate and what the same checkpoint (same fingerprint) occupied the last time it was seen
+  loaded; that last observation is kept in the state DB (bytes, context length and a timestamp — no
+  content) so it survives a restart. A model that was never observed has only its estimate: its first
+  load can still exceed it, which is what <code>memory_margin_gb</code> is for.</li>
+<li><strong>Transient errors.</strong> A failed <code>/api/ps</code> keeps the previous flags <em>and</em> the previous figures.</li>
+<li><strong>Double counting.</strong> One physical model (same endpoint, same model name) is counted once, however many
+  requests it serves and however many <code>backends[]</code> entries point at that server.</li>
+<li><strong>Models the gateway did not load.</strong> Resident models that match no registry deployment (pulled or
+  started outside the gateway) are counted against the pool of the backend that reported them; <code>doctor</code>
+  and <code>/admin/status</code> (<code>memory_unattributed</code>) name them.</li>
+<li><strong>Staleness.</strong> An observation is as old as the last residency refresh (<code>server.residency_refresh_s</code>,
+  15 s by default). A model loaded outside the gateway inside that window is not yet counted, and one
+  the runtime evicted is still counted until the next refresh. The decision shows <code>observation_age_s</code>.</li>
+<li><strong>Not measured:</strong> other processes, fragmentation, and the growth of a runtime's workspace during a
+  request. This remains a budget with a margin, not an out-of-memory guarantee, and nothing here reads
+  physical memory. Whether <code>/api/ps</code> <code>size</code> tracks real usage on a given machine is a live check
+  (<code>scripts/ps_memory_check.py</code> prints the figures next to the weights-file sizes without loading
+  anything).</li>
+</ul>
+<p><code>memory_evidence: estimate</code> restores the 0.2.0 behaviour (static estimates only, nothing unattributed).
+Unified memory is counted once per pool. Unknown figures follow <code>unknown_memory_policy</code>: <code>allow</code> counts them as 0 and labels the decision; <code>reject</code>
 refuses admission whenever <em>any</em> counted member — the candidate, a resident or a reservation — has an
 unknown estimate, because one unknown model makes the budget unverifiable. The check runs atomically
 with the pool slot; <code>/admin/status</code> shows <code>memory_reserved_gb</code>, the holders and
@@ -352,8 +507,8 @@ registry (<code>context_source</code>, shown by <code>modelsaar discover</code>,
 </tr>
 <tr>
 <td>Ollama</td>
-<td>conservative estimate (Ollama exposes no tokenizer endpoint)</td>
-<td>Modelfile <code>num_ctx</code> → operator override → <code>/api/ps</code> while the model is loaded (also picked up on the residency refresh) → <code>backends[].default_context_length</code> → assumed 4096</td>
+<td>conservative estimate (Ollama documents no tokenizer endpoint), <strong>raised per deployment</strong> when the operator's <code>token_estimate</code> probe found the runtime counting more (below)</td>
+<td>Modelfile <code>num_ctx</code> → operator override → <code>/api/ps</code> while the model is loaded (also picked up on the residency refresh) → <code>backends[].default_context_length</code> → assumed 4096. Whatever the configured source, a <em>smaller</em> value served by the runtime wins (below)</td>
 </tr>
 </tbody>
 </table>
@@ -361,6 +516,25 @@ registry (<code>context_source</code>, shown by <code>modelsaar discover</code>,
 (<code>token_estimate.image_tokens</code>) is added, because none of these endpoints counts media. Counting stays
 subject to the existing privacy rule: the request text goes only to deployments that already passed every
 policy and capability filter, under one deadline.</p>
+<p><em>The next two paragraphs describe <code>main</code> after 0.2.0 (unreleased).</em></p>
+<p><strong>Calibrating the estimate on a runtime without a tokenizer.</strong> <code>modelsaar probe &lt;deployment&gt; --which
+token_estimate</code> (also part of the default probe set) sends five fixed synthetic prompts — prose, source
+code, digits and punctuation, a non-Latin script, tool definitions — with one output token each and
+compares the gateway's estimate with the <code>usage.prompt_tokens</code> the runtime reports. The largest ratio is
+stored per deployment fingerprint. At or below 1 the estimate was conservative on every prompt and
+nothing changes; above 1 the router multiplies that deployment's input estimates by the ratio (shown in
+the decision as <code>… x1.43 (calibrated on this deployment's usage.prompt_tokens)</code>). The factor only raises,
+is capped at 4, and applies only to estimates made with the parameters it was measured against
+(<code>routing.token_estimate.*</code>). It is a check on five prompts, not a tokenizer: text unlike all five can
+still be denser, which the 5 % margin and <code>chars_per_token: 3</code> are there to absorb.</p>
+<p><strong>A configured context is a claim; the served context is evidence.</strong> When <code>/api/ps</code> reports a context
+<em>below</em> the configured one (Modelfile <code>num_ctx</code>, <code>default_context_length</code> or an override), routing uses
+the smaller value — while the model is resident, and for the same checkpoint afterwards until it is
+seen loaded again — because a request sized to the claim would be truncated by the runtime without an
+error. The cap never raises anything; <code>doctor</code> reports the mismatch as a failure so the declaration gets
+fixed. Whether <code>context_length</code> in <code>/api/ps</code> is per request or multiplied by <code>OLLAMA_NUM_PARALLEL</code> is not
+stated in Ollama's documentation; on a server with <code>OLLAMA_NUM_PARALLEL &gt; 1</code> compare it with your
+configured value before relying on the observed figure.</p>
 <p>Ollama does not report the server-wide default context (<code>OLLAMA_CONTEXT_LENGTH</code>, or its VRAM-dependent
 default) for a model that is not loaded. Two operator options replace the 4096 assumption:</p>
 <ul>
@@ -374,14 +548,25 @@ default) for a model that is not loaded. Two operator options replace the 4096 a
 </ul>
 <p>Evidence: <code>tests/test_tokenization_context.py</code> against fixture servers that emulate the documented endpoint
 shapes (vLLM <code>/tokenize</code>, llama.cpp <code>/props</code>, <code>/apply-template</code>, <code>/tokenize</code>, Ollama <code>/api/ps</code>). A real vLLM
-or llama.cpp server has <strong>not</strong> been run.</p></article>
+or llama.cpp server has <strong>not</strong> been run.</p>
+<h2 id="multiple-chat-choices">Multiple chat choices</h2>
+<p>For an OpenAI-compatible backend that can generate several alternatives in one request, set
+<code>backends[].max_chat_choices</code> to the largest batch you have verified (1–16, default 1). For example,
+a two-slot llama.cpp server with this setting at 2 can serve <code>"n": 2</code> through
+<code>POST /v1/chat/completions</code>. Each alternative has its own choice index. Streaming may interleave
+indices. The response finishes after every alternative has a finish reason. A missing alternative
+produces a gateway error. A backend whose configured limit is too low is excluded before dispatch.</p>
+<p>The backend generates the alternatives in one native request. Configure its parallel capacity and
+memory accordingly. Per-request ModelSaar admission still counts one HTTP request. Cascades are
+skipped for these batches; session and tool-result affinity continue to use the selected deployment.
+Ollama's adapter continues to exclude the multi-choice field.</p></article>
 </main>
 <footer class="foot">
   <div class="foot-grid">
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/cc6bae177dc1afdcda8e88288176e190a0545d55">cc6bae177dc1</a> on 2026-12-04. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0">v0.2.0</a> (commit 31b8dc68de6a), which the installer pins.</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/fca357d700b2675867f144b50b85e34e1851720c">fca357d700b2</a> on 2026-12-05. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0">v0.2.0</a> (commit 31b8dc68de6a), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -393,6 +578,6 @@ or llama.cpp server has <strong>not</strong> been run.</p></article>
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=cc6bae17" defer></script>
+<script src="/assets/site.js?v=fca357d7" defer></script>
 </body>
 </html>

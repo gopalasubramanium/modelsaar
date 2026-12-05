@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=cc6bae17">
+<link rel="stylesheet" href="/assets/site.css?v=fca357d7">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Managed model lifecycle", "description": "Load and unload models under leases and inspect which deployment is resident.", "url": "https://modelsaar.com/docs/lifecycle/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Managed model lifecycle", "item": "https://modelsaar.com/docs/lifecycle/"}]}</script>
 </head>
 <body>
@@ -49,7 +49,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 </header>
 <main id="main" class="docs">
 <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Managed model lifecycle</li></ol></nav>
-<article class="doc"><header class="doc-head"><h1>Managed model lifecycle</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/cc6bae177dc1afdcda8e88288176e190a0545d55/docs/lifecycle.md"><code>docs/lifecycle.md</code></a> at commit <code>cc6bae177dc1</code>. The repository file is authoritative.</p></header><p>By default ModelSaar cooperates with inference servers that the user manages: it observes what is loaded
+<article class="doc"><header class="doc-head"><h1>Managed model lifecycle</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/fca357d700b2675867f144b50b85e34e1851720c/docs/lifecycle.md"><code>docs/lifecycle.md</code></a> at commit <code>fca357d700b2</code>. The repository file is authoritative.</p></header><p>By default ModelSaar cooperates with inference servers that the user manages: it observes what is loaded
 and never loads, unloads or downloads anything. This page describes the <strong>optional</strong> managed mode. It
 exists for operators who want to preload a model before a session, or free memory explicitly, through the
 gateway's own admission rules instead of talking to the runtime behind its back.</p>
@@ -103,11 +103,15 @@ is an explicit administrator action on an explicitly managed backend.</p>
 </tr>
 <tr>
 <td>budgets</td>
-<td>a load passes the same atomic admission as an inference request (slots, pool <code>memory_gb</code>); a load that does not fit → <code>503 admission_rejected</code>. It never evicts another model</td>
+<td>a load passes the same atomic admission as an inference request (slots, pool <code>memory_gb</code>); a load that does not fit → <code>503 admission_rejected</code>. It never evicts another model unless the backend opted into <code>auto_evict</code> (below; unreleased)</td>
 </tr>
 <tr>
 <td>observation</td>
-<td>residency is re-read from the runtime after every operation; the answer reports <code>loaded_observed</code></td>
+<td>residency is re-read from the runtime after every operation; the answer reports <code>loaded_observed</code>. After 0.2.0 an unload also reports <code>absence_confirmed</code> — true only when a listing taken after the call shows the model gone on every backend that knows it — and <code>outcome: unconfirmed</code> otherwise; an unconfirmed unload keeps the model counted against its pool</td>
+</tr>
+<tr>
+<td>one model, several names (after 0.2.0)</td>
+<td>busy, queued-for and lease checks, the lock and the draining state apply to the physical model (endpoint + model name), so <code>unload a/m</code> is refused while <code>b/m</code> — the same model on the same server — is in use or leased</td>
 </tr>
 </tbody>
 </table>
@@ -154,15 +158,77 @@ observed, the router's residency preference keeps a conversation on the model th
 <p><code>tests/test_lifecycle.py</code> (10 cases, real HTTP, fixture backends emulating Ollama's <code>/api/generate</code>
 load/unload and llama-swap's <code>/running</code> and unload): unmanaged refusal, load/unload, lease block/expiry/
 release, active-model protection, draining, memory-budget refusal, serialised concurrent operations, the
-CLI, llama-swap residency and per-model unload. <strong>Not run:</strong> a real Ollama or llama-swap instance — in
-particular the owner's GX10 production gateway is not managed and is untouched by this feature.</p></article>
+CLI, llama-swap residency and per-model unload. On the GX10, real Ollama protected a leased model
+from unload, and llama-swap v279 started a real llama.cpp model on demand and confirmed its unload.
+<a href="https://github.com/gopalasubramanium/modelsaar/blob/fca357d700b2675867f144b50b85e34e1851720c/docs/live-runs/2026-12-05-gateway-capabilities/README.md">Live evidence</a>.</p>
+<h2 id="opt-in-automatic-eviction-unreleased-after-020">Opt-in automatic eviction (unreleased; after 0.2.0)</h2>
+<p>Off by default, and a second switch on top of <code>managed</code>:</p>
+<pre tabindex="0"><code class="language-yaml">backends:
+  - id: ollama
+    lifecycle:
+      managed: true
+      auto_evict: true               # default false
+      max_evictions_per_request: 1   # 1..8
+      evict_min_idle_s: 0            # a model used more recently than this is not evicted
+</code></pre>
+<p>Without it nothing changes: a request or an admin load that does not fit the pool's <code>memory_gb</code> is refused.
+With it, when the candidate does not fit, the gateway may unload idle models to make room and then serve
+the request. The figures are the pool's memory accounting (<code>docs/routing.md</code>, "Memory budgets"): resident
+models at what the runtime reports, the candidate at its cold figure.</p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>rule</th>
+<th>detail</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>who can be evicted</td>
+<td>a registry deployment that is resident in the same pool, on a backend that itself set <code>managed</code> and <code>auto_evict</code> and can unload</td>
+</tr>
+<tr>
+<td>one model, several names</td>
+<td>two <code>backends[]</code> entries can point at the same server, so one resident model can be <code>a/m</code> and <code>b/m</code>. Every rule here is applied to the <strong>physical</strong> model (endpoint + model name): it is evictable only if <em>every</em> name's backend opted in and nothing protects it under <em>any</em> name</td>
+</tr>
+<tr>
+<td>never evicted</td>
+<td>a model with an in-flight or uncertain request, a request queued for it, an explicit lease, or a load or unload in progress — under any of its names; one used less than <code>evict_min_idle_s</code> ago; the candidate itself; a resident model the registry does not know (it is counted, not touched)</td>
+</tr>
+<tr>
+<td>order and amount</td>
+<td>least recently used first (a model never used through this gateway counts as oldest); as few as needed; at most <code>max_evictions_per_request</code>; if the admissible set cannot free enough, <strong>nothing</strong> is unloaded and the request is refused</td>
+</tr>
+<tr>
+<td>how</td>
+<td>the ordinary guarded <code>unload</code> (same <code>409</code> rules); all names of the model drain in one step and stay draining until the outcome is known</td>
+</tr>
+<tr>
+<td>when memory counts as free</td>
+<td>only on <strong>confirmed absence</strong>: a successful residency listing taken <em>after</em> the unload call, from every backend that knows the model, without the model in it. The unload call's own answer is not evidence</td>
+</tr>
+<tr>
+<td>failure</td>
+<td>an unload the runtime refuses, a listing that fails, is missing or predates the call, or a model the runtime still lists: the eviction stops, the model stays counted (<code>unconfirmed</code> in the history), and the request is refused</td>
+</tr>
+<tr>
+<td>audit</td>
+<td>the decision record lists <code>evictions</code>; <code>/admin/lifecycle</code> history has an <code>evict</code> entry per victim with the request's deployment</td>
+</tr>
+</tbody>
+</table>
+<p>What it is not: a scheduler (it reacts to one request), a guarantee against out-of-memory (the budget is
+still a budget), or protection against thrash — two workloads that alternate between models that do not
+fit together will swap on every switch; <code>evict_min_idle_s</code> turns that into refusals instead. The runtime
+may also evict on its own (Ollama's keep-alive); the gateway only sees that at the next residency refresh.</p>
+<p>Hardware validation covered two aliases of one real Ollama deployment. A lease taken under either name protected the resident model. Releasing the lease allowed eviction and dispatch of its replacement. <a href="https://github.com/gopalasubramanium/modelsaar/blob/fca357d700b2675867f144b50b85e34e1851720c/docs/live-runs/2026-12-05-gateway-capabilities/README.md">Live evidence</a>.</p></article>
 </main>
 <footer class="foot">
   <div class="foot-grid">
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/cc6bae177dc1afdcda8e88288176e190a0545d55">cc6bae177dc1</a> on 2026-12-04. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0">v0.2.0</a> (commit 31b8dc68de6a), which the installer pins.</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/fca357d700b2675867f144b50b85e34e1851720c">fca357d700b2</a> on 2026-12-05. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0">v0.2.0</a> (commit 31b8dc68de6a), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -174,6 +240,6 @@ particular the owner's GX10 production gateway is not managed and is untouched b
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=cc6bae17" defer></script>
+<script src="/assets/site.js?v=fca357d7" defer></script>
 </body>
 </html>

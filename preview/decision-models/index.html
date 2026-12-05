@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=cc6bae17">
+<link rel="stylesheet" href="/assets/site.css?v=fca357d7">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Release candidate: decision models", "description": "Decision-model requests, classifier configuration and live checks, including reproduction instructions for the historical release candidate.", "url": "https://modelsaar.com/preview/decision-models/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "preview", "item": "https://modelsaar.com/preview/"}, {"@type": "ListItem", "position": 3, "name": "Release candidate: decision models", "item": "https://modelsaar.com/preview/decision-models/"}]}</script>
 </head>
 <body>
@@ -126,7 +126,7 @@ modelsaar probe ollama/&lt;model&gt; --which continuation          # one bounded
     capabilities: { continuation: supported }   # operator provenance; no probe needed</code></pre></div>
   <p>A context-length exclusion on the same deployment is separate: raising <code>context_length</code>/<code>num_ctx</code> does not establish continuation, and probing continuation does not change the context limit. The remedy printed by the gateway now says both. Unprobed, undeclared deployments behave exactly as before (excluded).</p>
   <h3 id="continuation-live">Run once live — 2026-10-29: <code>supported</code> for one deployment</h3>
-  <p>The probe was run <strong>exactly once</strong> on 2026-10-29 from an isolated checkout at <code>v0.1.0-rc.2</code> (commit <code>7e7579825a2d</code>) with its own home and port, no operator override (<code>continuation</code> was <code>unknown</code> beforehand), against <code>ollama/qwen3.8:latest</code> (27.3B, Q4_K_M) on Ollama 0.40.5: the backend answered the history carrying <code>reasoning_content</code> with HTTP 200 and a well-formed assistant message, and the probe recorded <code>continuation: supported</code> with <code>probe</code> provenance in 9.74 s (one sample, including the model's first load — not a latency measurement). <strong>This establishes protocol acceptance for that one deployment and nothing more.</strong> Not established: that the model semantically uses the replayed reasoning (the OpenAI-compatible API gives no way to check it; answer_mentions_7 is a diagnostic detail consistent with reading the replayed content alone), the behaviour of any other model or runtime, answer quality, latency distributions, or that a real client's follow-up turn succeeds end to end on this candidate. Record: <a href="https://github.com/gopalasubramanium/modelsaar/tree/cc6bae177dc1afdcda8e88288176e190a0545d55/docs/live-runs/2026-10-29-rc2-continuation-probe"><code>docs/live-runs/2026-10-29-rc2-continuation-probe/</code></a> (summary, probe report, capability state before and after, gateway log; no prompts beyond the fixed probe fixture, no keys).</p>
+  <p>The probe was run <strong>exactly once</strong> on 2026-10-29 from an isolated checkout at <code>v0.1.0-rc.2</code> (commit <code>7e7579825a2d</code>) with its own home and port, no operator override (<code>continuation</code> was <code>unknown</code> beforehand), against <code>ollama/qwen3.8:latest</code> (27.3B, Q4_K_M) on Ollama 0.40.5: the backend answered the history carrying <code>reasoning_content</code> with HTTP 200 and a well-formed assistant message, and the probe recorded <code>continuation: supported</code> with <code>probe</code> provenance in 9.74 s (one sample, including the model's first load — not a latency measurement). <strong>This establishes protocol acceptance for that one deployment and nothing more.</strong> Not established: that the model semantically uses the replayed reasoning (the OpenAI-compatible API gives no way to check it; answer_mentions_7 is a diagnostic detail consistent with reading the replayed content alone), the behaviour of any other model or runtime, answer quality, latency distributions, or that a real client's follow-up turn succeeds end to end on this candidate. Record: <a href="https://github.com/gopalasubramanium/modelsaar/tree/fca357d700b2675867f144b50b85e34e1851720c/docs/live-runs/2026-10-29-rc2-continuation-probe"><code>docs/live-runs/2026-10-29-rc2-continuation-probe/</code></a> (summary, probe report, capability state before and after, gateway log; no prompts beyond the fixed probe fixture, no keys).</p>
 </section>
 
 <section aria-labelledby="smoke-title">
@@ -142,7 +142,7 @@ modelsaar probe ollama/&lt;model&gt; --which continuation          # one bounded
   <ul>
     <li>nimble-v3 answered &#x27;billing&#x27; (0.753) for a checkout-500 ticket where a human would likely say &#x27;bug&#x27;; d1 answered &#x27;bug&#x27; (0.715). The smoke test validates the wire contract and routing, not answer quality.</li><li>`auto` chose ollama/d1:latest (2.7B, decision+vision) although nimble-v3 had just been loaded by request 1: at decision time neither model was observed resident (residency is refreshed on an interval), so the documented tie-break &#x27;by id&#x27; applied (d1 &lt; nimble-v3). Documented behaviour; an explicit model id is the way to pick a specific decision model.</li><li>the classifier&#x27;s single consultation took 255 ms end to end (nimble-v3 resident), above the 250 ms median bound of the classifier decision rule; one request establishes nothing about that rule.</li>
   </ul>
-  <p>Record: <a href="https://github.com/gopalasubramanium/modelsaar/tree/cc6bae177dc1afdcda8e88288176e190a0545d55/docs/live-runs/2026-10-28-decision-preview-smoke"><code>docs/live-runs/2026-10-28-decision-preview-smoke/</code></a> (summary, responses, headers, decision records, discovery, launcher console; no prompts beyond the two synthetic inputs, no keys).</p>
+  <p>Record: <a href="https://github.com/gopalasubramanium/modelsaar/tree/fca357d700b2675867f144b50b85e34e1851720c/docs/live-runs/2026-10-28-decision-preview-smoke"><code>docs/live-runs/2026-10-28-decision-preview-smoke/</code></a> (summary, responses, headers, decision records, discovery, launcher console; no prompts beyond the two synthetic inputs, no keys).</p>
 </section>
 
 <section aria-labelledby="not-title">
@@ -160,7 +160,7 @@ modelsaar probe ollama/&lt;model&gt; --which continuation          # one bounded
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/cc6bae177dc1afdcda8e88288176e190a0545d55">cc6bae177dc1</a> on 2026-12-04. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0">v0.2.0</a> (commit 31b8dc68de6a), which the installer pins.</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/fca357d700b2675867f144b50b85e34e1851720c">fca357d700b2</a> on 2026-12-05. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0">v0.2.0</a> (commit 31b8dc68de6a), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -172,6 +172,6 @@ modelsaar probe ollama/&lt;model&gt; --which continuation          # one bounded
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=cc6bae17" defer></script>
+<script src="/assets/site.js?v=fca357d7" defer></script>
 </body>
 </html>

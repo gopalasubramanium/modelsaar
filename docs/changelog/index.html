@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=cc6bae17">
+<link rel="stylesheet" href="/assets/site.css?v=fca357d7">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Changelog", "description": "What changed in each ModelSaar revision.", "url": "https://modelsaar.com/docs/changelog/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Changelog", "item": "https://modelsaar.com/docs/changelog/"}]}</script>
 </head>
 <body>
@@ -49,7 +49,66 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 </header>
 <main id="main" class="docs">
 <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Changelog</li></ol></nav>
-<article class="doc"><header class="doc-head"><h1>Changelog</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/cc6bae177dc1afdcda8e88288176e190a0545d55/CHANGELOG.md"><code>CHANGELOG.md</code></a> at commit <code>cc6bae177dc1</code>. The repository file is authoritative.</p></header><h2 id="020-2026-12-05">0.2.0 — 2026-12-05</h2>
+<article class="doc"><header class="doc-head"><h1>Changelog</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/fca357d700b2675867f144b50b85e34e1851720c/CHANGELOG.md"><code>CHANGELOG.md</code></a> at commit <code>fca357d700b2</code>. The repository file is authoritative.</p></header><h2 id="unreleased-after-020">Unreleased (after 0.2.0)</h2>
+<p>Work on the README's limitations and the first step of the expanded roadmap
+(<code>docs/roadmap-expanded.md</code>, issue #32). Defaults that change behaviour are called out; everything else is
+additive. Fixture-tested unless a live check is named.</p>
+<ul>
+<li><strong>Pool memory budgets use resident evidence</strong> (<code>resource_pools[].memory_evidence</code>, default <code>observed</code>;
+  <code>estimate</code> restores 0.2.0). A resident model is counted at what Ollama <code>/api/ps</code> reports — <code>size</code> for
+  <code>unified</code> pools, <code>size_vram</code> for <code>gpu</code> pools, <code>size − size_vram</code> for <code>cpu</code> pools — which includes the
+  context allocation the weights-file estimate missed. A model that is not resident is counted at the larger
+  of its estimate and its last observation (kept per fingerprint in the state DB) and is never loaded to be
+  measured; a failed <code>/api/ps</code> keeps the previous figures; one physical model is counted once across
+  backend entries; resident models outside the registry are counted. <strong>Behaviour change:</strong> a pool that
+  admitted a dispatch on weights-only estimates may now refuse it when the runtime reports a larger
+  footprint; <code>pool kind</code> now has meaning for the budget. <code>doctor</code>, <code>/admin/status</code> and decision notes show
+  the source of every figure. <code>scripts/ps_memory_check.py</code> is a read-only live check.</li>
+<li><strong>Ollama request fields follow positive evidence</strong> (<code>OLLAMA_FIELD_POLICY</code>): <code>logprobs</code> / <code>top_logprobs</code>
+  are forwarded to Ollama ≥ 0.40.16, where the owner measured them, and refused on older, pre-release or
+  unreadable versions; <code>max_completion_tokens</code> is sent as the documented <code>max_tokens</code>; undocumented
+  non-semantic fields (<code>prediction</code>, <code>parallel_tool_calls</code>) are not forwarded and noted; <code>modalities</code>
+  beyond text, output <code>audio</code> and <code>web_search_options</code> are refused instead of passed through; neutral
+  values (<code>n: 1</code>, <code>logprobs: false</code>, …) are no longer a reason to refuse.</li>
+<li><strong>Served context:</strong> a value the runtime serves below a configured one (Modelfile, declared default,
+  override) caps routing while the model is resident and, for the same checkpoint, afterwards. <strong>Behaviour
+  change:</strong> such a deployment used to be routed by the configured value (and <code>doctor</code> failed); it is now
+  routed by the served value (and <code>doctor</code> still fails until the declaration is fixed).</li>
+<li><strong>Token estimates:</strong> probe <code>token_estimate</code> (in the default probe set) compares the estimate with the
+  runtime's <code>usage.prompt_tokens</code> on five synthetic prompts and raises that deployment's estimates when
+  the runtime counted more; never lowers them.</li>
+<li><strong>Operator workflows:</strong> <code>modelsaar sandbox check</code> (is model-written code really isolated here? benign
+  allow/deny checks; no backend → skip with the operator's own command; nothing is installed or pulled) and
+  <code>modelsaar measurements</code> (which quality evidence routing has per deployment and task, with sample counts).</li>
+<li><strong>Image and audio embeddings through Ollama</strong> (expanded roadmap E1; <code>docs/pipelines.md</code>): a multimodal
+  <code>/v1/embeddings</code> request to an Ollama deployment is sent as one native <code>POST /api/embed</code> with input maps
+  (<code>{"image": …}</code>, <code>{"audio": …}</code>) — at Ollama ≥ 0.40.16 only, the version whose request type lists them and
+  on which the owner measured it; older, pre-release or unreadable versions are refused before anything is
+  sent (<code>501</code>). The alias contract's modalities, the deployment's capability, identity, vector width and
+  norm are enforced as for text. Video through Ollama stays refused. Not yet run live through the gateway.</li>
+<li><strong>Opt-in automatic eviction</strong> (expanded roadmap E2; <code>docs/lifecycle.md</code>): <code>backends[].lifecycle.auto_evict</code>
+  (default off, requires <code>managed</code>). A request or admin load that does not fit the pool's memory budget may
+  unload idle models — least recently used first, at most <code>max_evictions_per_request</code>, never a busy, leased
+  or foreign model, never a model of a backend that did not opt in, and nothing at all if that cannot free
+  enough — through the ordinary guarded unload. Rules apply to the physical model (endpoint + name) across
+  every backend entry that names it: one alias in use, queued for, leased, mid-operation or not opted in
+  protects it, and all aliases drain together. Memory counts as free only on confirmed absence — a
+  successful residency listing taken after the unload call; a failed, missing, stale or still-listing
+  observation keeps the model counted (<code>unconfirmed</code>). The same confirmation now applies to an explicit
+  <code>unload</code>, which reports <code>absence_confirmed</code>. The decision record lists <code>evictions</code>.</li>
+<li><strong>Conversations API</strong> (expanded roadmap E4; <code>docs/protocols.md</code>): <code>protocols.conversations.enabled</code>
+  (default off; needs the response store). <code>POST /v1/conversations</code>, retrieve / update / delete, items with
+  cursor pagination, and <code>conversation</code> on <code>POST /v1/responses</code>. Caller-scoped (<code>404</code> for another key),
+  bounded (items, UTF-8 bytes of the stored item, conversations per key, TTL), one writer at a time
+  (<code>409 conversation_locked</code> for a second response, an append or a delete during a turn), history replayed in
+  order and unmodified. A turn is committed in one transaction and only by the request that still owns it;
+  a turn overtaken after <code>turn_timeout_s</code> without a sign of life is not stored and says so
+  (<code>409 conversation_turn_lost</code>, or a terminal <code>response.failed</code> on a stream). Content at rest.</li>
+<li><strong>Docs:</strong> README "Limitations" rewritten by kind (code, runtime, evidence, by design);
+  <code>docs/roadmap-expanded.md</code> puts the formerly out-of-scope features on the roadmap with testable outcomes
+  and a dependency order; <code>docs/roadmap-matrix.md</code> records the owner's live checks of 2026-12-05 per feature.</li>
+</ul>
+<h2 id="020-2026-12-05">0.2.0 — 2026-12-05</h2>
 <p>First stable version tag (<code>v0.2.0</code>), following the GitHub-only candidates <code>v0.1.0-rc.1</code> and <code>v0.1.0-rc.2</code>; the
 package stays classified alpha. Everything new is additive or opt-in; existing defaults and the configuration
 version (1) are unchanged, so a 0.1 configuration loads as it is. Release mechanics added for this version:
@@ -428,7 +487,7 @@ served context, <code>eval --deployments</code> subset filter.</p></article>
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/cc6bae177dc1afdcda8e88288176e190a0545d55">cc6bae177dc1</a> on 2026-12-04. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0">v0.2.0</a> (commit 31b8dc68de6a), which the installer pins.</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/fca357d700b2675867f144b50b85e34e1851720c">fca357d700b2</a> on 2026-12-05. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0">v0.2.0</a> (commit 31b8dc68de6a), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -440,6 +499,6 @@ served context, <code>eval --deployments</code> subset filter.</p></article>
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=cc6bae17" defer></script>
+<script src="/assets/site.js?v=fca357d7" defer></script>
 </body>
 </html>

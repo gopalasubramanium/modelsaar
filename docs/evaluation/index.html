@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=cc6bae17">
+<link rel="stylesheet" href="/assets/site.css?v=fca357d7">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Evaluation harness", "description": "How `modelsaar eval` compares automatic routing with fixed, rules, random and oracle policies.", "url": "https://modelsaar.com/docs/evaluation/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Evaluation harness", "item": "https://modelsaar.com/docs/evaluation/"}]}</script>
 </head>
 <body>
@@ -49,7 +49,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 </header>
 <main id="main" class="docs">
 <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Evaluation harness</li></ol></nav>
-<article class="doc"><header class="doc-head"><h1>Evaluation harness</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/cc6bae177dc1afdcda8e88288176e190a0545d55/docs/evaluation.md"><code>docs/evaluation.md</code></a> at commit <code>cc6bae177dc1</code>. The repository file is authoritative.</p></header><p><code>modelsaar eval</code> is an executable harness that compares <code>auto</code> against strong fixed policies on a
+<article class="doc"><header class="doc-head"><h1>Evaluation harness</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/fca357d700b2675867f144b50b85e34e1851720c/docs/evaluation.md"><code>docs/evaluation.md</code></a> at commit <code>fca357d700b2</code>. The repository file is authoritative.</p></header><p><code>modelsaar eval</code> is an executable harness that compares <code>auto</code> against strong fixed policies on a
 compact, inspectable task set with executable or exact scoring. It reports per-category results with
 95 % Wilson intervals, completion rate, capability violations, latency and routing overhead.</p>
 <h2 id="task-set">Task set</h2>
@@ -97,6 +97,37 @@ No LLM judge is used. See <code>src/modelsaar/evaluation/fixtures/README.md</cod
 </ol>
 <p>All policies send identical requests through the same HTTP gateway with the same eligibility checks
 and budgets (<code>temperature 0</code>, <code>max_tokens 400</code>).</p>
+<h2 id="before-a-live-run-two-operator-checks">Before a live run: two operator checks</h2>
+<p><strong>1. Is model-written code really isolated on this host?</strong></p>
+<pre tabindex="0"><code class="language-bash">modelsaar sandbox check          # exit 0: a backend exists and every check passed; 1: a check failed; 2: no backend
+</code></pre>
+<p>It reports which isolation backend the scorer would use and why the others are not usable, then runs a
+fixed, harmless probe program through the same path the scorer uses and judges the result from the host
+side: the trusted runner returns its nonce-keyed record; a canary file the check created outside the work
+directory cannot be read; nothing can be written outside the work directory; no connection reaches a
+listener the check opened on the host; an endless loop is stopped at the wall-clock limit. These are
+allow/deny checks of the configuration, not an adversarial test of the sandbox.</p>
+<p>When no backend is usable, <code>code_exec</code> tasks are <strong>skipped</strong> and reported with their own denominator —
+they are never run on the host, and there is no flag for that. The check prints the operator's own next
+step; it installs and pulls nothing. On Linux that is <code>sudo apt-get install bubblewrap</code>, or starting Docker
+and running <code>docker pull python:3.12-slim</code> yourself (the evaluator uses that image only if it is already
+present). On the GX10 (2026-12-05, recorded by the owner in <code>docs/live-runs/2026-12-05-gateway-capabilities/</code>)
+the first run skipped two code tasks because bubblewrap could not run and the image was absent; after the
+operator pulled the image the evaluator selected Docker and the code tasks were scored.</p>
+<p><strong>2. What does routing already know, and how thin is it?</strong></p>
+<pre tabindex="0"><code class="language-bash">modelsaar measurements           # no inference; --json for the full record
+</code></pre>
+<p>One row per generative deployment, one column per task label: <code>M0.80/12</code> is a harness measurement
+(success rate / scored samples), a trailing <code>!</code> marks fewer than five samples, <code>L</code> a value learned from
+recorded outcomes (opt-in), <code>o</code> that only another task was measured (what routing falls back to), <code>p</code> the
+catalogue prior — a hypothesis — and <code>-</code> the size heuristic. The header counts the cells of each kind.
+A workflow smoke test (one sample per label) shows up as <code>M1.00/1!</code>: it proves the pipeline writes
+measurements, and says nothing about which model is better. To turn priors into measurements for the
+labels you actually route, run the live evaluation below with a task file of your own
+(<code>--tasks</code>, at least a few dozen tasks per label, separate calibration and test splits), then look at
+this table again. Measurements are stored per deployment fingerprint with the conditions they were
+taken under (runtime, served context, dataset revision, split); a changed model, template or runtime
+invalidates them.</p>
 <h2 id="running">Running</h2>
 <pre tabindex="0"><code class="language-bash">modelsaar eval --mode simulated                 # no models needed; validates mechanics only
 modelsaar eval --mode live --probe --save-measurements --out eval-$(date +%F).json
@@ -355,7 +386,7 @@ a real judge model.</p></article>
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/cc6bae177dc1afdcda8e88288176e190a0545d55">cc6bae177dc1</a> on 2026-12-04. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0">v0.2.0</a> (commit 31b8dc68de6a), which the installer pins.</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/fca357d700b2675867f144b50b85e34e1851720c">fca357d700b2</a> on 2026-12-05. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0">v0.2.0</a> (commit 31b8dc68de6a), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -367,6 +398,6 @@ a real judge model.</p></article>
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=cc6bae17" defer></script>
+<script src="/assets/site.js?v=fca357d7" defer></script>
 </body>
 </html>

@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=cc6bae17">
+<link rel="stylesheet" href="/assets/site.css?v=fca357d7">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Privacy and security of the gateway", "description": "Defaults and guarantees of the gateway: binding, keys, locality, payload handling, logging, code execution.", "url": "https://modelsaar.com/docs/privacy/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Privacy and security of the gateway", "item": "https://modelsaar.com/docs/privacy/"}]}</script>
 </head>
 <body>
@@ -49,7 +49,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 </header>
 <main id="main" class="docs">
 <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Privacy and security of the gateway</li></ol></nav>
-<article class="doc"><header class="doc-head"><h1>Privacy and security of the gateway</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/cc6bae177dc1afdcda8e88288176e190a0545d55/docs/privacy.md"><code>docs/privacy.md</code></a> at commit <code>cc6bae177dc1</code>. The repository file is authoritative.</p></header><p>ModelSaar implements security as product behaviour. Defaults, what they guarantee, and what they
+<article class="doc"><header class="doc-head"><h1>Privacy and security of the gateway</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/fca357d700b2675867f144b50b85e34e1851720c/docs/privacy.md"><code>docs/privacy.md</code></a> at commit <code>fca357d700b2</code>. The repository file is authoritative.</p></header><p>ModelSaar implements security as product behaviour. Defaults, what they guarantee, and what they
 cannot.</p>
 <h2 id="defaults">Defaults</h2>
 <table tabindex="0">
@@ -105,6 +105,16 @@ cannot.</p>
 <td>Stored responses (0.2, opt-in)</td>
 <td>Off. With <code>protocols.responses_store.enabled: true</code>, a Responses request sent with <code>store: true</code> is kept in the state database — the finished response and that turn's input, scoped to the calling key, until <code>ttl_s</code> expires or <code>DELETE /v1/responses/{id}</code>. This is the one place where the gateway keeps prompts and answers at rest (<code>docs/protocols.md</code>)</td>
 <td><code>protocols.responses_store</code></td>
+</tr>
+<tr>
+<td>Conversations (after 0.2.0, opt-in)</td>
+<td>Off. With <code>protocols.conversations.enabled: true</code> (which needs the response store), the items of a conversation — prompts, answers, tool arguments and results — are kept in the state database, scoped to the calling key, until <code>ttl_s</code> after the last write or until deleted (<code>DELETE /v1/conversations/{id}</code>). Another key gets <code>404</code> (<code>docs/protocols.md</code>)</td>
+<td><code>protocols.conversations</code></td>
+</tr>
+<tr>
+<td>Runtime observations (after 0.2.0)</td>
+<td>The state DB keeps, per deployment fingerprint, the last memory figures and served context the runtime reported (bytes, a context length, a timestamp) and the token-estimate calibration ratio from the operator's probe. Numbers about models; no request content</td>
+<td><code>routing/router.py</code></td>
 </tr>
 <tr>
 <td>Telemetry</td>
@@ -177,7 +187,7 @@ completes a chat through the gateway.</p>
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/cc6bae177dc1afdcda8e88288176e190a0545d55">cc6bae177dc1</a> on 2026-12-04. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0">v0.2.0</a> (commit 31b8dc68de6a), which the installer pins.</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/fca357d700b2675867f144b50b85e34e1851720c">fca357d700b2</a> on 2026-12-05. Public alpha; current version tag <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0">v0.2.0</a> (commit 31b8dc68de6a), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -189,6 +199,6 @@ completes a chat through the gateway.</p>
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=cc6bae17" defer></script>
+<script src="/assets/site.js?v=fca357d7" defer></script>
 </body>
 </html>
