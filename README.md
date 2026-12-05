@@ -1,6 +1,6 @@
 # ModelSaar
 
-**Current release: [ModelSaar 0.2.0](https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0).** Install the [PyPI package](https://pypi.org/project/modelsaar/0.2.0/), pull the container, or use the [guided installer](https://modelsaar.com/get-started/). The [support matrix](docs/roadmap-matrix.md) lists which capabilities have been exercised on real hardware.
+**[ModelSaar 0.3.0](https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.3.0).** Install the [PyPI package](https://pypi.org/project/modelsaar/0.3.0/), pull the container, or use the [guided installer](https://modelsaar.com/get-started/). The [support matrix](docs/roadmap-matrix.md) lists which capabilities have been exercised on real hardware.
 
 [![ci](https://github.com/gopalasubramanium/modelsaar/actions/workflows/ci.yml/badge.svg)](https://github.com/gopalasubramanium/modelsaar/actions/workflows/ci.yml)
 
@@ -28,8 +28,7 @@ tested against controlled backends, and exercised live against a real Ollama ser
 
 ## Why
 
-* **Connect once.** Clients keep their own agent loops, tools, memory and UI; ModelSaar only selects
-  and forwards inference requests.
+* **Connect once.** Clients can manage their own tools and history. Operators can also enable hosted tools and caller-owned conversations on the Responses API.
 * **Never silently degrade.** No truncated history, dropped images, weakened schemas, stripped
   tools, or hidden cloud fallback. If nothing qualifies you get a structured error with blockers and
   remedies.
@@ -41,19 +40,18 @@ tested against controlled backends, and exercised live against a real Ollama ser
 * **Small.** Five runtime dependencies (Starlette, uvicorn, httpx, pydantic, PyYAML). No Docker,
   Envoy, Redis, Postgres, GPU toolkit or mandatory classifier model.
 
-## Release 0.2.0
+## Release 0.3.0
 
-`v0.2.0` is the first stable version tag (the package remains alpha-classified; see the support matrix for
-what is fixture-tested and what has run on real hardware). Ways to install it:
+[Release notes](docs/releases/v0.3.0.md) cover the new opt-in features, the context and memory changes that can affect existing deployments, and rollback. Install from the tagged source, Python package or container:
 
 ```bash
 # 1. From the tag (always available)
-git clone https://github.com/gopalasubramanium/modelsaar.git && cd modelsaar && git checkout v0.2.0
+git clone https://github.com/gopalasubramanium/modelsaar.git && cd modelsaar && git checkout v0.3.0
 python3 -m venv .venv && . .venv/bin/activate && pip install .
 
 # 2. From PyPI or the public container registry
-pip install modelsaar==0.2.0
-docker run -v modelsaar-data:/data -v ./config.yaml:/data/config.yaml:ro -p 127.0.0.1:8484:8484 ghcr.io/gopalasubramanium/modelsaar:v0.2.0
+pip install modelsaar==0.3.0
+docker run -v modelsaar-data:/data -v ./config.yaml:/data/config.yaml:ro -p 127.0.0.1:8484:8484 ghcr.io/gopalasubramanium/modelsaar:v0.3.0
 ```
 
 The one-line installer on modelsaar.com installs the commit it pins (shown on the site), in its own
@@ -80,7 +78,7 @@ benefit is claimed. The continuation probe establishes protocol acceptance of `r
 assistant history, not semantic continuity; it was run live once from `v0.1.0-rc.2` against `ollama/qwen3.8:latest`
 (Ollama 0.40.5) and reported `supported` (`docs/live-runs/2026-10-29-rc2-continuation-probe/`; one deployment,
 no override, nothing about other models or a real client's follow-up turn). A candidate is GitHub-only: no PyPI package, no container image, and the package
-version stays `0.1.0` (`docs/release.md`, "GitHub-only pre-releases"). The one-line installer now installs version 0.2.0, which includes these features. To try the candidate side by side with a stable install, use the ordinary source install
+version stays `0.1.0` (`docs/release.md`, "GitHub-only pre-releases"). The one-line installer now installs version 0.3.0, which includes these features. To try the candidate side by side with a stable install, use the ordinary source install
 at the tag with its own home:
 
 ```bash
@@ -103,7 +101,7 @@ Prerequisites: Python 3.10+, and a running local inference server with at least 
 
 ```bash
 # 1. install from the release source
-git clone --branch v0.2.0 https://github.com/gopalasubramanium/modelsaar.git && cd modelsaar
+git clone --branch v0.3.0 https://github.com/gopalasubramanium/modelsaar.git && cd modelsaar
 python3 -m venv .venv && . .venv/bin/activate      # or: uv venv && . .venv/bin/activate
 pip install -e .                                   # or: uv pip install -e .
 
@@ -199,9 +197,9 @@ against real models (owner's GX10 via Tailscale, 2026-10-11); **D** documented f
 | Several real deployments routed by `auto` (chat → qwen3.6, code/tools → qwen3-coder, vision → qwen3.6, agent → gemma4) | **L** — see [docs/verification-report.md](docs/verification-report.md) |
 | Live evaluation vs fixed/rules/random/oracle baselines (3-deployment subset) | **L** (2026-10-11, pre-hardening evaluator: auto 0.875 vs fixed-strong 0.906, overlapping CIs, 0 capability violations — historical; a rerun with the repaired evaluator is recorded in docs/verification-report.md when complete) |
 | `POST /v1/responses` (stateless subset) and `POST /v1/messages` (Anthropic Messages), fail-closed translations onto the chat path — `docs/protocols.md` | F; **S**: official `openai` and `anthropic` Python SDKs against the installed `modelsaar serve` with simulated models (`scripts/protocol_sdk_check.py`); L: official SDKs and local real-model requests during the 0.2.0 release checks |
-| Development build: opt-in MP4 frame sampling for vision models, with the actual frame count in the response and decision ([guide](docs/pipelines.md#sample-a-short-video-as-still-images)) | Two real MP4 clips with reversed frame order returned the corresponding colors on a GX10 vision model. |
-| Stateful Responses via the opt-in local response store; `POST /v1/vote` and guardrail ensembles (closed choices); optional OCR layout stage; inline video input; replica scheduling across hosts — `docs/protocols.md`, `docs/pipelines.md`, `docs/cascades-and-learning.md` | F; L for the Responses store, a closed-choice vote and two physical replicas. Native vLLM video returned the first and last colors of a short clip. Layout needs separate live checks. |
-| `POST /v1/guardrails`, `POST /v1/ocr`, audio input (`audio_in` probe), multimodal embedding items — `docs/pipelines.md` | F; L for GLM-OCR recognition and a gemma4:e2b chat identifying a number from a spoken WAV. Two image inputs and two audio inputs also produced distinct vectors on the native Ollama API. The 0.2.0 gateway restricts that path to text. A separate vLLM video embedding check returned a unit-norm 2,048-D vector. Development builds also passed real image, audio and mixed-batch embedding tests and four Granite Guardian criterion controls across user and assistant turns. |
+| Opt-in MP4 frame sampling for vision models, with the actual frame count in the response and decision ([guide](docs/pipelines.md#sample-a-short-video-as-still-images)) | Two real MP4 clips with reversed frame order returned the corresponding colors on a GX10 vision model. |
+| Stateful Responses via the opt-in local response store; `POST /v1/vote` and guardrail ensembles (closed choices); optional OCR layout stage; inline video input; replica scheduling across hosts — `docs/protocols.md`, `docs/pipelines.md`, `docs/cascades-and-learning.md` | F; L for the Responses store, a closed-choice vote and two physical replicas. Native vLLM video returned the first and last colors of a short clip. The page segmentation and pinned ONNX layout trials are recorded in the hardware checks. |
+| `POST /v1/guardrails`, `POST /v1/ocr`, audio input (`audio_in` probe), multimodal embedding items — `docs/pipelines.md` | F; L for GLM-OCR recognition and a gemma4:e2b chat identifying a number from a spoken WAV. Two image inputs and two audio inputs also produced distinct vectors on the native Ollama API. The 0.2.0 gateway restricts that path to text. A separate vLLM video embedding check returned a unit-norm 2,048-D vector. The 0.3.0 gateway also passed real image, audio and mixed-batch embedding tests and four Granite Guardian criterion controls across user and assistant turns. |
 | Exact chat-template token counts and served context for vLLM / llama.cpp; Ollama served-context options — `docs/routing.md` | F; L for llama.cpp per-slot context and exact token counts. L for vLLM: discovered 2,048 tokens and matched completion usage on three English and Chinese prompts. |
 | Managed lifecycle (opt-in), llama-swap composition — `docs/lifecycle.md` | F; L for managed Ollama load, protected unload and release. L for llama-swap v279 startup on the first chat and confirmed per-model unload. |
 | Cascades, adaptive learning (both opt-in) — `docs/cascades-and-learning.md`; LLM judge (separate report) — `docs/evaluation.md` | F; no benefit claim on real traffic |
@@ -209,14 +207,13 @@ against real models (owner's GX10 via Tailscale, 2026-10-11); **D** documented f
 ## Limitations
 
 What is a limit of the current code, what is a limit of the runtime, and what is only a limit of the
-evidence so far. `main` is ahead of the released 0.2.0; items marked *(unreleased)* are in the repository
-but not in a published version.
+evidence so far. These notes apply to 0.3.0 unless an earlier version is named.
 
 **Context length.** Ollama does not expose its default context for a model that is not loaded, and that
 default depends on the machine (4k, 32k or 256k by available VRAM). The gateway assumes the smallest
 (4096) until it has something better: a Modelfile `num_ctx`, an operator override,
 `backends[].default_context_length`, the value `/api/ps` reports while the model is loaded, or — opt-in —
-the last such observation (`remember_served_context`). *(unreleased)* A served value *below* a configured
+the last such observation (`remember_served_context`). A served value *below* a configured
 one always wins, so a wrong declaration cannot cause silent truncation. vLLM and llama.cpp report their
 served context directly. `doctor` names the source for every deployment.
 
@@ -224,11 +221,11 @@ served context directly. `doctor` names the source for every deployment.
 (`/apply-template` + `/tokenize`) — on a real llama.cpp server the counts matched `prompt_tokens` for
 English and Chinese prompts ([hardware checks, 2026-12-05](docs/live-runs/2026-12-05-gateway-capabilities/README.md)). Media is never counted by a tokenizer: images and
 video use a fixed allowance. Ollama documents no tokenizer endpoint, so its counts are a conservative
-estimate (chars/3, one token per wide character, overheads, +5 %). *(unreleased)* `modelsaar probe --which
+estimate (chars/3, one token per wide character, overheads, +5 %). `modelsaar probe --which
 token_estimate` compares that estimate with the runtime's own `usage.prompt_tokens` on fixed synthetic
 prompts and raises it per deployment when the runtime counted more; it never lowers it.
 
-**Memory budgets.** *(unreleased)* A resident model is counted at what the runtime itself reports
+**Memory budgets.** A resident model is counted at what the runtime itself reports
 (Ollama `/api/ps`: `size` for unified-memory pools, `size_vram` for GPU pools), which includes the context
 allocation that the 0.2.0 weights-file estimate missed. A model that is not resident is counted at the
 larger of its estimate and its last observation and is never loaded to be measured; resident models the
@@ -238,7 +235,7 @@ memory ([docs/routing.md](docs/routing.md#memory-budgets)).
 
 **Ollama request fields.** Only what Ollama documents, or what was measured on a named version, is
 forwarded. Refused with a reason rather than altered: `tool_choice` required/named, `logit_bias`, `n` > 1,
-output audio, remote image URLs. *(unreleased)* `logprobs`/`top_logprobs` are forwarded to Ollama ≥ 0.40.16,
+output audio, remote image URLs. `logprobs`/`top_logprobs` are forwarded to Ollama ≥ 0.40.16,
 where they were measured to work, and refused on older or unknown versions; `max_completion_tokens` is sent
 under the documented name `max_tokens`; neutral values such as `n: 1` no longer cause a refusal. For a
 field Ollama cannot serve, configure a deployment on a runtime that documents it — the gateway does not
@@ -260,22 +257,22 @@ retrieval quality and performance on user traffic remain unmeasured.
 
 **Code evaluation.** The harness executes model-written code inside bubblewrap, Docker or the opt-in
 macOS `sandbox-exec` backend. It reports code tasks as skipped when no verified isolation backend is
-available. In development builds, `modelsaar sandbox check` checks the current host and prints the
+available. In 0.3.0, `modelsaar sandbox check` checks the current host and prints the
 activation command when available. [Mac isolation test](docs/live-runs/2026-12-05-gateway-capabilities/README.md#code-evaluation-on-the-mac).
 
 **Quality numbers.** Catalogue priors are hypotheses. `modelsaar eval --mode live --save-measurements`
-replaces them with measurements on your hardware, per deployment fingerprint. *(unreleased)*
+replaces them with measurements on your hardware, per deployment fingerprint.
 `modelsaar measurements` shows, per deployment and task, whether routing is using a measurement (and on
 how many samples), a prior, or nothing.
 
-**Built after 0.2.0 — on `main`, unreleased, each off by default or explicit per request.** Image and
+**Features added in 0.3.0.** Image and
 audio embeddings through Ollama's native API, automatic eviction of idle models, a Conversations API,
 free-text ensembles (`POST /v1/ensemble`), a built-in page segmentation for the OCR layout stage (blocks
 and reading order on clean pages), an optional pinned ONNX detector for labelled OCR regions, explicit frame sampling for inline video,
 admin-only model downloads from a per-backend allowlist, and [cluster placement and recoverable jobs](docs/lifecycle.md#cluster-inference-jobs). Fixture-tested; the roadmap matrix says
 which of them the owner has also run on real models.
 
-Also built after 0.2.0, off by default: [hosted tools](docs/hosted-tools.md) on the Responses API — a
+Also available in 0.3.0, off by default: [hosted tools](docs/hosted-tools.md) on the Responses API — a
 catalogue the operator declares (document search over registered text, fixed HTTP calls on allow-listed
 hosts, tools of MCP servers on loopback addresses) with per-key allowlists, hard limits and an audit.
 [Live checks](docs/live-runs/2026-12-05-gateway-capabilities/README.md#hosted-tools-through-the-responses-api) cover a real model using all three tool types and a streamed file search through the OpenAI SDK.
