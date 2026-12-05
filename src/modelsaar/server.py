@@ -28,6 +28,7 @@ from starlette.routing import Route
 
 from . import __version__, ensemble_text
 from .adapters.base import AdapterError, UpstreamResponse, UpstreamStream
+from .cluster_jobs import ClusterJobs, Job
 from .config import Config
 from .conversations import REPLAYABLE, ConversationError, ConversationStore
 from .learning import LearningError, feedback_binding
@@ -93,6 +94,10 @@ class GatewayState:
         self.ready = False
         self.requests_total = 0
         self.requests_failed = 0
+        self.cluster_jobs = ClusterJobs(
+            store, enabled=bool(cfg.routing.cluster_workers), lease_s=cfg.routing.cluster_job_lease_s,
+            max_jobs=cfg.routing.cluster_max_job_records, per_owner=cfg.routing.cluster_max_jobs_per_key,
+        )
         self.video_decoder = asyncio.Lock()
         self.layout_detector = asyncio.Lock()
         self._bg: list[asyncio.Task] = []
@@ -183,6 +188,83 @@ async def chat_completions(request: Request) -> Response:
     return await _chat_core(state, router, caller, dict(request.headers), body, req, frame_count=frame_count)
 
 
+async def cluster_job_endpoint(request: Request) -> Response:
+    """Caller-owned, idempotent non-streaming inference with a durable dispatch boundary."""
+    state: GatewayState = request.app.state.gw
+    jobs = state.cluster_jobs
+    if request.method == "POST":
+        state.requests_total += 1
+    job_headers: dict[str, str] = {}
+    try:
+        headers = dict(request.headers)
+        owner = state.auth.caller(headers, full=True)
+        if not owner:
+            raise ProtocolError("missing or invalid API key", status=401, code="authentication_error")
+        caller = owner[:12]  # existing router identity for affinity and the decision log
+        if request.method == "GET":
+            return _json(200, jobs.view(request.path_params["job_id"], owner))
+        body = await _read_json(request, state.cfg.server.max_request_bytes)
+        req = parse_chat_request(body)
+        if req.stream:
+            raise ProtocolError("cluster jobs return a complete response; use stream=false", param="stream")
+        jid, job = jobs.claim(owner, headers.get("idempotency-key", ""), body, headers)
+        job_headers = {"X-ModelSaar-Job-Id": jid, "Location": f"/v1/cluster/jobs/{jid}"}
+        if job is None:
+            view = jobs.view(jid, owner)
+            if view["state"] == "uncertain":
+                return _json(
+                    503,
+                    error_body(
+                        "previous job submission has an unknown outcome",
+                        code="worker_outcome_unknown",
+                        modelsaar={"job": view},
+                    ),
+                    job_headers,
+                )
+            return _json(202 if view["state"] in ("queued", "submitted") else 200, view, job_headers)
+        renew = asyncio.create_task(job.renew())
+        try:
+            frames = await sample_request(body, state.cfg.pipelines.video_frames, state.video_decoder)
+            if frames:
+                req = parse_chat_request(body)
+            response = await _chat_core(
+                state, state.router, caller, headers, body, req, frame_count=frames, cluster_job=job
+            )
+            rid = response.headers.get("x-modelsaar-request-id", "")
+            dep = response.headers.get("x-modelsaar-deployment", "")
+            succeeded = response.status_code < 400
+            phase = "completed" if succeeded else "failed"
+            outcome = "ok" if succeeded else "refused"
+            if response.status_code >= 500 and job.submitted:
+                phase, outcome = "uncertain", "worker_outcome_unknown"
+            job.transition(
+                "submitted" if job.submitted else "queued", phase, deployment=dep, rid=rid, outcome=outcome
+            )
+            response.headers.update(job_headers)
+            return response
+        except BaseException:
+            # A loss after the durable dispatch marker can never reopen this job for submission.
+            with contextlib.suppress(ProtocolError):
+                view = jobs.view(jid, owner)
+                if view["state"] in ("queued", "submitted"):
+                    job.transition(
+                        view["state"],
+                        "uncertain" if job.submitted else "failed",
+                        deployment=view["deployment"] or "",
+                        rid=view["request_id"] or "",
+                        outcome="worker_outcome_unknown"
+                        if job.submitted
+                        else "interrupted_before_submission",
+                    )
+            raise
+        finally:
+            renew.cancel()
+            await asyncio.gather(renew, return_exceptions=True)
+    except ProtocolError as exc:
+        state.requests_failed += 1
+        return _json(exc.status, exc.body(), job_headers)
+
+
 async def _chat_core(
     state: GatewayState,
     router: Router,
@@ -193,6 +275,7 @@ async def _chat_core(
     protocol: str = "chat",
     protocol_notes: list[str] | None = None,
     frame_count: int = 0,
+    cluster_job: Job | None = None,
 ) -> Response:
     """Route and dispatch one validated chat-completions body. Shared by ``/v1/chat/completions`` and by
     the protocol translations (``/v1/responses``, ``/v1/messages``), which hand in an already translated
@@ -222,6 +305,12 @@ async def _chat_core(
     max_attempts = 1 + (state.cfg.routing.max_failover_attempts if state.cfg.routing.pre_commit_failover else 0)
     tried: list[str] = []
     candidate_ids = [c["deployment"] for c in dec.candidates]
+    if cluster_job:
+        candidate_ids = cluster_job.candidates(router, dec)
+        dec.chosen = candidate_ids[0]
+        dec.endpoint = "cluster_jobs"
+        dec.scheduling = {"policy": "leased", "replicas": candidate_ids, "job": cluster_job.id}
+        max_attempts = len(candidate_ids)
 
     while True:
         dep_id = dec.chosen
@@ -255,7 +344,10 @@ async def _chat_core(
         # Attribution follows the deployment actually dispatched to (per attempt, not once).
         response_model = dec.requested_model if state.cfg.server.response_model_field == "requested" else dep_id
         try:
-            reservation = await router.admission.acquire(dep, timeout=None)
+            if cluster_job:
+                reservation = await cluster_job.acquire(router, dep, dec.request_id)
+            else:
+                reservation = await router.admission.acquire(dep, timeout=None)
         except AdmissionRejected as e:
             # Scheduling across hosts: a verified replica of the same model on another backend may take the
             # request (nothing has been dispatched). Never for a pinned or continuity-bound request.
@@ -324,8 +416,17 @@ async def _chat_core(
                     headers={**headers, "Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
                 )
             else:
+                if cluster_job:
+                    try:
+                        cluster_job.transition("queued", "submitted", deployment=dep_id, rid=dec.request_id)
+                    except ProtocolError:
+                        await reservation.release(submitted=False)
+                        raise
                 resp: UpstreamResponse = await adapter.chat(dep, body, stream=False, timeout=state.cfg.server.request_timeout_s)
-                await reservation.release()
+                if cluster_job and resp.status >= 500:
+                    await reservation.mark_uncertain()
+                else:
+                    await reservation.release()
                 if resp.status >= 500:
                     raise AdapterError(f"upstream {resp.status}", status=502, retryable=True)
                 if resp.status != 200:
@@ -359,15 +460,35 @@ async def _chat_core(
                 dec.outcome_detail = f"{resp.elapsed_ms:.0f}ms"
                 router.record(dec)
                 return _json(200, out, headers)
+        except asyncio.CancelledError:
+            if cluster_job is None or cluster_job.submitted:
+                await reservation.mark_uncertain()
+            else:
+                await reservation.release(submitted=False)
+            raise
+        except ProtocolError:
+            await reservation.release()
+            raise
         except Exception as e:  # noqa: BLE001 - every failure path must release the slot
-            if isinstance(e, AdapterError) and e.kind == "timeout":
+            connection_failed = isinstance(e, AdapterError) and e.kind == "connect"
+            ambiguous_job = cluster_job and cluster_job.submitted and not connection_failed
+            if ambiguous_job or (isinstance(e, AdapterError) and e.kind == "timeout"):
                 # The backend did not answer in time but may still be generating: hold the slot.
                 await reservation.mark_uncertain()
-            elif isinstance(e, AdapterError) and e.kind == "connect":
+            elif connection_failed:
                 # Proven pre-dispatch failure: nothing reached the runtime, so no weights were loaded.
                 await reservation.release(submitted=False)
             else:
                 await reservation.release()
+            if cluster_job and cluster_job.submitted:
+                if connection_failed:
+                    cluster_job.transition("submitted", "queued", deployment=dep_id, rid=dec.request_id)
+                else:
+                    state.requests_failed += 1
+                    dec.outcome = "worker_outcome_unknown"
+                    dec.outcome_detail = "worker failed after submission; job will not be retried"
+                    router.record(dec)
+                    return _json(503, error_body(dec.outcome_detail, code=dec.outcome), headers)
             if not isinstance(e, AdapterError):
                 state.requests_failed += 1
                 dec.outcome = "internal_error"
@@ -1927,6 +2048,8 @@ def build_app(cfg: Config, router: Router, auth: Auth, store: Store | None) -> S
 
     app = Starlette(
         routes=[
+            Route("/v1/cluster/jobs", cluster_job_endpoint, methods=["POST"]),
+            Route("/v1/cluster/jobs/{job_id}", cluster_job_endpoint, methods=["GET"]),
             Route("/v1/chat/completions", chat_completions, methods=["POST"]),
             Route("/v1/embeddings", embeddings, methods=["POST"]),
             Route("/v1/decisions", decisions, methods=["POST"]),

@@ -6,6 +6,7 @@ Work on the README's limitations and the first step of the expanded roadmap
 (`docs/roadmap-expanded.md`, issue #32). Defaults that change behaviour are called out; everything else is
 additive. Fixture-tested unless a live check is named.
 
+* The authenticated cluster jobs API accepts a caller-scoped idempotency key, records job ownership in SQLite and moves work between verified replicas only while submission can be ruled out.
 * `modelsaar lifecycle place` loads verified model weights on a configured worker with available capacity and can hold them under a residency lease.
 * OCR accepts `pipelines.ocr.layout.engine: onnx` with an operator-supplied DocStructBench model,
   an absolute file path and a SHA-256 pin. Install `modelsaar[layout-onnx]` to enable the CPU detector.

@@ -268,10 +268,10 @@ how many samples), a prior, or nothing.
 audio embeddings through Ollama's native API, automatic eviction of idle models, a Conversations API,
 free-text ensembles (`POST /v1/ensemble`), a built-in page segmentation for the OCR layout stage (blocks
 and reading order on clean pages), an optional pinned ONNX detector for labelled OCR regions, explicit frame sampling for inline video,
-and admin-only model downloads from a per-backend allowlist. Fixture-tested; the roadmap matrix says
+admin-only model downloads from a per-backend allowlist, and [cluster placement and recoverable jobs](docs/lifecycle.md#cluster-inference-jobs). Fixture-tested; the roadmap matrix says
 which of them the owner has also run on real models.
 
-**Not built yet — on the roadmap, not refused by design.** Hosted tools and a cluster scheduler: [docs/roadmap-expanded.md](docs/roadmap-expanded.md) gives each a
+**Not built yet — on the roadmap, not refused by design.** Hosted tools: [docs/roadmap-expanded.md](docs/roadmap-expanded.md) gives each a
 testable outcome and its place in the dependency order.
 
 **Fixed by design** (the trust model, not a to-do): the gateway never fetches remote media, never runs

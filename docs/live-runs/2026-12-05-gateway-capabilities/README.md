@@ -214,3 +214,21 @@ A temporary Mac gateway managed private Ollama 0.40.21 workers on the Mac and GX
 A placement naming the Mac deployment returned HTTP 200 and selected the GX10. Independent reads of both runtimes confirmed that only the GX10 had loaded the model. The requested 30-second lease prevented an explicit unload (409). After lease release the unload succeeded and the model was absent. Both private workers and their stores were removed. Production remained separate.
 
 A second, independent trial tested the existing least-loaded replica policy. Both workers generated eight tokens for the same gateway request when a test relay replaced the first worker's successful reply with a 503. The eventual client status was 200. This documents the distinction between failover before client acknowledgement and proof that a job never started. Placement alone does not give job execution that guarantee.
+
+## Cluster job recovery on the Mac and GX10
+
+Both trials used real, disposable Ollama 0.40.21 processes on separate physical hosts with the same
+model manifest and private stores described in the placement check above. Loopback test relays counted
+actual inference submissions and let the test withhold a response. Production received no test traffic.
+
+* **Acknowledgement loss.** After the first worker returned a real completion with eight generated
+  tokens, its relay substituted HTTP 503. The dedicated job path returned `503 worker_outcome_unknown`.
+  Its receipt recorded `uncertain`; replaying with the same key also returned 503. The two relays
+  counted one completed inference in total. The older ordinary chat failover trial above counted two.
+* **Physical worker loss with queued work.** The test observed a first generated token on the GX10,
+  and held a separate Mac job's response while it occupied the other slot. A third job was confirmed
+  queued for the GX10; a duplicate submission returned 202 for that same job. The test stopped the
+  private GX10 worker. Its active job failed with `worker_outcome_unknown`. The queued job moved
+  to the Mac and returned 200 after its slot became free. The other Mac job also returned 200.
+  The relays counted exactly three generation requests: active on GX10, occupying on Mac, and
+  formerly queued on Mac. The final receipt named the Mac deployment and recorded completion.

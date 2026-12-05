@@ -184,3 +184,36 @@ modelsaar lifecycle place gpu-a/my-model:latest --hold 120
 The deployment ID identifies the desired weights and role. Other workers must supply the same verified identity. The gateway refreshes residency, checks locality and health, and excludes pools with unknown or insufficient capacity. Among workers that fit, it prefers a resident model, then lower occupancy, then more spare memory. A placement never downloads a missing model. Admission checks the selected worker again before submitting the load.
 
 The admin API is `POST /admin/lifecycle/place` with `{"deployment": "gpu-a/my-model:latest", "hold_s": 120}`. A confirmed result is HTTP 200 and names the worker, selected deployment and projected pool usage. HTTP 202 means the runtime accepted the load but its residency listing did not confirm it. A supplied hold uses the existing residency lease and can be released with `modelsaar lifecycle release <lease-id>`. A placement lease protects weights from gateway eviction. Job execution and ownership are a separate part of the scheduler.
+
+## Cluster inference jobs
+
+Enable `routing.cluster_workers` and run a gateway with its regular persistent state database. Send
+a non-streaming chat-completions body to `POST /v1/cluster/jobs` with the usual API key and a unique
+`Idempotency-Key` (1–128 letters, digits, dots, underscores, colons or hyphens). Choose `auto` for
+worker selection. Explicit deployments, session pins, tool round trips and reasoning continuity retain
+their routing constraints. Jobs use single-stage inference; requests selecting a cascade or streaming
+receive a validation error. The ordinary chat and Responses APIs retain their existing retry policy.
+
+The scheduler ranks eligible configured workers with the same model identity and role by occupancy,
+then residency and deployment ID. It acquires admission against the selected worker and pool, checks
+health while queued, and checks the selected deployment again before inference. If a queued worker
+disappears, or a connection provably fails before transmission, the scheduler can move the job to
+another eligible replica. Immediately before dispatch it writes a durable submission marker. If the
+worker stops after that boundary and its result cannot be determined, the client receives
+`503 worker_outcome_unknown`. The scheduler will not execute that job again.
+
+The submitting request receives the completion, `X-ModelSaar-Job-Id` and a `Location` for
+`GET /v1/cluster/jobs/{id}`. A repeated identical POST with the same caller and key returns its
+receipt (202 while active, 200 after a known terminal outcome, 503 on uncertain submission).
+A changed payload or routing headers under an existing key returns 409. Receipts contain the state,
+selected worker deployment, request ID and outcome; answer text and prompts are not stored. A caller
+can read only its own receipts. Use a unique key per intended inference and preserve it across retries.
+
+Ownership renews during execution (`routing.cluster_job_lease_s`, default 30 seconds). After a gateway
+restart the caller can repeat the original input to reclaim an expired queued job. An expired submitted
+job becomes uncertain. A fresh owner token fences out the old claimant. Keys remain in the local
+SQLite database, which must be preserved for retries across restarts. A ledger at its configured
+capacity refuses new keys; it retains old keys for deduplication. Defaults are 10,000 records per
+caller and 100,000 total (`cluster_max_jobs_per_key` and `cluster_max_job_records` under `routing`).
+One gateway manages admission across its configured backend machines. Separate gateways with separate
+state folders cannot deduplicate one another's work.
