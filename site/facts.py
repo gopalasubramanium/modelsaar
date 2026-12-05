@@ -17,19 +17,13 @@ CREATOR_URL = "https://me.sgopala.com"
 PAYPAL_EMAIL = "gopalasubramanium@gmail.com"
 LICENSE = "Apache-2.0"
 STATUS = "public alpha"  # still alpha-classified; the first stable VERSION TAG is STABLE_TAG (the earlier tags RC1_TAG / RC_TAG are GitHub-only pre-releases)
-VERSION_STRING = "0.2.0 (public alpha; version tag v0.2.0)"
-STABLE_TAG = "v0.2.0"  # tag on STABLE_COMMIT; release.yml publishes PyPI + GHCR for it (their state is on the release page, not asserted here)
-STABLE_COMMIT = "31b8dc68de6a5a14b93a959391702920ac423f5d"  # main: merge of PR #26; all checks green; isolated install/upgrade/rollback + live protocol checks on the GX10 ran on this commit (2026-12-05)
-STABLE_RELEASE_URL = "https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0"
-# PyPI distribution of STABLE_TAG. Checked on 2026-12-05 against pypi.org's JSON API: wheel sha256 11da689e…4e541c53 and
-# sdist sha256 49c462cc…aabb1944 equal the digests printed by the build job of release run 47398483224; a fresh
-# `pip install modelsaar==0.2.0` reports `modelsaar 0.2.0`. check_site.py uses PYPI_VERSION for its release-state checks.
-PYPI_VERSION = "0.2.0"
-PYPI_URL = "https://pypi.org/project/modelsaar/0.2.0/"
-
-# The revision the public installer pins. Must be a commit that is PUBLIC on GitHub and whose CI checks
-# passed. Update this together with install.sh after each verified hardening-branch update.
-INSTALL_SHA = "31b8dc68de6a5a14b93a959391702920ac423f5d"  # = STABLE_COMMIT, the commit tagged v0.2.0 (previous pin: cf56cdd3416d8c853b64111b9b40211e5b126031, 0.1.0); build.py embeds it in install.sh
+VERSION_STRING = "0.3.0 (public alpha; version tag v0.3.0)"
+STABLE_TAG = "v0.3.0"
+STABLE_COMMIT = "0a85873ec074bb5eb2c9998f6b602e445d2096ef"
+STABLE_RELEASE_URL = f"{REPO_URL}/releases/tag/{STABLE_TAG}"
+PYPI_VERSION = "0.3.0"
+PYPI_URL = f"https://pypi.org/project/modelsaar/{PYPI_VERSION}/"
+INSTALL_SHA = "0a85873ec074bb5eb2c9998f6b602e445d2096ef"
 INSTALL_BRANCH = "main"
 
 HOSTING_NOTE = ("The site is published as static files from the project repository through GitHub Pages (GitHub, Inc.), whose "

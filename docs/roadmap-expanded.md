@@ -2,9 +2,7 @@
 
 The owner decided on 2026-12-05 to bring the features that 0.2.0 listed as out of scope onto the roadmap.
 Tracking issue: [#32](https://github.com/gopalasubramanium/modelsaar/issues/32). This document gives each
-item a testable outcome, its dependencies and its place in the order. The released baseline stays 0.2.0
-and production keeps running it while this is developed; nothing here is in a published version until a
-release says so.
+item a testable outcome, its dependencies and its place in the order. Version 0.2.0 was the starting point. [Version 0.3.0](releases/v0.3.0.md) ships the features described below.
 
 Status words used below, and nowhere loosely:
 
@@ -22,7 +20,7 @@ These hold for every item, including the ones that used to be "out of scope". An
 built inside them is not built.
 
 1. **Off by default, on by the operator.** Every feature below is inert until a configuration key enables
-   it; a default installation behaves as 0.2.0 does.
+   it; new hosted and lifecycle operations need explicit configuration. The served-context cap and observed memory accounting can change admission; see the [upgrade notes](releases/v0.3.0.md).
 2. **Authentication and caller isolation.** State created through the API (responses, conversations, tool
    results, jobs) belongs to the calling key; another key gets `404`, not `403`.
 3. **No arbitrary command execution.** The gateway runs no shell, no model-written code outside the
@@ -59,7 +57,7 @@ Order of delivery: F1–F4 → E1 → E2 → E4 → E3 → E5 → E7 → E6 → 
 they need the Conversations state and the strictest review; the cluster scheduler is last because it
 needs eviction, downloads and worker identity to exist first.
 
-## Foundations (merged with this change set, unreleased)
+## Foundations shipped in 0.3.0
 
 | | outcome | test |
 |---|---|---|
@@ -70,7 +68,7 @@ needs eviction, downloads and worker identity to exist first.
 
 ## E1 — Image and audio embeddings through Ollama's native API
 
-**Status: merged, unreleased** (fixture-tested and independently exercised on the GX10 with Ollama 0.40.21, including a mixed batch). Operator guide: [pipelines.md](pipelines.md), "Image and audio embeddings through Ollama".
+**Status: shipped in 0.3.0** (fixture-tested and independently exercised on the GX10 with Ollama 0.40.21, including a mixed batch). Operator guide: [pipelines.md](pipelines.md), "Image and audio embeddings through Ollama".
 
 **Why now:** Ollama 0.40.16 accepts `input` maps with `text`, `image` or `audio` on `POST /api/embed`
 (`api/types.go` of that tag; the public endpoint page still describes text only). The owner measured it on
@@ -92,7 +90,7 @@ Ollama's OpenAI-compatible `/v1/embeddings` remains text-only.
 
 ## E2 — Opt-in automatic eviction
 
-**Status: merged, unreleased** (fixture-tested; `tests/test_auto_evict.py`). Operator guide:
+**Status: shipped in 0.3.0** (fixture-tested; `tests/test_auto_evict.py`). Operator guide:
 [lifecycle.md](lifecycle.md), "Opt-in automatic eviction".
 
 * **Depends on:** managed lifecycle (0.2), F1.
@@ -112,7 +110,7 @@ Ollama's OpenAI-compatible `/v1/embeddings` remains text-only.
 
 ## E3 — Opt-in model downloads
 
-**Status: implemented, unreleased** (fixture-tested and exercised on a disposable Ollama 0.40.21 store). Reference:
+**Status: shipped in 0.3.0** (fixture-tested and exercised on a disposable Ollama 0.40.21 store). Reference:
 [lifecycle.md](lifecycle.md), "Opt-in model downloads".
 
 * **Depends on:** managed lifecycle. Separate switch from E2.
@@ -132,7 +130,7 @@ Ollama's OpenAI-compatible `/v1/embeddings` remains text-only.
 
 ## E4 — Conversations API
 
-**Status: merged, unreleased** (fixture-tested; `tests/test_conversations.py`). Reference:
+**Status: shipped in 0.3.0** (fixture-tested; `tests/test_conversations.py`). Reference:
 [protocols.md](protocols.md), "Conversations API".
 
 * **Depends on:** the response store (0.2).
@@ -148,7 +146,7 @@ Ollama's OpenAI-compatible `/v1/embeddings` remains text-only.
 
 ## E5 — Free-text ensembles
 
-**Status: merged, unreleased** (fixture-tested; `tests/test_free_text_ensemble.py`). Reference:
+**Status: shipped in 0.3.0** (fixture-tested; `tests/test_free_text_ensemble.py`). Reference:
 [pipelines.md](pipelines.md), "Free-text ensembles".
 
 * **Depends on:** closed-choice voting and the judge pass (0.2).
@@ -168,7 +166,7 @@ Ollama's OpenAI-compatible `/v1/embeddings` remains text-only.
 
 ## E6 — Hosted tools
 
-**Status: implemented on the development branch**, with fixture and hardware checks. Reference:
+**Status: shipped in 0.3.0**, with fixture and hardware checks. Reference:
 [hosted-tools.md](hosted-tools.md) — configuration, wire format, safety properties, audit.
 
 * **Depends on:** E4.
@@ -192,7 +190,7 @@ Ollama's OpenAI-compatible `/v1/embeddings` remains text-only.
 
 ## E7 — Gateway-side document layout
 
-**Status: both engines implemented for the next release.** See `tests/test_layout_builtin.py` and `tests/test_layout_onnx.py`.
+**Status: both engines shipped in 0.3.0.** See `tests/test_layout_builtin.py` and `tests/test_layout_onnx.py`.
 Reference: [pipelines.md](pipelines.md), "Layout without a service".
 
 * **Depends on:** the OCR layout stage (0.2), which calls a layout service the operator runs.
@@ -210,7 +208,7 @@ Reference: [pipelines.md](pipelines.md), "Layout without a service".
 
 ## E8 — Cluster scheduler
 
-**Placement implemented on the development branch.** `modelsaar lifecycle place` uses verified weights, observed residency and per-pool capacity. [Two physical workers passed the placement and lease check](live-runs/2026-12-05-gateway-capabilities/README.md#capacity-based-placement-on-two-physical-workers). The [cluster job API](lifecycle.md#cluster-inference-jobs) persists ownership and its submission boundary in SQLite. It passed [the two-machine worker-loss and lost-acknowledgement trials](live-runs/2026-12-05-gateway-capabilities/README.md#cluster-job-recovery-on-the-mac-and-gx10).
+**Placement shipped in 0.3.0.** `modelsaar lifecycle place` uses verified weights, observed residency and per-pool capacity. [Two physical workers passed the placement and lease check](live-runs/2026-12-05-gateway-capabilities/README.md#capacity-based-placement-on-two-physical-workers). The [cluster job API](lifecycle.md#cluster-inference-jobs) persists ownership and its submission boundary in SQLite. It passed [the two-machine worker-loss and lost-acknowledgement trials](live-runs/2026-12-05-gateway-capabilities/README.md#cluster-job-recovery-on-the-mac-and-gx10).
 
 * **Depends on:** E2, E3, replica scheduling (0.2; least-loaded routing across two physical hosts was run
   live by the owner on 2026-12-05).
@@ -227,7 +225,7 @@ Reference: [pipelines.md](pipelines.md), "Layout without a service".
   video embedding items to vLLM's chat-style embeddings.
 * **E1** covers image and audio embeddings on Ollama. Video embeddings on Ollama stay unsupported until
   the runtime lists them.
-* **Implemented in development — explicit frame sampling:** an opt-in pipeline (`pipelines.video_frames`) that turns one
+* **Shipped in 0.3.0 — explicit frame sampling:** an opt-in pipeline (`pipelines.video_frames`) that turns one
   inline video into K still images for a vision model, with an optional decoder extra. It is a different
   computation from native video understanding, so it is requested explicitly (`modelsaar.video:
   "frames"`), bounded (duration, K, pixels), and labelled in the response. It is never applied to a request
