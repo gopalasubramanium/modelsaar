@@ -1,0 +1,49 @@
+name: Native CPU inference
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/native-inference.yml'
+      - 'scripts/native_llama_check.py'
+      - 'pyproject.toml'
+permissions:
+  contents: read
+jobs:
+  local-chat:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            asset: win-cpu-x64.zip
+            sha: 1828900b9eb96130717f720291b344f5936c8c233ed94523dd680af0d8140f23
+          - os: ubuntu-24.04
+            asset: ubuntu-x64.tar.gz
+            sha: 8d88cbbc5b1b9aa4071163146145c8099e3fb920c9b95dcb8c2efabc1f3a0bbf
+          - os: macos-15
+            asset: macos-arm64.tar.gz
+            sha: b5bed83367d570b3ba97f44b72c0b7a3a91d1d1200ee6d6036282cf1e4fb6d5d
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Install the candidate wheel
+        shell: bash
+        run: |
+          python -m pip wheel --no-deps --wheel-dir dist .
+          python -m pip install dist/*.whl
+      - name: Verify runtime and weights, then run local inference
+        shell: bash
+        env:
+          ASSET: ${{ matrix.asset }}
+          RUNTIME_SHA: ${{ matrix.sha }}
+        run: |
+          set -eu
+          mkdir native-check
+          cd native-check
+          curl --fail --location --retry 2 --output "$ASSET" "https://github.com/ggml-org/llama.cpp/releases/download/b13002/llama-b13002-bin-$ASSET"
+          curl --fail --location --retry 2 --output model.gguf "https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF/resolve/09816acd5d99df7be770d85ea30822623dab342c/SmolLM2-135M-Instruct-Q8_0.gguf"
+          python ../scripts/native_llama_check.py "$ASSET" "$RUNTIME_SHA" model.gguf
