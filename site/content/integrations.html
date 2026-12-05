@@ -48,9 +48,9 @@
 <section aria-labelledby="notyet-title">
   <h2 id="notyet-title">Not supported</h2>
   <ul>
-    <li>Legacy <code>/v1/completions</code>, the Conversations API, background Responses and hosted tools (explicit <code>501</code> / <code>400</code>).</li>
+    <li>Legacy <code>/v1/completions</code> and background Responses (explicit <code>501</code> / <code>400</code>).</li>
     <li>Multimodal embeddings and video through Ollama (its embed API is text-only and its OpenAI layer documents no video parts); remote media of any kind (never fetched).</li>
-    <li>A layout model inside the gateway (the OCR layout stage calls a service you run), free-text ensembles, a cluster scheduler, automatic model eviction or downloads.</li>
+    <li>Not built yet, and on the <a href="{{ href('/docs/roadmap-expanded/') }}">expanded roadmap</a>: hosted tools, the Conversations API, a layout model inside the gateway (the OCR layout stage calls a service you run), free-text ensembles, a cluster scheduler, opt-in model eviction and downloads.</li>
     <li>Native Windows (use WSL2).</li>
   </ul>
   <p>See the <a href="{{ href('/roadmap/') }}">roadmap</a> for status and <a href="{{ href('/docs/extending/') }}">Extending</a> for how to add a backend or client with its own tests.</p>

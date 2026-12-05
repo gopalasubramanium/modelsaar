@@ -187,8 +187,27 @@ def test_doctor_fails_when_the_runtime_serves_less_than_the_gateway_assumes(olla
     )
     try:
         dep = g.router.registry.get("ollama/m:1b")
-        assert dep.context_length == 32768 and dep.raw_metadata["observed_served_context"] == 8192
+        # The override claims 32768; the runtime serves 8192. Routing follows what is served (a request
+        # sized to the claim would be truncated by the runtime without an error) and keeps the claim visible.
+        assert dep.context_length == 8192 and dep.raw_metadata["observed_served_context"] == 8192
+        assert dep.raw_metadata["configured_context_length"] == 32768
+        assert dep.raw_metadata["num_ctx_source"].startswith("ollama /api/ps (currently loaded): the runtime serves 8192, below the configured 32768")
+        n = len(fake.requests)
+        r = chat(g, "ollama/m:1b", "word " * 6000, max_tokens=64)  # ~10.5k tokens: between the two sizes
+        assert r.status_code == 422 and "context" in r.text and len(fake.requests) == n
         rep = run_doctor_sync(g.gw.cfg, None, Path(g.gw.cfg.config_path))
-        assert any(f.level == "fail" and "serves context 8192" in f.message for f in rep.findings)
+        assert any(f.level == "fail" and "serves context 8192" in f.message and "claims 32768" in f.message for f in rep.findings)
+        # After the model unloads, the same checkpoint stays capped at the last served value (conservative
+        # only: the cap never raises anything) until it is seen loaded again.
+        fake.models["m:1b"].loaded = False
+        g.refresh()
+        dep = g.router.registry.get("ollama/m:1b")
+        assert not dep.loaded and dep.context_length == 8192 and dep.raw_metadata["num_ctx_source"].startswith("capped: last served context")
+        # A served value at or above the claim changes nothing: an operator override is never raised.
+        fake.models["m:1b"].loaded = True
+        fake.ps_context["m:1b"] = 65536
+        g.refresh()
+        dep = g.router.registry.get("ollama/m:1b")
+        assert dep.context_length == 32768 and dep.raw_metadata["num_ctx_source"] == "operator override"
     finally:
         g.gw.stop()

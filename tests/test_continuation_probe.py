@@ -29,7 +29,7 @@ def test_probeable_set_matches_probe_names():
     from modelsaar.probes import PROBE_NAMES
     from modelsaar.routing.eligibility import _PROBEABLE
 
-    assert _PROBEABLE == PROBE_NAMES - {"latency"}
+    assert _PROBEABLE == PROBE_NAMES - {"latency", "token_estimate"}  # the two measurements are not capabilities
     assert "continuation" in PROBE_NAMES
     # The CLI offers exactly the probes that exist: every name the 422 remedy recommends
     # (`modelsaar probe <id> --which <capability>`) must parse, e.g. `--which audio_in`.

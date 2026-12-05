@@ -49,6 +49,24 @@ FORWARDABLE_CHAT_FIELDS = frozenset(
     }
 )
 
+def active_fields(body: dict[str, Any]) -> set[str]:
+    """The request fields that ask for something. A field set to its neutral value asks for nothing, so
+    a backend that cannot honour the field is not a reason to refuse the request: ``null`` anywhere,
+    ``n: 1``, ``logprobs: false`` (and ``top_logprobs`` without ``logprobs: true``), an empty
+    ``logit_bias``, ``modalities: ["text"]``."""
+    out = {k for k, v in body.items() if v is not None}
+    if body.get("n") == 1:
+        out.discard("n")
+    if body.get("logprobs") is not True:
+        out.discard("logprobs")
+        out.discard("top_logprobs")
+    if body.get("logit_bias") == {}:
+        out.discard("logit_bias")
+    if body.get("modalities") == ["text"]:
+        out.discard("modalities")
+    return out
+
+
 # Fields that are ModelSaar-specific and must never be forwarded.
 MODELSAAR_FIELDS = frozenset({"modelsaar"})
 

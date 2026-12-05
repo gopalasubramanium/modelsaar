@@ -5,15 +5,28 @@ Discovery uses Ollama's native API for truthful metadata (``/api/tags``,
 Ollama's OpenAI-compatible endpoints so tool semantics are preserved exactly
 as Ollama implements them.
 
-Documented limits of Ollama's OpenAI layer that this adapter enforces
-(source: https://docs.ollama.com/api/openai-compatibility, checked 2026-10-11):
-``tool_choice``, ``logit_bias``, ``n``, ``logprobs`` are not supported, and
-image inputs must be base64 data URLs (remote image URLs are not fetched).
+Request fields on Ollama's OpenAI layer follow positive evidence only
+(https://docs.ollama.com/api/openai-compatibility, checked 2026-12-05):
+
+* documented as supported and forwarded: ``messages`` (text, base64 images), ``tools``, ``response_format``,
+  ``stream``, ``stream_options.include_usage``, ``temperature``, ``top_p``, ``max_tokens``, ``stop``, ``seed``,
+  ``frequency_penalty``, ``presence_penalty``, ``reasoning_effort``;
+* documented as unsupported: ``tool_choice``, ``logit_bias``, ``user``, ``n``, image URLs, and the feature
+  "Logprobs";
+* measured against the documentation: ``logprobs`` / ``top_logprobs`` are honoured by Ollama 0.40.16
+  (owner's GX10, 2026-12-05, streamed and non-streamed; the translation is in ``openai/openai.go`` of that
+  tag). They are forwarded only to a runtime whose reported version is at least the measured one; an older
+  or unreadable version keeps the documented exclusion;
+* not listed at all (``max_completion_tokens``, ``parallel_tool_calls``, ``modalities``, ``audio``,
+  ``prediction``, ``web_search_options`` ...): never forwarded as they are — translated to a documented
+  field where the meaning is the same, dropped with a recorded note where the field asks for nothing the
+  answer depends on, and refused otherwise. ``OLLAMA_FIELD_POLICY`` is the whole table.
 """
 
 from __future__ import annotations
 
 import hashlib
+import math
 import re
 import time
 from typing import Any
@@ -25,15 +38,88 @@ from .base import AdapterError, BaseAdapter, UpstreamResponse
 
 _CLOUD_NAME = re.compile(r"(:cloud$|-cloud$|-cloud:)")
 
-# Ollama does not expose the server's default context length through the
-# API for unloaded models. This is Ollama's documented default when neither
-# the Modelfile nor OLLAMA_CONTEXT_LENGTH sets one (assumption; see docs/).
+# Ollama does not expose the server's default context length through the API for a model that is not
+# loaded. Its documented default depends on the machine (docs.ollama.com/context-length, checked
+# 2026-12-05): 4k below 24 GiB of VRAM, 32k from 24 to 48 GiB, 256k from 48 GiB, unless
+# OLLAMA_CONTEXT_LENGTH, the app setting or a Modelfile num_ctx says otherwise. The gateway cannot see
+# which applies, so it assumes the smallest documented default: never more than the runtime serves.
 OLLAMA_ASSUMED_DEFAULT_NUM_CTX = 4096
+
+
+PS_MEMORY_SOURCE = "ollama /api/ps"
+
+# First Ollama version on which a behaviour that the public documentation does not (yet) list was measured.
+# A runtime reporting an older, pre-release or unreadable version is treated as the documentation describes.
+OLLAMA_MEASURED_SINCE: dict[str, tuple[int, int, int]] = {
+    "logprobs": (0, 40, 16),  # chat logprobs + top_logprobs, streamed and non-streamed (issue #32, 2026-12-05)
+}
+
+# Every chat field the gateway accepts, and what the Ollama path does with it.
+#   forward    documented as supported: sent unchanged
+#   translate  not documented under this name; sent as the documented field with the same meaning
+#   measured   forwarded only to a runtime at or above OLLAMA_MEASURED_SINCE[<key>]; refused otherwise
+#   drop       asks for nothing the answer depends on: not sent, noted in the decision record
+#   consume    a gateway-level field: used by the gateway, never sent
+#   refuse     cannot be honoured: a request that actively uses it is not routed here
+#   special    tool_choice (auto/none are expressible, required/named are refused) and model
+OLLAMA_FIELD_POLICY: dict[str, str] = {
+    "model": "special", "tool_choice": "special",
+    "messages": "forward", "tools": "forward", "response_format": "forward", "stream": "forward", "stream_options": "forward",
+    "temperature": "forward", "top_p": "forward", "max_tokens": "forward", "stop": "forward", "presence_penalty": "forward",
+    "frequency_penalty": "forward", "seed": "forward", "reasoning_effort": "forward",
+    "max_completion_tokens": "translate",
+    "logprobs": "measured", "top_logprobs": "measured",
+    "user": "drop", "metadata": "drop", "store": "drop", "prompt_cache_key": "drop", "service_tier": "drop",
+    "prediction": "drop", "parallel_tool_calls": "drop",
+    "modelsaar": "consume", "session_id": "consume", "cache_prompt": "consume",
+    "logit_bias": "refuse", "n": "refuse", "modalities": "refuse", "audio": "refuse", "web_search_options": "refuse",
+}
+_DROP_NOTES = {
+    "prediction": "prediction is a latency hint that Ollama's OpenAI layer does not document; not forwarded (the answer does not depend on it)",
+    "parallel_tool_calls": (
+        "parallel_tool_calls is not a documented field of Ollama's OpenAI layer; not forwarded (true is routed only to a "
+        "deployment whose parallel tool calls were probed; false cannot be enforced by this runtime)"
+    ),
+}
+
+
+def version_tuple(version: str) -> tuple[int, int, int] | None:
+    """``"0.40.16"`` -> ``(0, 40, 16)``. Anything that is not exactly three dot-separated numbers — a
+    pre-release (``0.41.0-rc1``), a build suffix, an empty string — is None: not a version a measurement
+    can be tied to."""
+    m = re.fullmatch(r"(\d{1,4})\.(\d{1,4})\.(\d{1,4})", (version or "").strip())
+    return (int(m.group(1)), int(m.group(2)), int(m.group(3))) if m else None
+
+
+def memory_observation(entry: dict[str, Any]) -> dict[str, Any]:
+    """One /api/ps entry as a memory observation. Documented fields (docs.ollama.com/api/ps, checked
+    2026-12-05): ``size`` "Size of the model in bytes" — for a running model this is what the loaded model
+    occupies in total, GPU and CPU together, including the allocation for ``context_length``; ``size_vram``
+    "VRAM usage in bytes" — the part of it in GPU memory (`ollama ps` derives its CPU/GPU split from the two).
+    Values that are not non-negative numbers are dropped rather than guessed."""
+    def num(v: Any) -> int | None:
+        return int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v >= 0 else None
+
+    size, vram = num(entry.get("size")), num(entry.get("size_vram"))
+    if size is not None and size == 0:
+        size = None  # a running model occupying nothing is not an observation
+    if size is not None and vram is not None and vram > size:
+        vram = size  # the GPU share cannot exceed the whole
+    out: dict[str, Any] = {"source": PS_MEMORY_SOURCE, "observed_at": time.time()}
+    if size is not None:
+        out["size"] = size
+    if vram is not None:
+        out["size_vram"] = vram
+    lc = entry.get("context_length")
+    if isinstance(lc, int) and not isinstance(lc, bool) and lc > 0:
+        out["context_length"] = lc
+    return out if ("size" in out or "size_vram" in out) else {}
 
 
 class OllamaAdapter(BaseAdapter):
     type_name = "ollama"
     reports_residency = True  # /api/ps is a real observation of resident models
+    reports_resident_memory = True  # ... and of what each one occupies (size, size_vram)
     adapter_capabilities = {
         # Ollama's OpenAI-compatible layer documents no video content parts (checked 2026-12-05).
         "video_in": "unsupported",
@@ -59,6 +145,8 @@ class OllamaAdapter(BaseAdapter):
         self.last_residency_observation_ok = True
         out: dict[str, dict[str, Any]] = {}
         for m in ps.get("models", []) or []:
+            if not isinstance(m, dict):
+                continue
             name = m.get("name") or m.get("model")
             if name:
                 out[name] = {
@@ -67,6 +155,7 @@ class OllamaAdapter(BaseAdapter):
                     "expires_at": m.get("expires_at"),
                     "context_length": m.get("context_length"),
                 }
+        self.last_loaded = out
         return out
 
     async def discover(self) -> list[Deployment]:
@@ -122,6 +211,7 @@ class OllamaAdapter(BaseAdapter):
             if name in loaded:
                 dep.loaded = True
                 dep.loaded_observed_at = time.time()
+                dep.memory_observation = memory_observation(loaded[name])
                 lc = loaded[name].get("context_length")
                 if isinstance(lc, int) and lc > 0:
                     dep.raw_metadata["observed_served_context"] = lc
@@ -169,8 +259,10 @@ class OllamaAdapter(BaseAdapter):
         else:
             dep.context_length = min(trained_ctx, OLLAMA_ASSUMED_DEFAULT_NUM_CTX) if trained_ctx else OLLAMA_ASSUMED_DEFAULT_NUM_CTX
             dep.raw_metadata["num_ctx_source"] = (
-                f"assumed Ollama default ({OLLAMA_ASSUMED_DEFAULT_NUM_CTX}); set num_ctx in the Modelfile, "
-                "OLLAMA_CONTEXT_LENGTH, or an operator override to change"
+                f"assumed Ollama default ({OLLAMA_ASSUMED_DEFAULT_NUM_CTX}: the smallest of Ollama's documented "
+                "memory-dependent defaults, because the server's actual default is not exposed for an unloaded model); "
+                "it is replaced by the served value while the model is loaded (/api/ps) — or declare "
+                "backends[].default_context_length, set num_ctx in the Modelfile, or add an operator override"
             )
         if "embedding" in caps_list:
             # Projected encoders expose both the internal width and the returned vector width.
@@ -239,8 +331,16 @@ class OllamaAdapter(BaseAdapter):
     async def unload_model(self, dep: Deployment, timeout: float) -> None:
         await self._lifecycle_call(dep, {"keep_alive": 0}, timeout)
 
+    def measured(self, behaviour: str) -> bool:
+        """Whether this runtime's reported version is at least the one ``behaviour`` was measured on."""
+        v, since = version_tuple(self.runtime_version), OLLAMA_MEASURED_SINCE.get(behaviour)
+        return v is not None and since is not None and v >= since
+
     def unsupported_fields(self) -> frozenset[str]:
-        return frozenset({"logit_bias", "logprobs", "top_logprobs", "n"})
+        refused = {k for k, v in OLLAMA_FIELD_POLICY.items() if v == "refuse"}
+        if not self.measured("logprobs"):
+            refused |= {"logprobs", "top_logprobs"}
+        return frozenset(refused)
 
     def translate_chat_body(self, body: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
         """Typed, allow-listed translation. Returns (body, notes)."""
@@ -262,14 +362,30 @@ class OllamaAdapter(BaseAdapter):
                     status=400,
                     kind="unsupported_semantics",
                 )
-        for k in ("user", "metadata", "store", "prompt_cache_key", "service_tier", "modelsaar"):
-            if k in out:
+        if "max_completion_tokens" in out:
+            mct = out.pop("max_completion_tokens")
+            if mct is not None:
+                # The same bound under the name Ollama documents (it limits all generated tokens, thinking
+                # included, which is what max_completion_tokens means). It wins over a deprecated max_tokens.
+                out["max_tokens"] = mct
+                notes.append("max_completion_tokens sent as max_tokens (the field Ollama's OpenAI layer documents; same meaning)")
+        for k, policy in OLLAMA_FIELD_POLICY.items():
+            if k not in out:
+                continue
+            if policy == "drop":
                 out.pop(k)
-                notes.append(f"non-semantic field {k} not forwarded")
-        for k in ("session_id", "cache_prompt"):
-            if k in out:
+                notes.append(_DROP_NOTES.get(k) or f"non-semantic field {k} not forwarded")
+            elif policy == "consume":
                 out.pop(k)
-                notes.append(f"client-compatibility field {k} consumed by the gateway; not forwarded")
+                if k != "modelsaar":
+                    notes.append(f"client-compatibility field {k} consumed by the gateway; not forwarded")
+            elif policy == "refuse" or (policy == "measured" and not self.measured("logprobs")):
+                # Reached only with a neutral value (n: 1, logprobs: false, modalities: ["text"], null ...):
+                # the router refuses a request that actively uses the field before any dispatch.
+                out.pop(k)
+                notes.append(f"{k} carries its neutral value; not forwarded (this runtime cannot honour the field)")
+            elif policy == "measured" and out.get("logprobs") is not True:
+                out.pop(k)  # logprobs: false / a stray top_logprobs: nothing is being asked for
         return out, notes
 
     async def chat(self, dep: Deployment, body: dict[str, Any], stream: bool, timeout: float | None = None):

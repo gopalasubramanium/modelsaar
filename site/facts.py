@@ -89,7 +89,7 @@ class _Counts(dict):
     __getattr__ = dict.__getitem__
 
 
-TEST_COUNTS = _Counts(total=408, reviewer=29, sandbox=6)  # pytest --collect-only -m 'not live' at the built revision (roadmap/v0.2: protocols, tokenization, lifecycle, pipelines, cascades, learning, judge, response store, ensembles, replica scheduling, video, OCR layout; 2026-12-05)
+TEST_COUNTS = _Counts(total=446, reviewer=29, sandbox=7)  # Non-live tests collected at the built revision.
 
 
 # ---- support matrix: one row per claim, with the kind of evidence behind it ------------------------

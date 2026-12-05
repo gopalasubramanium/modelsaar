@@ -1392,7 +1392,7 @@ async def admin_probe(request: Request) -> Response:
     except AdmissionRejected as e:
         return _json(e.status, error_body(e.message, code="admission_rejected"), {"Retry-After": "2"})
     try:
-        rep = await run_probes(router.adapters[dep.backend_id], dep, state.store, which, timeout=timeout)
+        rep = await run_probes(router.adapters[dep.backend_id], dep, state.store, which, timeout=timeout, token_cfg=state.cfg.routing.token_estimate)
     except BaseException:
         await reservation.release()
         raise

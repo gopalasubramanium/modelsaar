@@ -260,7 +260,7 @@ def _probe_offline(cfg: Config, args: argparse.Namespace) -> None:
             # The offline path still respects this process's own admission (pool memory budget, slots).
             reservation = await r.admission.acquire(d, timeout=None)
             try:
-                rep = await run_probes(r.adapters[d.backend_id], d, store, args.which or None, timeout=args.timeout)
+                rep = await run_probes(r.adapters[d.backend_id], d, store, args.which or None, timeout=args.timeout, token_cfg=cfg.routing.token_estimate)
             except BaseException:
                 await reservation.release()
                 raise
@@ -629,6 +629,37 @@ def cmd_eval(args: argparse.Namespace) -> None:
     run_eval_cli(args)
 
 
+def cmd_sandbox(args: argparse.Namespace) -> None:
+    """Verify the code-evaluation sandbox on this host. Exit 0 only when a backend exists and every
+    isolation check passed; nothing is installed or pulled."""
+    from .evaluation.isolation_check import format_report, run_checks
+
+    rep = run_checks()
+    print(json.dumps(rep, indent=2) if args.json else format_report(rep))
+    sys.exit(0 if rep["ok"] else (2 if rep["backend"] is None else 1))
+
+
+def cmd_measurements(args: argparse.Namespace) -> None:
+    """Show which quality evidence routing uses per deployment and task (no inference)."""
+    from .evaluation.coverage import coverage, format_coverage
+    from .routing.router import Router
+    from .store import Store
+
+    cfg = _load(args)
+
+    async def _run() -> dict:
+        db = cfg.resolve(cfg.server.state_db)
+        r = Router(cfg, Store(db) if db.exists() else None)
+        try:
+            await r.refresh()
+            return coverage(r.registry.all())
+        finally:
+            await r.aclose()
+
+    rep = asyncio.run(_run())
+    print(json.dumps(rep, indent=2) if args.json else format_coverage(rep))
+
+
 def cmd_demo(args: argparse.Namespace) -> None:
     """Start a SIMULATED backend plus a gateway so the UX can be tried without models."""
     import tempfile
@@ -859,6 +890,15 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--resume", action="store_true", help="skip tasks already recorded in the checkpoint file")
     s.add_argument("--allow-concurrent", action="store_true", help="live mode: run even if a gateway/other process listens on the configured port")
     s.set_defaults(fn=cmd_eval)
+
+    s = sub.add_parser("sandbox", help="verify that model-written code can only run isolated on this host (used by eval code tasks)")
+    s.add_argument("action", choices=["check"])
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(fn=cmd_sandbox)
+
+    s = sub.add_parser("measurements", help="show which quality evidence routing uses per deployment and task (measured, prior or none)")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(fn=cmd_measurements)
 
     s = sub.add_parser("demo", help="start a SIMULATED backend + gateway to try the UX without models")
     s.add_argument("--port", type=int, default=0)

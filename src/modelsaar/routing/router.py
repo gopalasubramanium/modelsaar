@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 from ..adapters import ADAPTER_TYPES, BaseAdapter
 from ..catalogue import apply_catalogue, load_catalogue
 from ..config import Config
+from ..protocol.openai import active_fields
 from ..registry import Deployment, Measurement, Registry, merge_capabilities
 from ..store import Store
 from .admission import Admission, AdmissionRejected
@@ -104,13 +105,17 @@ class Router:
                 # A failed residency query must not turn a known-loaded model into "unloaded":
                 # carry the previous observation forward until the runtime answers again.
                 a = self.adapters.get(d.backend_id)
+                prev = self.registry.get(d.id)
                 if a is not None and getattr(a, "reports_residency", False) and a.last_residency_observation_ok is False:
-                    prev = self.registry.get(d.id)
                     if prev is not None:
                         d.loaded = prev.loaded
                         d.loaded_observed_at = prev.loaded_observed_at
+                self._memory_observation_memory(d, prev)
+                self._cap_context_to_observation(d)
             self.registry.replace(deps)
             self.last_refresh_error = "; ".join(errors)
+            for bid, a in self.adapters.items():
+                self._note_unattributed(bid, a, a.last_loaded if a.last_residency_observation_ok else None)
             self._reconcile_residency(errors)
 
     def _reconcile_residency(self, errors: list[str] | None = None) -> None:
@@ -174,7 +179,83 @@ class Router:
             d.measurements[m["task"]] = Measurement(**m)
         self.learning.apply(d)
 
+    def _memory_observation_memory(self, d: Deployment, prev: Deployment | None = None) -> None:
+        """Keep what the runtime reported for a resident model as the *last* observation of this checkpoint
+        (same fingerprint), in the process and in the state DB, so that a model that is not resident —
+        after an unload, a failed residency query or a gateway restart — is not counted below what it was
+        last seen to occupy. Numbers only (bytes, context length, a timestamp); never obtained by loading."""
+        key = f"resident_mem:{d.id}:{d.fingerprint}"
+        if d.memory_observation:
+            if self.store and d.loaded:
+                o = d.memory_observation
+                self.store.set_meta(key, json.dumps({k: o[k] for k in ("size", "size_vram", "context_length", "observed_at", "source") if k in o}))
+            return
+        if prev is not None and prev.fingerprint == d.fingerprint and prev.memory_observation:
+            d.memory_observation = dict(prev.memory_observation)
+            return
+        if not self.store:
+            return
+        raw = self.store.get_meta(key)
+        if not raw:
+            return
+        try:
+            o = json.loads(raw)
+        except ValueError:
+            return
+        if isinstance(o, dict) and (isinstance(o.get("size"), (int, float)) or isinstance(o.get("size_vram"), (int, float))):
+            d.memory_observation = o
+
+    def _note_unattributed(self, bid: str, adapter: BaseAdapter, loaded: dict[str, dict[str, Any]] | None) -> None:
+        """Tell admission which resident models of a backend match no registry deployment (only for
+        runtimes whose residency listing carries memory figures). ``None`` = no observation: nothing changes."""
+        if not getattr(adapter, "reports_resident_memory", False) or loaded is None:
+            return
+        from ..adapters.ollama import memory_observation
+
+        known = {d.model for d in self.registry.by_backend(bid)}
+        extra = {name: memory_observation(info) for name, info in loaded.items() if name not in known}
+        self.admission.observe_unattributed(bid, adapter.endpoint, extra)
+
     _PS_SOURCE = "ollama /api/ps (currently loaded)"
+
+    def _cap_context_to_observation(self, d: Deployment) -> None:
+        """A configured context (Modelfile ``num_ctx``, a declared backend default, an operator override) is a
+        claim; ``/api/ps`` is what the runtime serves. When the runtime reports *less* than the claim, routing
+        uses the smaller figure — while the model is resident and, for the same checkpoint, afterwards (the
+        last such observation is kept in the state DB) — because a request sized to the claim would be
+        truncated by the runtime without an error. The cap only ever lowers; a larger observation never
+        raises a configured value (that stays the job of the opt-in ``remember_served_context``).
+        ``doctor`` keeps reporting the mismatch so the declaration gets fixed."""
+        if d.backend_type != "ollama" or not d.context_length:
+            return
+        key = f"served_ctx_cap:{d.id}:{d.fingerprint}"
+        obs = d.raw_metadata.get("observed_served_context") if d.loaded else None
+        src = str(d.raw_metadata.get("num_ctx_source") or "configured")
+        if isinstance(obs, int) and obs > 0:
+            if self.store:
+                self.store.set_meta(key, f"{obs}|{time.time():.0f}")
+            if obs < d.context_length:
+                d.raw_metadata["configured_context_length"] = d.context_length
+                d.raw_metadata["configured_context_source"] = src
+                d.raw_metadata["num_ctx_source"] = f"{self._PS_SOURCE}: the runtime serves {obs}, below the configured {d.context_length} ({src[:80]})"
+                d.context_length = obs
+            return
+        raw = self.store.get_meta(key) if self.store else None
+        if not raw:
+            return
+        try:
+            ctx, at = int(raw.split("|", 1)[0]), float(raw.split("|", 1)[1])
+        except (ValueError, IndexError):
+            return
+        if 0 < ctx < d.context_length:
+            d.raw_metadata["configured_context_length"] = d.context_length
+            d.raw_metadata["configured_context_source"] = src
+            d.raw_metadata["num_ctx_source"] = (
+                f"capped: last served context observed via ollama /api/ps was {ctx} "
+                f"({time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(at))}), below the configured {d.context_length} ({src[:80]}); "
+                "re-checked the next time the model is loaded"
+            )
+            d.context_length = ctx
 
     def _served_context_memory(self, d: Deployment) -> None:
         """Ollama reports the served context only while a model is loaded. Every observation is recorded
@@ -220,16 +301,26 @@ class Router:
                 d.loaded = d.model in loaded
                 if d.loaded:
                     d.loaded_observed_at = time.time()
+                    if getattr(a, "reports_resident_memory", False):
+                        from ..adapters.ollama import memory_observation
+
+                        obs = memory_observation(loaded.get(d.model) or {})
+                        if obs:
+                            d.memory_observation = obs
+                            self._memory_observation_memory(d)
                     # The served context is observable only now: pick it up on the cheap residency refresh
                     # too (not only on full discovery), unless a Modelfile or the operator fixed it.
                     lc = (loaded.get(d.model) or {}).get("context_length")
                     src = str(d.raw_metadata.get("num_ctx_source") or "")
                     if d.backend_type == "ollama" and isinstance(lc, int) and lc > 0:
                         d.raw_metadata["observed_served_context"] = lc
-                        if src != "modelfile" and not src.startswith("operator"):
+                        if src != "modelfile" and not src.startswith("operator") and not src.startswith(self._PS_SOURCE + ":") and not src.startswith("capped"):
                             d.context_length = lc
                             d.raw_metadata["num_ctx_source"] = self._PS_SOURCE
                             self._served_context_memory(d)
+                        else:
+                            self._cap_context_to_observation(d)
+            self._note_unattributed(bid, a, loaded)
         self._reconcile_residency()
 
     # ------------------------------------------------------------------ #
@@ -345,7 +436,7 @@ class Router:
 
         thinking_possible = any(d.cap("thinking") == "supported" for d in self.registry.all())
         req = analyze_chat(body, self.cfg.routing.token_estimate, thinking_possible)
-        request_fields = set(body.keys())
+        request_fields = active_fields(body)
         requested_choices = body.get("n") or 1
 
         def feasible(dep: Deployment) -> str | None:
@@ -504,7 +595,12 @@ class Router:
         for c in cands:
             mv = self.admission.memory_view(c.deployment)
             if mv is not None:
-                c.notes.append(f"memory: pool {mv['pool']} ~{mv['estimated_gb']}/{mv['memory_gb']} GB with this deployment (weights-only estimates)")
+                own = mv["sources"].get(c.deployment.id) or {}
+                c.notes.append(
+                    f"memory: pool {mv['pool']} ({mv['kind']}) ~{mv['estimated_gb']}/{mv['memory_gb']} GB with this deployment "
+                    f"[{own.get('gb')} GB, {own.get('source') or 'unknown'}]"
+                    + (f"; {len(mv['unattributed'])} resident model(s) outside the registry counted" if mv["unattributed"] else "")
+                )
                 if c.deployment.id in mv["unknown"]:
                     c.notes.append("memory estimate unknown for this deployment (admitted under unknown_memory_policy=allow)")
         dec.candidates = [c.as_dict() for c in cands]

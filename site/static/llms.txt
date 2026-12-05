@@ -32,6 +32,7 @@ ModelSaar is Apache-2.0-licensed open source (https://github.com/gopalasubramani
 - [Cascades and adaptive learning](https://modelsaar.com/docs/cascades-and-learning/): Configure optional routing policies and review their activation and rollback rules.
 - [Roadmap acceptance and live coverage](https://modelsaar.com/docs/roadmap-matrix/): Implementation and verification status for the gateway, client protocols, release artifacts and production rollout.
 - [Release notes: 0.2.0](https://modelsaar.com/docs/releases/v0.2.0/): What ModelSaar 0.2.0 adds, how to upgrade and roll back, and what was and was not verified.
+- [Expanded roadmap](https://modelsaar.com/docs/roadmap-expanded/): The features 0.2.0 listed as out of scope, now planned: testable outcomes, dependencies and order, and what does not change.
 - [Roadmap (repository)](https://modelsaar.com/docs/roadmap-detail/): Planned work as recorded in the repository.
 - [Plan: Measured Routing Quality](https://modelsaar.com/docs/plans/measured-routing-quality/): The measured-routing milestone, completed in October 2026: the current revision's routing evaluated on the GX10 with separate calibration and held-out splits and fixed-model, rule, random and oracle baselines; the optional classifier comparison was run once on 2026-10-25 — the tested configuration failed its timeout criteria and stays off (not a causal on-versus-off result).
 - [Release process and readiness](https://modelsaar.com/docs/release/): How releases are built, published, verified and rolled back.

@@ -93,6 +93,13 @@ class ResourcePool(StrictModel):
     # keep the assumption indefinitely unless this TTL (seconds) is set; this is the conservative
     # choice because the gateway cannot see when such a runtime evicts a model.
     assumed_residency_ttl_s: float | None = None
+    # Where the per-model figure comes from. "observed" (default): a resident model is counted at what
+    # the runtime reports for it (Ollama /api/ps — `size` for unified pools, `size_vram` for gpu pools,
+    # `size - size_vram` for cpu pools), which includes the context allocation that a weights-file estimate
+    # cannot know; a model that is not resident is counted at the larger of its static estimate and its
+    # last observation; resident models the registry does not know are counted too. "estimate": static
+    # estimates only (the behaviour up to 0.2.0). The gateway never loads a model to measure it.
+    memory_evidence: Literal["observed", "estimate"] = "observed"
 
 
 class LifecycleConfig(StrictModel):

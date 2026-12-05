@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from ..config import AliasConfig, SecurityConfig
 from ..registry import Deployment
 from .requirements import Requirements
+from .tokens import calibration_factor
 
 
 @dataclass
@@ -27,7 +29,7 @@ class EligibilityResult:
 
 
 # Capabilities a live probe can establish (``modelsaar probe <deployment> --which <capability>``). Kept in
-# step with ``probes.PROBE_NAMES`` minus the latency measurement (checked by a unit test); the remedy text
+# step with ``probes.PROBE_NAMES`` minus the two measurements, latency and token_estimate (checked by a unit test); the remedy text
 # must never point at a probe that does not exist.
 _PROBEABLE = frozenset({"streaming", "tools", "parallel_tools", "json_object", "json_schema", "vision", "continuation", "audio_in"})
 
@@ -73,6 +75,13 @@ def filter_deployments(
         if exact_input_tokens and dep.id in exact_input_tokens:
             input_tokens = exact_input_tokens[dep.id]
             method = (exact_labels or {}).get(dep.id) or f"tokenize:{dep.backend_id}+template-estimate"
+        elif req.tokens:
+            # No tokenizer for this deployment: if the operator's calibration probe found the runtime
+            # counting more tokens than the estimate, the estimate is raised by that measured ratio.
+            factor = calibration_factor(dep.measurements, req.tokens.key)
+            if factor > 1.0:
+                input_tokens = math.ceil(input_tokens * factor)
+                method = f"{method} x{factor:.2f} (calibrated on this deployment's usage.prompt_tokens)"
         if req.tokens:
             total_tokens = input_tokens + req.tokens.output_allowance
             if dep.cap("thinking") == "supported":

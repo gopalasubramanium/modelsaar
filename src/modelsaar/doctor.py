@@ -191,15 +191,60 @@ async def run_doctor(cfg: Config | None, cfg_error: str | None, path: Path) -> D
                     f"served context length {d.context_length} is {src}",
                     "it is re-verified the next time the model is observed loaded; disable backends[].remember_served_context if the runtime's context settings change",
                 )
-            obs = d.raw_metadata.get("observed_served_context")
-            if isinstance(obs, int) and d.context_length and obs < d.context_length:
+            configured = d.raw_metadata.get("configured_context_length")
+            if isinstance(configured, int) and d.context_length and d.context_length < configured:
                 rep.add(
                     "fail",
                     f"deployment:{d.id}",
-                    f"the runtime serves context {obs} (ollama /api/ps) but the gateway is configured to assume {d.context_length} ({src}): "
-                    "requests between the two sizes would be truncated by the runtime",
-                    "lower the declared/override context_length to the served value, or raise num_ctx on the runtime",
+                    f"the runtime serves context {d.context_length} (ollama /api/ps) but the configuration claims {configured} "
+                    f"({d.raw_metadata.get('configured_context_source', '')[:80]}): the gateway routes by the served value so nothing is "
+                    "truncated, but the declaration is wrong",
+                    "lower the declared/override context_length (or the Modelfile num_ctx) to the served value, or raise the context on the runtime",
                 )
+    # Pool memory budgets: which evidence is in force, and where the static estimates are off.
+    for p in cfg.resource_pools:
+        if p.memory_gb is None:
+            continue
+        members = [d for d in deps if d.resource_pool == p.id]
+        resident = [d for d in members if d.loaded]
+        if p.memory_evidence != "observed":
+            rep.add("warn", f"pool:{p.id}", "memory_evidence: estimate — resident models are counted at static (weights-only) estimates, which do not include the context allocation", "set memory_evidence: observed (the default) unless you rely on the 0.2.0 behaviour")
+            continue
+        total = 0.0
+        for d in resident:
+            gb, source = d.pool_memory(p.kind, p.memory_evidence)
+            total += gb or 0.0
+            obs = d.observed_memory_gb(p.kind)
+            est = d.memory_gb_estimate
+            if obs is not None and est is not None and obs > est * 1.1 and obs - est > 0.25 and not (d.memory_estimate_provenance or "").startswith("operator"):
+                rep.add(
+                    "warn",
+                    f"deployment:{d.id}",
+                    f"resident at {obs} GB by the runtime's report (context {d.memory_observation.get('context_length', '?')}) against a static estimate of {est} GB: "
+                    "the estimate does not include the context allocation. The observation is used while the model is resident and as its cold figure afterwards",
+                    "",
+                )
+            o = d.memory_observation
+            if p.kind == "gpu" and isinstance(o.get("size"), int) and isinstance(o.get("size_vram"), int) and o["size_vram"] < o["size"]:
+                rep.add(
+                    "warn",
+                    f"deployment:{d.id}",
+                    f"{round((o['size'] - o['size_vram']) / 1e9, 2)} GB of this model is outside GPU memory (CPU offload); pool {p.id} is kind gpu and counts only the GPU share",
+                    "lower the context or use a smaller model if full GPU placement is expected",
+                )
+        view = router.admission.stats().get(f"pool:{p.id}", {})
+        extra = view.get("memory_unattributed") or []
+        if extra:
+            rep.add(
+                "warn",
+                f"pool:{p.id}",
+                "resident on the runtime but not a registry deployment (still counted against the budget): " + ", ".join(f"{u['backend']}/{u['model']}" for u in extra),
+                "they were loaded outside the gateway; `ollama stop <model>` frees the memory",
+            )
+        if not any(getattr(router.adapters.get(d.backend_id), "reports_resident_memory", False) for d in members):
+            rep.add("warn", f"pool:{p.id}", "no backend in this pool reports resident memory; the budget rests on static estimates and declared values", "declare memory_gb_estimate per model for runtimes other than Ollama")
+        else:
+            rep.add("ok", f"pool:{p.id}", f"memory budget {p.memory_gb} GB ({p.kind}): {len(resident)} resident model(s) counted at {round(total, 2)} GB from the runtime's own report")
     cl = cfg.routing.classifier
     if cl.enabled:
         cd = router.registry.get(f"{cl.backend}/{cl.model}")
