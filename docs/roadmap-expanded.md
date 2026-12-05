@@ -168,7 +168,7 @@ Ollama's OpenAI-compatible `/v1/embeddings` remains text-only.
 
 ## E6 — Hosted tools
 
-**Status: in review** (fixture-tested with a scripted model; `tests/test_hosted_tools.py`). Reference:
+**Status: implemented on the development branch**, with fixture and hardware checks. Reference:
 [hosted-tools.md](hosted-tools.md) — configuration, wire format, safety properties, audit.
 
 * **Depends on:** E4.
@@ -183,13 +183,12 @@ Ollama's OpenAI-compatible `/v1/embeddings` remains text-only.
   per-key tool allow-lists.
 * **Outcome:** a Responses request naming a catalogued tool runs the loop to a final answer with an
   auditable trace; an uncatalogued tool → `400`; a tool host off the allow-list cannot be reached; a
-  step-limit overrun ends with `incomplete`. — done, on fixtures.
+  step-limit overrun ends with `incomplete`.
 * **As built:** the loop is non-streamed internally (a stream reports each step; a turn's text is one
   delta); caller-executed `function` tools keep working in the same request; hosted items replay in
   `input`, stored responses and conversations; MCP is Streamable HTTP on loopback only (no stdio: the
   gateway starts no processes); documents are registered as text by the administrator.
-* **Not yet measured:** a real model running a loop; retrieval quality of `file_search` (the fixture
-  embedding model hashes its input); a third-party MCP server.
+* **Hardware evidence:** [real model, embeddings, HTTP, MCP and a streamed SDK call](live-runs/2026-12-05-gateway-capabilities/README.md#hosted-tools-through-the-responses-api). Retrieval quality on a representative collection remains unmeasured.
 
 ## E7 — Gateway-side document layout
 

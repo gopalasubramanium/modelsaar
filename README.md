@@ -278,7 +278,7 @@ which of them the owner has also run on real models.
 Also built after 0.2.0, off by default: [hosted tools](docs/hosted-tools.md) on the Responses API — a
 catalogue the operator declares (document search over registered text, fixed HTTP calls on allow-listed
 hosts, tools of MCP servers on loopback addresses) with per-key allowlists, hard limits and an audit.
-Fixture-tested with a scripted model; no real model has run a tool loop yet.
+[Live checks](docs/live-runs/2026-12-05-gateway-capabilities/README.md#hosted-tools-through-the-responses-api) cover a real model using all three tool types and a streamed file search through the OpenAI SDK.
 
 **Not built, and not planned as such:** a code interpreter, a shell, computer use, image generation and
 open web search. [docs/roadmap-expanded.md](docs/roadmap-expanded.md) records what each expanded-roadmap

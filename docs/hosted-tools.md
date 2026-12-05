@@ -114,6 +114,9 @@ The 12-character *audit id* is the caller id that decision records and the audit
 prefix of the digest and **authorizes nothing**: an `access` entry must carry the whole digest, the
 comparison is over the whole digest, and a prefix in the configuration is a load error.
 
+Tool connections discard cookies from responses and request uncompressed data. A server must return
+identity encoding. These rules keep the byte limit meaningful before decoding.
+
 A key can use a tool only when `default_tools` or its own `access` entry names it. A tool that is not in
 the catalogue and a tool the key may not use are refused with **the same** `400 hosted_tool_unavailable`,
 so a key cannot find out what exists. The admin key gets no tools by being the admin key.
@@ -342,12 +345,11 @@ matching 12-character prefix grants nothing); separate MCP sessions for two keys
 deadline across planning, admission, the first and a later model turn, and embedding; the admin request
 bound.
 
-Not verified, and not claimed:
+A [hardware run](live-runs/2026-12-05-gateway-capabilities/README.md#hosted-tools-through-the-responses-api)
+exercised all three tool types with Qwen2.5-0.5B-Instruct, real document embeddings, and the official
+Python MCP SDK using both JSON and SSE. The official OpenAI Python client also read a streamed file search.
+Every final answer contained the fresh value returned by the corresponding tool. The two-document
+trial measures interoperability. Retrieval quality across a corpus and how accurately another model
+chooses tools require evaluation on that workload.
 
-* **No real model ran a loop.** Whether a given local model calls these tools sensibly, and stops, is a
-  property of the model. The fixture embedding model hashes its input, so `file_search` *relevance* was not
-  measured at all — only that the nearest stored vector is returned.
-* No third-party MCP server was used; the fixture implements the parts of MCP 2025-06-18 the gateway
-  speaks (initialize, initialized, tools/list, tools/call, session id, protocol-version header).
-* Chunking is by characters; no evaluation of retrieval quality, no reranking, no hybrid search.
-* Search is a linear scan in the gateway process (bounded by `max_chunks`); it is not a vector database.
+Document search uses character-based chunks and a linear scan bounded by `max_chunks`.
