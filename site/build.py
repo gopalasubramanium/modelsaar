@@ -277,6 +277,8 @@ DOC_PAGES = [
     # (repo path, site path, title, description)
     ("docs/installation.md", "/docs/installation/", "Installation, upgrade, rollback, uninstall", "Install ModelSaar from source, configure it, run it under Docker Compose, upgrade, roll back and uninstall."),
     ("docs/routing.md", "/docs/routing/", "Routing: requirements, eligibility, ranking", "How ModelSaar analyses a request, which hard filters apply, how candidates are ranked and how embeddings, memory budgets and failover behave."),
+    ("docs/stable-contract.md", "/docs/stable-contract/", "Stable contract, upgrading, evidence", "What keeps working within a major version, what changes when upgrading from 0.3.x, and what each kind of evidence does and does not establish."),
+    ("docs/platforms.md", "/docs/platforms/", "Linux, macOS and Windows", "What is checked on each operating system on every push, where the systems behave differently, and what has not been checked."),
     ("docs/architecture.md", "/docs/architecture/", "Architecture", "Components of the ModelSaar gateway and how a request flows through them."),
     ("docs/privacy.md", "/docs/privacy/", "Privacy and security of the gateway", "Defaults and guarantees of the gateway: binding, keys, locality, payload handling, logging, code execution."),
     ("docs/evaluation.md", "/docs/evaluation/", "Evaluation harness", "How `modelsaar eval` compares automatic routing with fixed, rules, random and oracle policies."),

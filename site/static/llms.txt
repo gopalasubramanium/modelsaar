@@ -18,6 +18,8 @@ ModelSaar is Apache-2.0-licensed open source (https://github.com/gopalasubramani
 - [Say thanks](https://modelsaar.com/thanks/): Meet ModelSaar's creator, share useful feedback, or offer optional appreciation via PayPal.
 - [Installation, upgrade, rollback, uninstall](https://modelsaar.com/docs/installation/): Install ModelSaar from source, configure it, run it under Docker Compose, upgrade, roll back and uninstall.
 - [Routing: requirements, eligibility, ranking](https://modelsaar.com/docs/routing/): How ModelSaar analyses a request, which hard filters apply, how candidates are ranked and how embeddings, memory budgets and failover behave.
+- [Stable contract, upgrading, evidence](https://modelsaar.com/docs/stable-contract/): What keeps working within a major version, what changes when upgrading from 0.3.x, and what each kind of evidence does and does not establish.
+- [Linux, macOS and Windows](https://modelsaar.com/docs/platforms/): What is checked on each operating system on every push, where the systems behave differently, and what has not been checked.
 - [Architecture](https://modelsaar.com/docs/architecture/): Components of the ModelSaar gateway and how a request flows through them.
 - [Privacy and security of the gateway](https://modelsaar.com/docs/privacy/): Defaults and guarantees of the gateway: binding, keys, locality, payload handling, logging, code execution.
 - [Evaluation harness](https://modelsaar.com/docs/evaluation/): How `modelsaar eval` compares automatic routing with fixed, rules, random and oracle policies.

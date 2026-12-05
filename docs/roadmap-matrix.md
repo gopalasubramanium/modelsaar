@@ -92,3 +92,41 @@ outcomes in [roadmap-expanded.md](roadmap-expanded.md). Feature-specific hardwar
 
 Backlog rows that are not features (`docs/backlog-post-alpha.md`): macOS sandbox default, recorded
 real-client workflows, real-model embeddings, vLLM/llama.cpp live run, website copy.
+
+## 4. After 0.3.0: slow and saturated deployments, native operating systems
+
+On branch `stable/0.4-latency-budgets` (PR #58), not released. The version, tag, publication and
+production rollout are the release owner's and are recorded here when they happen.
+
+| # | item | state | evidence | not established / next gate |
+|---|---|---|---|---|
+| S1 | Observed serving latency and expected admission wait per candidate (`routing.load`) | **implemented**; default `observe` records estimates and changes no routing | F: `tests/test_load_aware_routing.py` (what is measured, per-kind staleness, the wait arithmetic, rounding) | accuracy of the estimates on real traffic; they are a routing signal, kept in memory |
+| S2 | Load-aware selection (`routing.load.mode: prefer`) and spill on saturation | **implemented, opt-in**: a move only within `max_quality_drop`, only for a gain of `min_gain_ms`, never for a bound request (tool round trip, continuation, pinned session, explicit deployment, cascade, cluster job) | F: same file — slow deployment avoided, burst spread across two deployments with bounded waiting, capability / privacy / residency / affinity / quality-band constraints, streams and cancelled streams, cluster jobs stay on verified replicas. Reviewer-reported in PR #58 (not recorded in this repository): a two-host contention run in which the candidate answered `200` from the second host where 0.3.0 returned `503` | benefit on typical traffic; behaviour with many concurrent arrivals deciding in the same instant (several may pick the same idle deployment; admission still bounds each) |
+| S3 | Time budgets (`aliases.<name>.budget`, `modelsaar.budget`) | **implemented, opt-in**: `max_wait_ms` is an exact bound on admission waiting; `max_latency_ms` is a target on the estimate with `best_effort` or `reject` | F: same file — exact bound, stream, spill, pinned session, alias vs request (a request cannot loosen), validation on chat, Responses and Messages, refusal on cluster jobs | `max_latency_ms` against real answer lengths: it is not a timeout and does not cut an answer |
+| S4 | Installed wheel on native Linux, macOS and Windows: init, discover, serve, authenticated chat and stream, teardown, upgrade from 0.3.0 | **in CI** (`os-wheel`, Python 3.10 and 3.13 on each system) | S: `scripts/wheel_e2e.py` against the fixture backend, on GitHub-hosted runners | a real inference runtime on macOS or Windows in CI; Windows ACLs; running as a Windows service ([platforms](platforms.md)) |
+| S5 | Full non-live test suite on macOS and Windows | **in CI** (`os-unit`) | F on both systems. Fixed on the way: deadline-versus-queue-timeout classification under a 16 ms clock, closed-port detection, wildcard bind address as destination, console code pages, LF checkouts, `doctor` key-file advice (`tests/test_portability.py`) | — |
+
+### The original design compared with the code (2026-12-05)
+
+Each row is a requirement from the project's founding context; "open" rows are not claimed anywhere as done.
+
+| the design asks for | state | where |
+|---|---|---|
+| One endpoint, a virtual model (`auto`), an explanation kept apart from the answer | done | sections 1–2; `routing.md` § F |
+| Requirements enforced before ranking: protocol, role, modalities, tools, schema, effective context, privacy, health, resource feasibility | done | `routing.md` § B |
+| Ranking by task evidence, uncertainty, **latency, queueing, loading cost** and user preference | done with S1–S2. Until this branch latency came from a probe or a size heuristic only and queueing was considered only between replicas of one model | `routing.md` § D and "Slow and saturated deployments" |
+| Optional small classifier with bounded input, timeout and deterministic fallback, kept only if it pays | done; off by default because the measured run did not justify it | R1, R3 |
+| Versioned catalogue; exact deployment identity; claims, probes and measurements kept apart; changed deployments invalidate evidence | done | `catalogue.md`; fingerprints (observed latency is keyed by fingerprint too) |
+| No silent truncation, dropped media, weakened schema or dropped tools | done | fail-closed filters and translations |
+| Streaming, tool-call identifiers, tool results and affinity preserved through an agent workflow; explicit session identity | done; a load-based move never applies to a bound request | `routing.md` § E |
+| Retry only before the response is committed | done | "Continuity and failover" |
+| Embedding selection bound to the index contract | done | "Embeddings" |
+| Useful errors when nothing qualifies; no silent cloud fallback | done; saturation errors now carry the estimated wait | `stable-contract.md` |
+| Local bind, authentication, restricted destinations, protected admin, no prompt logging, opt-in telemetry and learning | done | `privacy.md` |
+| Resource budgets per host and device; bounded queues, atomic admission, cancellation, uncertain completion | done; waiting is now also bounded per request or alias (S3), not only by the pool's queue timeout | "Memory budgets"; S3 |
+| Explicit downloads and lifecycle changes; existing models and client configurations preserved through setup, upgrade, rollback, uninstall | done; the upgrade is checked on three operating systems (S4) | `lifecycle.md`; `platforms.md` |
+| Install → init → discover → connect → first request for a technically interested person | done on Linux and macOS; on native Windows the gateway and CLI are now checked (S4–S5); the one-line installer covers Windows through WSL2 only | `installation.md`; `platforms.md` |
+| Named clients: Open WebUI, OpenClaw, OpenCode, Hermes Agent | **open** for OpenClaw, OpenCode and Hermes Agent: guides and fixture-level wire checks exist, no recorded real-client workflow. Needs the clients, not code | section 1 |
+| Distinct roles for generative, embedding, decision, OCR, reranker and guardrail models | done for five; a `rerank` role is recognised and kept out of chat routing, and there is **no rerank endpoint** (never part of a milestone) | `catalogue.md` |
+| Isolated execution for code scoring in the evaluator | done on Linux; **open** on macOS (`sandbox-exec` profile disabled pending verification); Docker only on Windows | L6; `backlog-post-alpha.md` |
+| Routing evaluated against fixed-model and simpler baselines; the simpler policy kept when the complex one does not win | done for ranking and the classifier (R3). For S2 the simpler policy stays the default (`observe`) until an operator's own traffic shows a gain | R3; S2 |
