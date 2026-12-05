@@ -56,7 +56,9 @@ Stages A–C ran on the GX10. The accepted four-model run routed 30 of 32 held-o
     (`POST /v1/vote`, guardrail ensembles); replica scheduling across hosts.
 * **Blocked by the runtime:** multimodal embeddings and video through Ollama (its embed API is text-only and
   its OpenAI layer documents no video parts).
-* **Explicit non-goals:** hosted tools, the Conversations API and background Responses; running a layout
-  model inside the gateway; free-text ensembles; a cluster scheduler; automatic model eviction or
-  downloads; exploration (bandits) in learning.
+* **Out of scope for 0.2.0, on the roadmap since 2026-12-05** ([roadmap-expanded.md](roadmap-expanded.md),
+  issue #32): hosted tools, the Conversations API, a layout model inside the gateway, free-text ensembles,
+  a cluster scheduler, opt-in model eviction and downloads, routes for video and multimodal embeddings where
+  Ollama has no transport. Still excluded by design: background Responses, exploration (bandits) in
+  learning, running commands, fetching remote media, silent backend substitution.
 * [PyPI package](https://pypi.org/project/modelsaar/0.2.0/) and public Linux container images for amd64 and arm64.

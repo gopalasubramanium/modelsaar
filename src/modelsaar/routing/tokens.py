@@ -25,6 +25,9 @@ class TokenBudget:
     reasoning_allowance: int
     images: int
     method: str  # "tokenize:<backend>+template-estimate" | "estimate:chars/3"
+    # Identifies the estimate's parameters; a per-deployment calibration (probe `token_estimate`) applies
+    # only to estimates made with the same parameters it was measured against.
+    key: str = ""
 
     @property
     def total(self) -> int:
@@ -106,7 +109,25 @@ def estimate_chat_tokens(body: dict[str, Any], cfg: TokenEstimateConfig, thinkin
         reasoning_allowance=reasoning,
         images=images,
         method=f"estimate:chars/{cfg.chars_per_token:g}+overheads",
+        key=estimate_key(cfg),
     )
+
+
+def estimate_key(cfg: TokenEstimateConfig) -> str:
+    return f"chars/{cfg.chars_per_token:g};margin={cfg.safety_margin:g};msg={cfg.per_message_overhead};tool={cfg.tool_definition_overhead}"
+
+
+def calibration_factor(measurements: dict[str, Any], key: str) -> float:
+    """The usage-calibrated multiplier for a deployment's input estimate (>= 1.0). It comes from the
+    operator-run probe ``token_estimate``: the largest ratio of the runtime's own ``usage.prompt_tokens``
+    to this estimate over a fixed set of synthetic prompts. It only ever raises the estimate, and only
+    when it was measured against the same estimate parameters (``key``)."""
+    m = measurements.get("token_estimate")
+    c = getattr(m, "conditions", None) or {}
+    f = c.get("max_ratio")
+    if c.get("estimate_key") != key or isinstance(f, bool) or not isinstance(f, (int, float)) or not math.isfinite(f):
+        return 1.0
+    return max(1.0, min(float(f), 4.0))
 
 
 def estimate_text_tokens(text: str, cfg: TokenEstimateConfig) -> int:

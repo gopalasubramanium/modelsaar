@@ -13,14 +13,16 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .adapters.base import AdapterError, BaseAdapter, UpstreamResponse, UpstreamStream
+from .config import TokenEstimateConfig
 from .protocol.sse import SSEParser, StreamObserver
 from .registry import Deployment, Measurement
+from .routing.tokens import estimate_chat_tokens, estimate_key
 from .store import Store
 
 # A 1x1 red PNG (generated with Pillow once; embedded to avoid a dependency).
 # Thinking models spend output tokens on reasoning before the answer; keep probe budgets generous.
 PROBE_MAX_TOKENS = 1024
-PROBE_NAMES = frozenset({"streaming", "tools", "parallel_tools", "json_object", "json_schema", "vision", "continuation", "audio_in", "latency"})
+PROBE_NAMES = frozenset({"streaming", "tools", "parallel_tools", "json_object", "json_schema", "vision", "continuation", "audio_in", "token_estimate", "latency"})
 STREAM_PROBE_MAX_TOKENS = 400
 
 _RED_PNG_B64 = (
@@ -444,19 +446,106 @@ async def measure_latency(adapter: BaseAdapter, dep: Deployment, timeout: float)
     return m, uncertain
 
 
+def _calibration_prompts() -> dict[str, dict[str, Any]]:
+    """Fixed synthetic requests for the token-estimate calibration: no user content, deterministic, each
+    a few hundred tokens. They cover what tokenizers treat most differently: prose, source code, digits and
+    punctuation, a script outside Latin, and tool definitions."""
+    prose = " ".join(["The gateway compares its estimate with the count the runtime reports for this text."] * 14)
+    code = "\n".join(f"def f{i}(x, y={i}):\n    return {{'k{i}': [x ** {i}, y // 3], 'ok': x != y}}  # case {i}" for i in range(18))
+    digits = " ".join(f"0x{(i * 2654435761) % 2**32:08x}:{(i * 40503) % 100000:05d};[{i}]=>{{{i % 7}.{i % 13}}}" for i in range(40))
+    wide = "".join("网关把自己的估算与运行时报告的词元数量进行比较。" for _ in range(12))
+    fn = {
+        "name": "lookup_opening_hours",
+        "description": "Look up the opening hours of a place on a weekday.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "place": {"type": "string", "description": "Name of the place"},
+                "weekday": {"type": "string", "enum": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]},
+            },
+            "required": ["place", "weekday"],
+        },
+    }
+
+    def user(text: str) -> list[dict[str, Any]]:
+        return [{"role": "user", "content": text}]
+
+    return {
+        "prose": {"messages": user(prose)},
+        "code": {"messages": user(code)},
+        "digits": {"messages": user(digits)},
+        "wide_script": {"messages": user(wide)},
+        "tools": {
+            "messages": user("When does the library open on Tuesday?"),
+            "tools": [{"type": "function", "function": fn}, {"type": "function", "function": {**fn, "name": "lookup_closing_hours"}}],
+        },
+    }
+
+
+async def measure_token_estimate(
+    adapter: BaseAdapter, dep: Deployment, timeout: float, token_cfg: TokenEstimateConfig | None = None
+) -> tuple[Measurement, ProbeResult]:
+    """Compare the gateway's input estimate with the runtime's own ``usage.prompt_tokens`` on fixed
+    synthetic prompts (one output token each). The result is a per-deployment ratio: at most 1 means the
+    estimate was conservative for every prompt; above 1 the router raises this deployment's estimates by
+    that ratio. Only prompts that fit well inside the served context are used (a truncated prompt would
+    under-report)."""
+    cfg = token_cfg or TokenEstimateConfig()
+    ratios: dict[str, float] = {}
+    counts: dict[str, list[int]] = {}
+    note = ""
+    uncertain = False
+    for name, body in _calibration_prompts().items():
+        est = estimate_chat_tokens(body, cfg, thinking_possible=False).input_estimate
+        if dep.context_length and est > dep.context_length // 2:
+            continue
+        try:
+            r = await adapter.chat(dep, {**body, "max_tokens": 1, "temperature": 0}, stream=False, timeout=timeout)
+        except AdapterError as e:
+            uncertain = e.kind == "timeout"
+            note = f"{name}: {e.message[:120]}"
+            break
+        usage = r.body.get("usage") if r.status == 200 and isinstance(r.body, dict) else None
+        n = (usage or {}).get("prompt_tokens")
+        if isinstance(n, bool) or not isinstance(n, int) or n <= 0:
+            note = f"{name}: the runtime reported no usable usage.prompt_tokens"
+            continue
+        ratios[name] = round(n / est, 3)
+        counts[name] = [n, est]
+    m = Measurement(task="token_estimate", samples=len(ratios), source="probe", measured_at=time.time())
+    if not ratios:
+        return m, ProbeResult("token_estimate", "unknown", note or "no calibration prompt fits half of the served context", uncertain=uncertain)
+    worst = max(ratios, key=lambda k: ratios[k])
+    m.conditions = {
+        "max_ratio": ratios[worst],
+        "worst_prompt": worst,
+        "ratios": ratios,
+        "counts_runtime_vs_estimate": counts,
+        "estimate_key": estimate_key(cfg),
+        "runtime": f"{dep.runtime} {dep.runtime_version}".strip(),
+        "effective_context": dep.context_length,
+    }
+    if ratios[worst] <= 1.0:
+        verdict = f"estimate is conservative on all {len(ratios)} prompts (largest runtime/estimate ratio {ratios[worst]}, on {worst})"
+    else:
+        verdict = f"the runtime counted more than the estimate on {worst} (ratio {ratios[worst]}); this deployment's estimates are raised by that factor"
+    return m, ProbeResult("token_estimate", "measured", verdict + (f"; {note}" if note else ""), details={"ratios": ratios}, uncertain=uncertain)
+
+
 async def run_probes(
     adapter: BaseAdapter,
     dep: Deployment,
     store: Store | None,
     which: list[str] | None = None,
     timeout: float = 120.0,
+    token_cfg: TokenEstimateConfig | None = None,
 ) -> ProbeReport:
     if not which:
-        which = ["streaming", "tools", "parallel_tools", "json_object", "json_schema", "vision", "continuation", "latency"]
+        which = ["streaming", "tools", "parallel_tools", "json_object", "json_schema", "vision", "continuation", "latency", "token_estimate"]
         # The audio probe joins the default set only where the runtime does not already say "no audio"
         # (Ollama /api/show lists no audio capability for most models): no pointless inference.
         if dep.cap("audio_in") != "unsupported":
-            which.insert(-1, "audio_in")
+            which.insert(which.index("latency"), "audio_in")
     rep = ProbeReport(dep.id, dep.fingerprint)
     if dep.role != "generative":
         rep.errors.append(f"deployment role is {dep.role}; chat probes apply only to generative deployments")
@@ -479,7 +568,7 @@ async def run_probes(
             "not run and the slot is held as uncertain (re-run `modelsaar probe` later)"
         )
 
-    order = ["streaming", "tools", "parallel_tools", "json_object", "json_schema", "vision", "continuation", "audio_in", "latency"]
+    order = ["streaming", "tools", "parallel_tools", "json_object", "json_schema", "vision", "continuation", "audio_in", "latency", "token_estimate"]
     ttft: float | None = None
     for name in order:
         if name not in which:
@@ -511,6 +600,16 @@ async def run_probes(
             await _save(await probe_continuation(adapter, dep, timeout))
         elif name == "audio_in":
             await _save(await probe_audio_in(adapter, dep, timeout))
+        elif name == "token_estimate":
+            tm, tr = await measure_token_estimate(adapter, dep, timeout, token_cfg)
+            rep.results.append(tr)  # a measurement, not a capability: never merged into the tri-state table
+            if tr.uncertain:
+                rep.uncertain = True
+            if tm.samples:
+                rep.measurements.append(tm)
+                dep.measurements[tm.task] = tm
+                if store:
+                    store.save_measurement(dep.id, dep.fingerprint, tm.__dict__)
         elif name == "latency":
             m, timed_out = await measure_latency(adapter, dep, timeout)
             if timed_out:

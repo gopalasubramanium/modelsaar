@@ -205,24 +205,73 @@ against real models (owner's GX10 via Tailscale, 2026-10-11); **D** documented f
 | Managed lifecycle (opt-in), llama-swap composition — `docs/lifecycle.md` | F; real Ollama / llama-swap **NOT RUN** |
 | Cascades, adaptive learning (both opt-in) — `docs/cascades-and-learning.md`; LLM judge (separate report) — `docs/evaluation.md` | F; no benefit claim on real traffic |
 
-## Limitations (0.1)
+## Limitations
 
-* Served context length for Ollama models is **assumed 4096** unless the Modelfile sets `num_ctx`,
-  the model is currently loaded (`/api/ps`), or you add an override; `doctor` warns about it.
-* Token counts are conservative estimates (chars/3 for Latin text, one token per CJK/other wide character, plus overheads); when a backend exposes `/tokenize` (vLLM) the gateway asks it for text counts only in borderline cases (estimate within ±50 % of a deployment's context), only for deployments that already passed every policy filter, and still adds estimated template/image overhead.
-* Pool `memory_gb` budgets use weights-only estimates plus a margin; they prevent clearly oversized dispatches, not every OOM.
-* Ollama's OpenAI layer does not support `tool_choice=required/named`, remote image URLs,
-  `logit_bias`, `n`, `logprobs`; such requests are rejected with blockers rather than altered.
-* Version 0.2.0 adds Responses/Messages translations, guardrail and OCR pipelines, audio input,
-  multimodal embedding items, video input on the vLLM-documented form, an optional OCR layout stage,
-  an opt-in response store for stateful Responses, managed lifecycle, cascades, closed-choice ensembles,
-  replica scheduling and opt-in learning — all **fixture-tested only** so far (see the matrix above and
-  [docs/roadmap-matrix.md](docs/roadmap-matrix.md)). Out of scope: hosted tools, the Conversations API,
-  running a layout model in the gateway, free-text ensembles, a cluster scheduler, automatic model eviction
-  or downloads; multimodal embeddings and video through Ollama are blocked by Ollama's own API.
-* The evaluation harness executes model-written code only under bubblewrap / `sandbox-exec` / Docker; without one of those, code tasks are skipped (reported), never run on the host.
-* Quality priors from the catalogue are hypotheses; run `modelsaar eval --mode live --save-measurements`
-  to replace them with measurements on your hardware.
+What is a limit of the current code, what is a limit of the runtime, and what is only a limit of the
+evidence so far. `main` is ahead of the released 0.2.0; items marked *(unreleased)* are in the repository
+but not in a published version.
+
+**Context length.** Ollama does not expose its default context for a model that is not loaded, and that
+default depends on the machine (4k, 32k or 256k by available VRAM). The gateway assumes the smallest
+(4096) until it has something better: a Modelfile `num_ctx`, an operator override,
+`backends[].default_context_length`, the value `/api/ps` reports while the model is loaded, or — opt-in —
+the last such observation (`remember_served_context`). *(unreleased)* A served value *below* a configured
+one always wins, so a wrong declaration cannot cause silent truncation. vLLM and llama.cpp report their
+served context directly. `doctor` names the source for every deployment.
+
+**Token counts.** Exact, with the runtime's own chat template, on vLLM (`/tokenize`) and llama.cpp
+(`/apply-template` + `/tokenize`) — on a real llama.cpp server the counts matched `prompt_tokens` for
+English and Chinese prompts (owner's check, 2026-12-05). Media is never counted by a tokenizer: images and
+video use a fixed allowance. Ollama documents no tokenizer endpoint, so its counts are a conservative
+estimate (chars/3, one token per wide character, overheads, +5 %). *(unreleased)* `modelsaar probe --which
+token_estimate` compares that estimate with the runtime's own `usage.prompt_tokens` on fixed synthetic
+prompts and raises it per deployment when the runtime counted more; it never lowers it.
+
+**Memory budgets.** *(unreleased)* A resident model is counted at what the runtime itself reports
+(Ollama `/api/ps`: `size` for unified-memory pools, `size_vram` for GPU pools), which includes the context
+allocation that the 0.2.0 weights-file estimate missed. A model that is not resident is counted at the
+larger of its estimate and its last observation and is never loaded to be measured; resident models the
+gateway does not know are counted too. Still a budget, not an out-of-memory guarantee: a never-observed
+model has only its estimate, an observation is up to one refresh interval old, and nothing reads physical
+memory ([docs/routing.md](docs/routing.md#memory-budgets)).
+
+**Ollama request fields.** Only what Ollama documents, or what was measured on a named version, is
+forwarded. Refused with a reason rather than altered: `tool_choice` required/named, `logit_bias`, `n` > 1,
+output audio, remote image URLs. *(unreleased)* `logprobs`/`top_logprobs` are forwarded to Ollama ≥ 0.40.16,
+where they were measured to work, and refused on older or unknown versions; `max_completion_tokens` is sent
+under the documented name `max_tokens`; neutral values such as `n: 1` no longer cause a refusal. For a
+field Ollama cannot serve, configure a deployment on a runtime that documents it — the gateway does not
+substitute one silently ([table](docs/routing.md#request-fields-on-the-ollama-path)).
+
+**Evidence for the 0.2 features.** Per feature, not blanket ([docs/roadmap-matrix.md](docs/roadmap-matrix.md)).
+Run on real models on the owner's hardware (2026-12-05, small synthetic inputs, protocol behaviour only):
+Responses and Messages, stored Responses, a closed-choice vote, a cascade escalation, feedback intake, a
+judge pass, a small calibration run with isolated code tasks, OCR recognition with a real GLM-OCR model,
+managed load / leased unload on a real Ollama, exact llama.cpp token counts, `tool_choice` required/named
+and `logit_bias` on a real llama.cpp deployment, and least-loaded routing across two physical hosts.
+Fixture-tested only: a guardrail model, the OCR layout stage, audio and video input, multimodal embedding
+items through the gateway, llama-swap, vLLM, learned policies taking effect. None of it establishes answer
+quality, speed or routing benefit.
+
+**Code evaluation.** Model-written code runs only inside bubblewrap or Docker (macOS `sandbox-exec` stays
+disabled until verified); with neither, code tasks are skipped and reported, never run on the host.
+*(unreleased)* `modelsaar sandbox check` verifies the isolation on your host and prints the one command
+that enables it; the gateway installs and pulls nothing itself.
+
+**Quality numbers.** Catalogue priors are hypotheses. `modelsaar eval --mode live --save-measurements`
+replaces them with measurements on your hardware, per deployment fingerprint. *(unreleased)*
+`modelsaar measurements` shows, per deployment and task, whether routing is using a measurement (and on
+how many samples), a prior, or nothing.
+
+**Not built yet — on the roadmap, not refused by design.** Hosted tools, a Conversations API, a layout
+model run by the gateway, free-text ensembles, a cluster scheduler, opt-in automatic eviction and
+downloads, and routes for multimodal embeddings and video where Ollama's OpenAI layer has no transport:
+[docs/roadmap-expanded.md](docs/roadmap-expanded.md) gives each a testable outcome and its place in the
+dependency order.
+
+**Fixed by design** (the trust model, not a to-do): the gateway never fetches remote media, never runs
+model-written code on the host, never executes arbitrary commands, never substitutes a backend silently,
+and never loads, evicts or downloads a model unless the operator has switched that on.
 
 ## Documentation
 

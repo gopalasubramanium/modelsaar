@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import re
 import threading
 import time
@@ -39,6 +40,14 @@ class FakeModel:
     parameter_size: str = "1.0B"
     quantization: str = "Q4_K_M"
     size_bytes: int = 700_000_000
+    # What /api/ps reports while the model is loaded: `size` (None = the weights file size, as before) and
+    # `size_vram` (None = the same as `size`, i.e. fully in GPU memory). A real Ollama reports more than
+    # the weights file here because the context allocation is included.
+    ps_size_bytes: int | None = None
+    # Simulated tokenizer density: when set, non-streamed chat answers report usage.prompt_tokens as
+    # ceil(characters of the messages and tool definitions / this). None = the fixed 10 of older tests.
+    prompt_chars_per_token: float | None = None
+    ps_size_vram_bytes: int | None = None
     behaviour: str = "ok"
     # Simulated per-token delay in seconds (for latency/perf tests).
     token_delay_s: float = 0.0
@@ -127,6 +136,29 @@ def _expected_text(task: str, text: str, ok: bool, name: str) -> str:
     return fn(text) if fn else f"Answer from {name}."
 
 
+def _prompt_tokens(m: FakeModel, body: dict[str, Any]) -> int:
+    if not m.prompt_chars_per_token:
+        return 10
+    chars = 0
+    for msg in body.get("messages") or []:
+        c = msg.get("content") if isinstance(msg, dict) else None
+        if isinstance(c, str):
+            chars += len(c)
+        elif isinstance(c, list):
+            chars += sum(len(str(p.get("text", ""))) for p in c if isinstance(p, dict))
+    chars += sum(len(json.dumps(t)) for t in body.get("tools") or [])
+    return max(1, math.ceil(chars / m.prompt_chars_per_token))
+
+
+def _logprobs(backend: FakeBackend, body: dict[str, Any]) -> dict[str, Any]:
+    """OpenAI-shaped token log probabilities for the first token, when requested and honoured."""
+    if not (backend.logprobs_supported and body.get("logprobs") is True):
+        return {}
+    k = body.get("top_logprobs") or 0
+    alts = [{"token": t, "logprob": lp, "bytes": list(t.encode())} for t, lp in (("Hello", -0.012), ("Hi", -4.61), ("Hey", -6.2))][: int(k)]
+    return {"logprobs": {"content": [{"token": "Hello", "logprob": -0.012, "bytes": list(b"Hello"), "top_logprobs": alts}]}}
+
+
 class FakeBackend:
     def __init__(self, models: list[FakeModel], version: str = "0.0.0-fake", flavor: str = "ollama") -> None:
         self.models: dict[str, FakeModel] = {m.name: m for m in models}
@@ -136,6 +168,12 @@ class FakeBackend:
         self.flavor = flavor
         # Served context reported by /api/ps for loaded models (None = the model's context_length).
         self.ps_context: dict[str, int] = {}
+        # True = the OpenAI layer honours logprobs/top_logprobs (as measured on Ollama 0.40.16); False = it
+        # ignores them silently, like the versions the public documentation describes.
+        self.logprobs_supported = False
+        self.ps_fail = False  # /api/ps answers 500 (a transient failure of the residency query)
+        self.ps_extra: list[dict[str, Any]] = []  # resident entries for models /api/tags does not list
+        self.ps_requests = 0
         self.layout_boxes: list[dict[str, Any]] | None = None  # scripted layout result (None = the service fails)
         self.layout_raw: bytes | None = None  # a raw answer body (e.g. one carrying NaN), served as is
         self.layout_requests: list[dict[str, Any]] = []
@@ -222,15 +260,16 @@ class FakeBackend:
         )
 
     async def api_ps(self, request: Request) -> Response:
-        return JSONResponse(
-            {
-                "models": [
-                    {"name": m.name, "model": m.name, "size": m.size_bytes, "size_vram": m.size_bytes, "context_length": self.ps_context.get(m.name, m.context_length)}
-                    for m in self.models.values()
-                    if m.loaded
-                ]
-            }
-        )
+        self.ps_requests += 1
+        if self.ps_fail:
+            return JSONResponse({"error": "simulated /api/ps failure"}, status_code=500)
+
+        def entry(m: FakeModel) -> dict[str, Any]:
+            size = m.size_bytes if m.ps_size_bytes is None else m.ps_size_bytes
+            return {"name": m.name, "model": m.name, "size": size, "size_vram": size if m.ps_size_vram_bytes is None else m.ps_size_vram_bytes,
+                    "context_length": self.ps_context.get(m.name, m.context_length)}
+
+        return JSONResponse({"models": [entry(m) for m in self.models.values() if m.loaded] + list(self.ps_extra)})
 
     async def v1_models(self, request: Request) -> Response:
         extra = (lambda m: {"max_model_len": m.context_length}) if self.flavor == "vllm" else (lambda m: {})
@@ -461,8 +500,8 @@ class FakeBackend:
                         "object": "chat.completion",
                         "created": int(time.time()),
                         "model": name,
-                        "choices": [{"index": 0, "message": msg, "finish_reason": finish}],
-                        "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15},
+                        "choices": [{"index": 0, "message": msg, "finish_reason": finish, **_logprobs(self, body)}],
+                        "usage": {"prompt_tokens": _prompt_tokens(m, body), "completion_tokens": 5, "total_tokens": _prompt_tokens(m, body) + 5},
                     }
                 )
             return StreamingResponse(self._stream(m, name, rid, ans, body), media_type="text/event-stream")
@@ -475,7 +514,7 @@ class FakeBackend:
             self.active += 1
             self.max_active = max(self.max_active, self.active)
         try:
-            def frame(delta: dict[str, Any], finish: str | None = None, usage: Any = None) -> bytes:
+            def frame(delta: dict[str, Any], finish: str | None = None, usage: Any = None, logprobs: Any = None) -> bytes:
                 obj: dict[str, Any] = {
                     "id": rid,
                     "object": "chat.completion.chunk",
@@ -483,6 +522,8 @@ class FakeBackend:
                     "model": name,
                     "choices": [{"index": 0, "delta": delta, "finish_reason": finish}],
                 }
+                if logprobs is not None:
+                    obj["choices"][0]["logprobs"] = logprobs
                 if usage is not None:
                     obj["usage"] = usage
                 return b"data: " + json.dumps(obj, ensure_ascii=False).encode("utf-8") + b"\n\n"
@@ -527,7 +568,7 @@ class FakeBackend:
                         await asyncio.sleep(m.token_delay_s)
                     # Split the frame bytes into two partial writes to exercise partial-frame parsing,
                     # deliberately cutting inside multi-byte UTF-8 sequences when present.
-                    data = frame({"content": piece})
+                    data = frame({"content": piece}, logprobs=_logprobs(self, body).get("logprobs") if i == 0 else None)
                     cut = len(data) // 2
                     yield data[:cut]
                     await asyncio.sleep(0)

@@ -187,6 +187,11 @@ class BaseAdapter:
     # runtime is up but did not answer /api/ps), None = never asked / not a reporting runtime.
     # A failed query is NOT an empty resident set; callers keep known/assumed occupancy.
     last_residency_observation_ok: bool | None = None
+    # True when the residency observation also carries per-model memory figures (Ollama /api/ps
+    # size / size_vram). Only then are resident models outside the registry counted against a pool.
+    reports_resident_memory: bool = False
+    # The most recent successful residency listing ({name: info}); None until one succeeded.
+    last_loaded: dict[str, dict[str, Any]] | None = None
 
     async def loaded_models(self) -> dict[str, dict[str, Any]] | None:
         """Return {model_name: info} for models currently resident in memory when the runtime exposes

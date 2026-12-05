@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import time
 from dataclasses import asdict, dataclass, field
 from typing import Any, Literal
@@ -62,6 +63,29 @@ class Measurement:
     conditions: dict[str, Any] = field(default_factory=dict)
 
 
+def observation_gb(o: dict[str, Any], pool_kind: str) -> float | None:
+    """A runtime memory observation (see ``Deployment.memory_observation``) in the units of a pool of
+    ``pool_kind``, or None when nothing usable was reported. ``unified``: the whole model (`size`) — GPU
+    and CPU share one memory. ``gpu``: the part in GPU memory (`size_vram`; the whole `size` when the
+    runtime did not say, which can only overcount). ``cpu``: what is not in GPU memory
+    (`size - size_vram`). Other kinds: None."""
+    def num(v: Any, positive: bool) -> float | None:
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+            return None
+        return v if (v > 0 if positive else v >= 0) else None
+
+    size, vram = num(o.get("size"), True), num(o.get("size_vram"), False)
+    if pool_kind == "unified":
+        b = size if size is not None else vram
+    elif pool_kind == "gpu":
+        b = vram if vram is not None else size
+    elif pool_kind == "cpu":
+        b = None if size is None else (size if vram is None else max(size - vram, 0))
+    else:
+        b = None
+    return None if b is None else round(b / 1e9, 2)
+
+
 @dataclass
 class Deployment:
     id: str  # "<backend_id>/<model_name>"
@@ -95,6 +119,12 @@ class Deployment:
     catalogue_id: str | None = None
     memory_gb_estimate: float | None = None
     memory_estimate_provenance: str = ""
+    # What the runtime itself reported for this model while it was resident (Ollama /api/ps): total bytes
+    # (`size`: the loaded model including its context allocation, wherever it lives) and the share of that
+    # in GPU memory (`size_vram`). Kept after the model unloads as the *last* observation; `loaded` says
+    # whether it describes the present. Keys: size, size_vram, context_length, observed_at, source.
+    # Never obtained by loading a model: it exists only if the model was resident when the runtime was asked.
+    memory_observation: dict[str, Any] = field(default_factory=dict)
     intended_use_note: str = ""
     enabled: bool = True
     # Observed state
@@ -150,6 +180,39 @@ class Deployment:
             "pool": self.resource_pool,
         }
 
+    # ------------------------------------------------------------------ #
+    # Memory accounting (resource pools)
+    # ------------------------------------------------------------------ #
+    def observed_memory_gb(self, pool_kind: str) -> float | None:
+        """The runtime-reported footprint of this deployment in a pool's units (``observation_gb``)."""
+        return observation_gb(self.memory_observation, pool_kind)
+
+    def pool_memory(self, pool_kind: str, evidence: str = "observed") -> tuple[float | None, str]:
+        """(GB, source) to count for this deployment against a pool budget.
+
+        * resident and observed -> the runtime's own figure (an operator override stays a floor);
+        * otherwise (cold, or assumed resident without an observation) -> the larger of the static estimate
+          and the last observation for this checkpoint: a cold model is never counted below what it was
+          last seen to occupy, and never loaded just to find out;
+        * nothing known -> (None, "unknown").
+        ``evidence="estimate"`` restores the 0.1/0.2.0 behaviour (static estimates only)."""
+        est = self.memory_gb_estimate
+        est_src = self.memory_estimate_provenance or "estimate"
+        if evidence != "observed":
+            return (est, est_src) if est is not None else (None, "unknown")
+        obs = self.observed_memory_gb(pool_kind)
+        osrc = str(self.memory_observation.get("source") or "runtime")
+        operator = est is not None and est_src.startswith("operator")
+        if self.loaded and obs is not None:
+            if operator and est > obs:
+                return est, f"operator override (floor; {osrc} observed {obs} GB)"
+            return obs, f"observed: {osrc}"
+        if obs is not None and (est is None or obs > est):
+            return obs, f"last observed: {osrc} (not resident now; kept as the cold estimate)"
+        if est is not None:
+            return est, est_src
+        return None, "unknown"
+
     def summary(self) -> dict[str, Any]:
         return {
             "id": self.id,
@@ -175,6 +238,7 @@ class Deployment:
             "catalogue_id": self.catalogue_id,
             "memory_gb_estimate": self.memory_gb_estimate,
             "memory_estimate_provenance": self.memory_estimate_provenance,
+            "memory_observation": dict(self.memory_observation),
             "enabled": self.enabled,
             "state": {
                 "configured": self.configured,

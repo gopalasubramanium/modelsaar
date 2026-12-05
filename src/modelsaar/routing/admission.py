@@ -16,7 +16,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from ..config import AdmissionConfig, BackendConfig, ResourcePool
-from ..registry import Deployment
+from ..registry import Deployment, observation_gb
 
 
 @dataclass
@@ -40,6 +40,9 @@ class _Slot:
     # the pool's assumed_residency_ttl_s expires. dep_id -> monotonic time of the last completion.
     assumed_resident: dict[str, float] = field(default_factory=dict)
     assumed_residency_ttl_s: float | None = None
+    # Units and evidence of the budget (pools only): see ResourcePool.kind / memory_evidence.
+    kind: str = "unified"
+    memory_evidence: str = "observed"
 
     @property
     def used(self) -> int:
@@ -150,6 +153,8 @@ class Admission:
                 memory_margin_gb=p.memory_margin_gb,
                 unknown_memory_policy=p.unknown_memory_policy,
                 assumed_residency_ttl_s=p.assumed_residency_ttl_s,
+                kind=p.kind,
+                memory_evidence=p.memory_evidence,
             )
             for p in pools
         }
@@ -161,6 +166,11 @@ class Admission:
         self._circuits: dict[str, Circuit] = {
             b.id: Circuit(b.circuit_failure_threshold, b.circuit_cooldown_s) for b in backends
         }
+        # Resident models a backend's runtime reported that match no registry deployment (pulled or started
+        # outside the gateway since the last discovery, or not a deployment at all). They occupy the pool
+        # all the same: backend id -> {"pool", "endpoint", "observed_at", "models": {name: observation}}.
+        self._unattributed: dict[str, dict] = {}
+        self._backend_pool: dict[str, str | None] = {b.id: b.resource_pool for b in backends}
         self._tasks: set[asyncio.Task] = set()
         # Deployments the lifecycle manager is unloading right now: nothing new is admitted for them.
         self.draining: set[str] = set()
@@ -209,36 +219,91 @@ class Admission:
     # ---------------------------------------------------------------- #
     # Memory budget
     # ---------------------------------------------------------------- #
+    def observe_unattributed(self, backend_id: str, endpoint: str, models: dict[str, dict] | None) -> None:
+        """Record what a backend's residency observation listed beyond the registry's deployments.
+        ``None`` = the observation failed: the previous record is kept (a failed query is never read as
+        "nothing else is resident"). An empty dict = observed, and nothing unattributed is resident."""
+        if models is None:
+            return
+        self._unattributed[backend_id] = {
+            "pool": self._backend_pool.get(backend_id),
+            "endpoint": endpoint,
+            "observed_at": time.time(),
+            "models": dict(models),
+        }
+
     def memory_view(self, dep: Deployment) -> dict | None:
         """What the pool budget would look like with ``dep`` dispatched. None when the pool has no
-        memory budget. Estimates are weights-only (provenance on each deployment); KV/workspace
-        and runtime overhead are covered only by memory_margin_gb. Unified memory is counted once
-        per pool; a deployment is counted once however many requests it serves."""
+        memory budget.
+
+        One figure per *physical* model (endpoint + model name), however many requests it serves and
+        however many backend entries point at the same server. With ``memory_evidence: observed`` a
+        resident model is counted at the runtime's own report in the pool's units, a non-resident one at
+        the larger of its static estimate and its last observation, and resident models unknown to the
+        registry are added (see ``Deployment.pool_memory``). With ``estimate`` only static estimates
+        count. Whatever no figure covers (other processes, fragmentation) is ``memory_margin_gb``'s job."""
         pool_id = dep.resource_pool
         s = self._pools.get(pool_id) if pool_id else None
         if s is None or s.memory_gb is None:
             return None
         members = {d.id: d for d in self.pool_members(pool_id)}
         members.setdefault(dep.id, dep)
+        assumed = s.assumed() & set(members)
         # Counted once each: active/uncertain holders, the candidate, members observed loaded, and
         # members assumed resident since their last completion (not yet reconciled by an observation).
-        counted: set[str] = set(s.holders) | {dep.id} | {d.id for d in members.values() if d.loaded} | (s.assumed() & set(members))
+        counted: set[str] = set(s.holders) | {dep.id} | {d.id for d in members.values() if d.loaded} | assumed
         total = 0.0
         unknown: list[str] = []
-        for did in sorted(counted):
+        sources: dict[str, dict] = {}
+        physical: dict[tuple[str, str], str] = {}  # (endpoint, model) -> the deployment id that carries the figure
+        for did in sorted(counted, key=lambda x: (x != dep.id, x)):  # the candidate first: it names shared models
             d = members.get(did)
-            est = d.memory_gb_estimate if d else None
-            if est is None:
+            if d is None:
                 unknown.append(did)
-            else:
-                total += est
+                continue
+            key = (d.endpoint or d.backend_id, d.model)
+            if key in physical:
+                sources[did] = {"gb": 0.0, "source": f"same model on the same server as {physical[key]} (counted once)"}
+                continue
+            gb, src = d.pool_memory(s.kind, s.memory_evidence)
+            if gb is None:
+                unknown.append(did)
+                sources[did] = {"gb": None, "source": "unknown"}
+                continue
+            physical[key] = did
+            total += gb
+            sources[did] = {"gb": gb, "source": src}
+        unattributed: list[dict] = []
+        if s.memory_evidence == "observed":
+            seen: set[tuple[str, str]] = set()
+            for bid, rec in sorted(self._unattributed.items()):
+                if rec.get("pool") != pool_id:
+                    continue
+                for name, obs in sorted((rec.get("models") or {}).items()):
+                    key = (rec.get("endpoint") or bid, name)
+                    if key in physical or key in seen:
+                        continue
+                    seen.add(key)
+                    gb = observation_gb(obs, s.kind)
+                    if gb is None:
+                        unknown.append(f"{bid}/{name} (resident, not in the registry)")
+                    else:
+                        total += gb
+                    unattributed.append({"backend": bid, "model": name, "gb": gb, "observed_at": rec.get("observed_at")})
+        observed_at = [m.memory_observation.get("observed_at") for m in members.values() if m.id in counted and m.loaded and m.memory_observation.get("observed_at")]
         return {
             "pool": pool_id,
+            "kind": s.kind,
+            "evidence": s.memory_evidence,
             "memory_gb": s.memory_gb,
             "margin_gb": s.memory_margin_gb,
             "counted": sorted(counted),
-            "assumed_resident": sorted(s.assumed() & set(members)),
+            "assumed_resident": sorted(assumed),
             "estimated_gb": round(total, 2),
+            "sources": sources,
+            "unattributed": unattributed,
+            # Age of the oldest resident-memory observation in the count (None: nothing in it was observed).
+            "observation_age_s": round(time.time() - min(observed_at), 1) if observed_at else None,
             "unknown": unknown,
             "policy_unknown": s.unknown_memory_policy,
             # With unknown_memory_policy=reject an unknown member anywhere in the count blocks admission:
@@ -250,7 +315,7 @@ class Admission:
         v = self.memory_view(dep)
         if v is None:
             return None
-        if dep.memory_gb_estimate is None and v["policy_unknown"] == "reject":
+        if dep.id in v["unknown"] and v["policy_unknown"] == "reject":
             return (
                 f"memory estimate unknown for {dep.id} and pool {v['pool']} has unknown_memory_policy=reject "
                 f"(declare memory_gb_estimate under backends[].models or deployments[] overrides)"
@@ -262,10 +327,12 @@ class Admission:
                 "(declare memory_gb_estimate for every member or unload the unknown model)"
             )
         if not v["fits"]:
+            own = v["sources"].get(dep.id) or {}
+            extra = "".join(f"; resident outside the registry: {u['backend']}/{u['model']} {u['gb']} GB" for u in v["unattributed"] if u["gb"] is not None)
             return (
                 f"memory budget: pool {v['pool']} memory_gb={v['memory_gb']} < resident+reserved estimate "
                 f"{v['estimated_gb']} GB + margin {v['margin_gb']} GB (counted: {', '.join(v['counted'])}; "
-                f"{dep.id} estimate {dep.memory_gb_estimate} GB from {dep.memory_estimate_provenance or 'unknown'}"
+                f"{dep.id} {own.get('gb')} GB from {own.get('source') or 'unknown'}{extra}"
                 f"{'; unknown: ' + ', '.join(v['unknown']) if v['unknown'] else ''})"
             )
         return None
@@ -332,16 +399,28 @@ class Admission:
                     s.waiting -= 1
             s.active += 1
 
-    def stats(self) -> dict[str, dict[str, int]]:
-        out: dict[str, dict[str, int]] = {}
+    def stats(self) -> dict[str, dict]:
+        out: dict[str, dict] = {}
         for k, s in {**{f"backend:{k}": v for k, v in self._backends.items()}, **{f"pool:{k}": v for k, v in self._pools.items()}}.items():
             out[k] = {"limit": s.limit, "active": s.active, "waiting": s.waiting, "uncertain": s.uncertain}
             if k.startswith("pool:") and s.memory_gb is not None:
                 members = {d.id: d for d in self.pool_members(k[5:])}
-                reserved = sum((members[d].memory_gb_estimate or 0.0) for d in s.holders if d in members)
+                reserved = sum((members[d].pool_memory(s.kind, s.memory_evidence)[0] or 0.0) for d in s.holders if d in members)
+                resident = {
+                    d.id: dict(zip(("gb", "source"), d.pool_memory(s.kind, s.memory_evidence), strict=True))
+                    for d in members.values() if d.loaded
+                }
                 out[k].update(
                     {
                         "memory_gb": s.memory_gb,
+                        "kind": s.kind,
+                        "memory_evidence": s.memory_evidence,
+                        "memory_resident": resident,
+                        "memory_unattributed": [
+                            {"backend": bid, "model": name}
+                            for bid, rec in sorted(self._unattributed.items()) if rec.get("pool") == k[5:]
+                            for name in sorted(rec.get("models") or {})
+                        ] if s.memory_evidence == "observed" else [],
                         "memory_margin_gb": s.memory_margin_gb,
                         "memory_reserved_gb": round(reserved, 2),
                         "memory_holders": sorted(s.holders),

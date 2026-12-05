@@ -1,5 +1,41 @@
 # Changelog
 
+## Unreleased (after 0.2.0)
+
+Work on the README's limitations and the first step of the expanded roadmap
+(`docs/roadmap-expanded.md`, issue #32). Defaults that change behaviour are called out; everything else is
+additive. Fixture-tested unless a live check is named.
+
+* **Pool memory budgets use resident evidence** (`resource_pools[].memory_evidence`, default `observed`;
+  `estimate` restores 0.2.0). A resident model is counted at what Ollama `/api/ps` reports — `size` for
+  `unified` pools, `size_vram` for `gpu` pools, `size − size_vram` for `cpu` pools — which includes the
+  context allocation the weights-file estimate missed. A model that is not resident is counted at the larger
+  of its estimate and its last observation (kept per fingerprint in the state DB) and is never loaded to be
+  measured; a failed `/api/ps` keeps the previous figures; one physical model is counted once across
+  backend entries; resident models outside the registry are counted. **Behaviour change:** a pool that
+  admitted a dispatch on weights-only estimates may now refuse it when the runtime reports a larger
+  footprint; `pool kind` now has meaning for the budget. `doctor`, `/admin/status` and decision notes show
+  the source of every figure. `scripts/ps_memory_check.py` is a read-only live check.
+* **Ollama request fields follow positive evidence** (`OLLAMA_FIELD_POLICY`): `logprobs` / `top_logprobs`
+  are forwarded to Ollama ≥ 0.40.16, where the owner measured them, and refused on older, pre-release or
+  unreadable versions; `max_completion_tokens` is sent as the documented `max_tokens`; undocumented
+  non-semantic fields (`prediction`, `parallel_tool_calls`) are not forwarded and noted; `modalities`
+  beyond text, output `audio` and `web_search_options` are refused instead of passed through; neutral
+  values (`n: 1`, `logprobs: false`, …) are no longer a reason to refuse.
+* **Served context:** a value the runtime serves below a configured one (Modelfile, declared default,
+  override) caps routing while the model is resident and, for the same checkpoint, afterwards. **Behaviour
+  change:** such a deployment used to be routed by the configured value (and `doctor` failed); it is now
+  routed by the served value (and `doctor` still fails until the declaration is fixed).
+* **Token estimates:** probe `token_estimate` (in the default probe set) compares the estimate with the
+  runtime's `usage.prompt_tokens` on five synthetic prompts and raises that deployment's estimates when
+  the runtime counted more; never lowers them.
+* **Operator workflows:** `modelsaar sandbox check` (is model-written code really isolated here? benign
+  allow/deny checks; no backend → skip with the operator's own command; nothing is installed or pulled) and
+  `modelsaar measurements` (which quality evidence routing has per deployment and task, with sample counts).
+* **Docs:** README "Limitations" rewritten by kind (code, runtime, evidence, by design);
+  `docs/roadmap-expanded.md` puts the formerly out-of-scope features on the roadmap with testable outcomes
+  and a dependency order; `docs/roadmap-matrix.md` records the owner's live checks of 2026-12-05 per feature.
+
 ## 0.2.0 — 2026-12-05
 
 First stable version tag (`v0.2.0`), following the GitHub-only candidates `v0.1.0-rc.1` and `v0.1.0-rc.2`; the

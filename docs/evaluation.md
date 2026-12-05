@@ -52,6 +52,47 @@ No LLM judge is used. See `src/modelsaar/evaluation/fixtures/README.md` for the 
 All policies send identical requests through the same HTTP gateway with the same eligibility checks
 and budgets (`temperature 0`, `max_tokens 400`).
 
+## Before a live run: two operator checks
+
+**1. Is model-written code really isolated on this host?**
+
+```bash
+modelsaar sandbox check          # exit 0: a backend exists and every check passed; 1: a check failed; 2: no backend
+```
+
+It reports which isolation backend the scorer would use and why the others are not usable, then runs a
+fixed, harmless probe program through the same path the scorer uses and judges the result from the host
+side: the trusted runner returns its nonce-keyed record; a canary file the check created outside the work
+directory cannot be read; nothing can be written outside the work directory; no connection reaches a
+listener the check opened on the host; an endless loop is stopped at the wall-clock limit. These are
+allow/deny checks of the configuration, not an adversarial test of the sandbox.
+
+When no backend is usable, `code_exec` tasks are **skipped** and reported with their own denominator —
+they are never run on the host, and there is no flag for that. The check prints the operator's own next
+step; it installs and pulls nothing. On Linux that is `sudo apt-get install bubblewrap`, or starting Docker
+and running `docker pull python:3.12-slim` yourself (the evaluator uses that image only if it is already
+present). On the GX10 (2026-12-05, recorded by the owner in `docs/live-runs/2026-12-05-gateway-capabilities/`)
+the first run skipped two code tasks because bubblewrap could not run and the image was absent; after the
+operator pulled the image the evaluator selected Docker and the code tasks were scored.
+
+**2. What does routing already know, and how thin is it?**
+
+```bash
+modelsaar measurements           # no inference; --json for the full record
+```
+
+One row per generative deployment, one column per task label: `M0.80/12` is a harness measurement
+(success rate / scored samples), a trailing `!` marks fewer than five samples, `L` a value learned from
+recorded outcomes (opt-in), `o` that only another task was measured (what routing falls back to), `p` the
+catalogue prior — a hypothesis — and `-` the size heuristic. The header counts the cells of each kind.
+A workflow smoke test (one sample per label) shows up as `M1.00/1!`: it proves the pipeline writes
+measurements, and says nothing about which model is better. To turn priors into measurements for the
+labels you actually route, run the live evaluation below with a task file of your own
+(`--tasks`, at least a few dozen tasks per label, separate calibration and test splits), then look at
+this table again. Measurements are stored per deployment fingerprint with the conditions they were
+taken under (runtime, served context, dataset revision, split); a changed model, template or runtime
+invalidates them.
+
 ## Running
 
 ```bash

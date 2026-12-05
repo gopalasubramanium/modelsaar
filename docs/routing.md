@@ -223,6 +223,32 @@ embedding_contract_violation`, never a 200. `query_prefix`/`document_prefix` are
 gateway (inputs are forwarded verbatim) and are rejected when non-empty. A concrete embedding
 deployment id can also be requested directly.
 
+## Request fields on the Ollama path
+
+*On `main` after 0.2.0 — not in a released version yet. 0.2.0 behaves as described in its tagged copy of this file.*
+
+Ollama's OpenAI layer receives only what positive evidence covers. The documentation
+(docs.ollama.com/api/openai-compatibility, checked 2026-12-05) decides, except where a behaviour was
+measured on a named Ollama version; a runtime that reports an older, pre-release or unreadable version is
+treated as the documentation describes. `OLLAMA_FIELD_POLICY` in `adapters/ollama.py` is the table, and a
+test fails when the gateway accepts a field the table does not classify.
+
+| field(s) | on the Ollama path | evidence |
+|---|---|---|
+| `messages` (text, base64 images), `tools`, `response_format`, `stream`, `stream_options.include_usage`, `temperature`, `top_p`, `max_tokens`, `stop`, `seed`, `presence_penalty`, `frequency_penalty`, `reasoning_effort` | forwarded unchanged | documented as supported |
+| `max_completion_tokens` | sent as `max_tokens` (same bound; it wins over a `max_tokens` sent alongside) | Ollama documents `max_tokens` only |
+| `logprobs`, `top_logprobs` | forwarded when the runtime reports **Ollama ≥ 0.40.16**; refused (422) on anything older or unreadable | documentation lists "Logprobs" as unsupported; measured on 0.40.16 by the owner on the GX10, streamed and non-streamed, 2026-12-05 (`openai/openai.go` of that tag; issue #32) |
+| `tool_choice` | `auto` omitted (Ollama's default); `none` expressed by omitting the tools; `required`/named refused | documented as unsupported |
+| `logit_bias`, `n` > 1, `modalities` beyond text, `audio` (output), `web_search_options` | refused (422) when actively used | documented as unsupported, or not listed and not expressible |
+| `user`, `metadata`, `store`, `prompt_cache_key`, `service_tier`, `prediction`, `parallel_tool_calls` | not forwarded; the decision record notes it | not listed; the answer does not depend on them (`parallel_tool_calls: true` is routed only to a deployment whose parallel tool calls were probed; `false` cannot be enforced by this runtime and the note says so) |
+| image URLs that are not inline `data:` | refused before dispatch | documented as unsupported; the gateway never fetches remote media |
+
+A field carrying its neutral value asks for nothing and is never a reason to refuse: `n: 1`,
+`logprobs: false`, `modalities: ["text"]`, an empty `logit_bias`, or `null`. When a request needs
+something Ollama cannot serve, the truthful alternative is an explicitly configured deployment on a
+runtime that documents it (for example vLLM for `tool_choice: required`), addressed by an alias that
+lists it — the gateway does not substitute a backend on its own and does not approximate the field.
+
 ## Memory budgets
 
 A `resource_pools[].memory_gb` is a hard admission constraint: resident weights (deployments the
@@ -238,12 +264,62 @@ residency query (`/api/ps` errors while the runtime is otherwise healthy) is not
 and assumed occupancy is kept until the query succeeds again. A reservation released because the
 connection was refused before the request was sent (`connect` failure) does not assume residency —
 nothing reached the runtime — so failover to another deployment is not blocked by phantom weights;
-any outcome where loading or computation may have started keeps the conservative assumption. The
-estimates are weights-only (`memory_gb_estimate` with its provenance: Ollama size × 1.15, operator
-declaration or override); KV cache, workspace and runtime overhead are covered only by the margin, so
-this is a budget, not an OOM guarantee, and nothing here measures physical memory. Unified memory is
-counted once per pool; a deployment is counted once however many requests it serves. Unknown
-estimates follow `unknown_memory_policy`: `allow` counts them as 0 and labels the decision; `reject`
+any outcome where loading or computation may have started keeps the conservative assumption.
+
+### Which figure is counted for a model (`memory_evidence`)
+
+*On `main` after 0.2.0 — not in a released version yet. 0.2.0 behaves as described in its tagged copy of this file.*
+
+With the default `memory_evidence: observed`, the figure comes from the best evidence available for the
+model's present state:
+
+| state of the model | figure counted | source shown in the decision |
+|---|---|---|
+| resident, and the runtime reports its footprint (Ollama `/api/ps`) | the runtime's own number, in the pool's units (below) | `observed: ollama /api/ps` |
+| resident, with an operator `memory_gb_estimate` above the observation | the operator's value (an override is a floor, never undercut) | `operator override (floor; …)` |
+| not resident (cold candidate), or dispatched but not yet observed | the larger of the static estimate and the **last observation** of the same checkpoint | `last observed: ollama /api/ps (not resident now …)` or the estimate's provenance |
+| never observed | the static estimate (Ollama: weights file size × 1.15; other runtimes: declared) | the estimate's provenance |
+| nothing known | unknown → `unknown_memory_policy` | `unknown` |
+
+Units follow `resource_pools[].kind`, using the two fields Ollama documents for a running model
+(`size` "Size of the model in bytes", `size_vram` "VRAM usage in bytes"; `ollama ps` derives its
+CPU/GPU split from them):
+
+| pool `kind` | counted for a resident model | why |
+|---|---|---|
+| `unified` (default; Apple silicon, NVIDIA unified-memory boards such as the GX10) | `size` | GPU and CPU allocations come out of the same memory |
+| `gpu` | `size_vram` (falls back to `size` when the runtime gives no GPU share — that can only overcount) | the budget is the GPU's memory; a CPU-offloaded part does not use it |
+| `cpu` | `size − size_vram` | what sits in system memory |
+| `remote` | static figures only | nothing local is observed |
+
+What this closes, and what it does not:
+
+* **The undercount of the weights-only estimate.** A loaded model's `size` includes the allocation for its
+  context, which a file-size estimate cannot know (a large `OLLAMA_CONTEXT_LENGTH` can multiply it). While
+  the model is resident the observation replaces the estimate in both directions — no undercount, and no
+  overcount where × 1.15 was too much.
+* **Cold models.** A model that is not resident is never loaded to be measured. It is counted at the larger
+  of its estimate and what the same checkpoint (same fingerprint) occupied the last time it was seen
+  loaded; that last observation is kept in the state DB (bytes, context length and a timestamp — no
+  content) so it survives a restart. A model that was never observed has only its estimate: its first
+  load can still exceed it, which is what `memory_margin_gb` is for.
+* **Transient errors.** A failed `/api/ps` keeps the previous flags *and* the previous figures.
+* **Double counting.** One physical model (same endpoint, same model name) is counted once, however many
+  requests it serves and however many `backends[]` entries point at that server.
+* **Models the gateway did not load.** Resident models that match no registry deployment (pulled or
+  started outside the gateway) are counted against the pool of the backend that reported them; `doctor`
+  and `/admin/status` (`memory_unattributed`) name them.
+* **Staleness.** An observation is as old as the last residency refresh (`server.residency_refresh_s`,
+  15 s by default). A model loaded outside the gateway inside that window is not yet counted, and one
+  the runtime evicted is still counted until the next refresh. The decision shows `observation_age_s`.
+* **Not measured:** other processes, fragmentation, and the growth of a runtime's workspace during a
+  request. This remains a budget with a margin, not an out-of-memory guarantee, and nothing here reads
+  physical memory. Whether `/api/ps` `size` tracks real usage on a given machine is a live check
+  (`scripts/ps_memory_check.py` prints the figures next to the weights-file sizes without loading
+  anything).
+
+`memory_evidence: estimate` restores the 0.2.0 behaviour (static estimates only, nothing unattributed).
+Unified memory is counted once per pool. Unknown figures follow `unknown_memory_policy`: `allow` counts them as 0 and labels the decision; `reject`
 refuses admission whenever *any* counted member — the candidate, a resident or a reservation — has an
 unknown estimate, because one unknown model makes the budget unverifiable. The check runs atomically
 with the pool slot; `/admin/status` shows `memory_reserved_gb`, the holders and
@@ -280,12 +356,34 @@ registry (`context_source`, shown by `modelsaar discover`, `doctor` and `/admin/
 | vLLM (detected: `/v1/models` reports `max_model_len`) | **exact**: `POST /tokenize` at the server root with the request's messages and tools — the runtime's own chat template (`tokenize:<backend> vllm chat template (exact)`) | `max_model_len` from `/v1/models` |
 | llama.cpp `llama-server` (detected: `GET /props`) | **exact**: `POST /apply-template`, then `POST /tokenize` of the rendered prompt (`… llama.cpp apply-template (exact)`) | `/props` `default_generation_settings.n_ctx` when the server lists exactly one model; router-mode servers need `backends[].models[].context_length` |
 | other OpenAI-compatible servers | text count from `/tokenize` if it exists, plus the template/overhead estimate (`tokenize:<backend>+template-estimate`); otherwise the conservative estimate | must be declared (`backends[].models[].context_length`); unknown stays a hard exclusion |
-| Ollama | conservative estimate (Ollama exposes no tokenizer endpoint) | Modelfile `num_ctx` → operator override → `/api/ps` while the model is loaded (also picked up on the residency refresh) → `backends[].default_context_length` → assumed 4096 |
+| Ollama | conservative estimate (Ollama documents no tokenizer endpoint), **raised per deployment** when the operator's `token_estimate` probe found the runtime counting more (below) | Modelfile `num_ctx` → operator override → `/api/ps` while the model is loaded (also picked up on the residency refresh) → `backends[].default_context_length` → assumed 4096. Whatever the configured source, a *smaller* value served by the runtime wins (below) |
 
 Exact counts replace the text and template estimate entirely; only the per-image allowance
 (`token_estimate.image_tokens`) is added, because none of these endpoints counts media. Counting stays
 subject to the existing privacy rule: the request text goes only to deployments that already passed every
 policy and capability filter, under one deadline.
+
+*The next two paragraphs describe `main` after 0.2.0 (unreleased).*
+
+**Calibrating the estimate on a runtime without a tokenizer.** `modelsaar probe <deployment> --which
+token_estimate` (also part of the default probe set) sends five fixed synthetic prompts — prose, source
+code, digits and punctuation, a non-Latin script, tool definitions — with one output token each and
+compares the gateway's estimate with the `usage.prompt_tokens` the runtime reports. The largest ratio is
+stored per deployment fingerprint. At or below 1 the estimate was conservative on every prompt and
+nothing changes; above 1 the router multiplies that deployment's input estimates by the ratio (shown in
+the decision as `… x1.43 (calibrated on this deployment's usage.prompt_tokens)`). The factor only raises,
+is capped at 4, and applies only to estimates made with the parameters it was measured against
+(`routing.token_estimate.*`). It is a check on five prompts, not a tokenizer: text unlike all five can
+still be denser, which the 5 % margin and `chars_per_token: 3` are there to absorb.
+
+**A configured context is a claim; the served context is evidence.** When `/api/ps` reports a context
+*below* the configured one (Modelfile `num_ctx`, `default_context_length` or an override), routing uses
+the smaller value — while the model is resident, and for the same checkpoint afterwards until it is
+seen loaded again — because a request sized to the claim would be truncated by the runtime without an
+error. The cap never raises anything; `doctor` reports the mismatch as a failure so the declaration gets
+fixed. Whether `context_length` in `/api/ps` is per request or multiplied by `OLLAMA_NUM_PARALLEL` is not
+stated in Ollama's documentation; on a server with `OLLAMA_NUM_PARALLEL > 1` compare it with your
+configured value before relying on the observed figure.
 
 Ollama does not report the server-wide default context (`OLLAMA_CONTEXT_LENGTH`, or its VRAM-dependent
 default) for a model that is not loaded. Two operator options replace the 4096 assumption:
