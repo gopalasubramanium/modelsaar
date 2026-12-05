@@ -168,8 +168,11 @@ def exercise(label: str, exe: Path, vpy: Path, home: Path, work: Path, env: dict
     if not WINDOWS:
         mode = keys_file.stat().st_mode & 0o777
         check(f"{label}: key file is private to the user (mode {oct(mode)})", mode & 0o077 == 0)
-    r = run([str(exe), "doctor"], env, work)
-    check(f"{label}: modelsaar doctor reports no failure and no false key-permission warning", r.returncode == 0 and "readable by other users" not in r.stdout, r.stdout[-1500:] + r.stderr[-600:])
+    if old_key is not None or first_run and label == "fresh install":
+        # The build under test (the released version before it is not held to this build's fixes: 0.3.0
+        # warns about key-file permissions on Windows, where POSIX modes say nothing).
+        r = run([str(exe), "doctor"], env, work)
+        check(f"{label}: modelsaar doctor reports no failure and no false key-permission warning", r.returncode == 0 and "readable by other users" not in r.stdout, r.stdout[-1500:] + r.stderr[-600:])
 
     serve = Proc([str(exe), "serve"], env, work, work / f"serve-{label.replace(' ', '-')}.log")
     try:

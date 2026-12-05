@@ -13,6 +13,8 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
+from ..config import BudgetConfig
+
 # Fields we understand and forward unchanged (per adapter allow-list).
 FORWARDABLE_CHAT_FIELDS = frozenset(
     {
@@ -255,6 +257,7 @@ def parse_chat_request(body: dict[str, Any]) -> ChatRequest:
     for i, m in enumerate(body.get("messages") or []):
         if isinstance(m, dict):
             validate_content_parts(m.get("content"), f"messages[{i}]")
+    request_budget(body)  # a malformed budget hint is a 400 here, never a silently ignored hint
     unknown = set(body.keys()) - FORWARDABLE_CHAT_FIELDS - MODELSAAR_FIELDS - CLIENT_COMPAT_FIELDS
     if unknown:
         raise ProtocolError(
@@ -263,6 +266,23 @@ def parse_chat_request(body: dict[str, Any]) -> ChatRequest:
             param=sorted(unknown)[0],
         )
     return req
+
+
+def request_budget(body: dict[str, Any]) -> BudgetConfig | None:
+    """The time budget a request carries: ``"modelsaar": {"budget": {"max_wait_ms", "max_latency_ms",
+    "on_miss"}}``. None when there is none. Unknown keys and wrong types are refused."""
+    hint = body.get("modelsaar")
+    raw = hint.get("budget") if isinstance(hint, dict) else None
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise ProtocolError("modelsaar.budget must be an object with max_wait_ms, max_latency_ms and/or on_miss", param="modelsaar.budget")
+    try:
+        return BudgetConfig.model_validate(raw, strict=True)
+    except ValidationError as e:
+        first = e.errors()[0]
+        loc = ".".join(str(x) for x in first.get("loc", ()))
+        raise ProtocolError(f"invalid modelsaar.budget: {first.get('msg')} at {loc or 'budget'}", param=f"modelsaar.budget.{loc}" if loc else "modelsaar.budget") from e
 
 
 def parse_embeddings_request(body: dict[str, Any]) -> EmbeddingsRequest:

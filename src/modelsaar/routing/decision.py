@@ -50,6 +50,13 @@ class Decision:
     scheduling: dict[str, Any] = field(default_factory=dict)
     # Deployments unloaded to make room for this request (opt-in lifecycle.auto_evict). Empty otherwise.
     evictions: list[str] = field(default_factory=list)
+    # Latency- and load-aware selection (routing.load): the mode, the ranking's own first choice, the
+    # candidates of comparable quality with their estimates, whether the request was moved and why.
+    load: dict[str, Any] = field(default_factory=dict)
+    # The time budget in force (alias and/or request) and what it did. Empty when there is none.
+    budget: dict[str, Any] = field(default_factory=dict)
+    # What actually happened: admission wait and service time of the dispatch that answered.
+    timing: dict[str, Any] = field(default_factory=dict)
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -85,6 +92,9 @@ class Decision:
             "cascade": self.cascade,
             "scheduling": self.scheduling,
             "evictions": self.evictions,
+            "load": self.load,
+            "budget": self.budget,
+            "timing": self.timing,
         }
 
     def summary_line(self) -> str:
