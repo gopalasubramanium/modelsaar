@@ -65,5 +65,6 @@ observed, the router's residency preference keeps a conversation on the model th
 `tests/test_lifecycle.py` (10 cases, real HTTP, fixture backends emulating Ollama's `/api/generate`
 load/unload and llama-swap's `/running` and unload): unmanaged refusal, load/unload, lease block/expiry/
 release, active-model protection, draining, memory-budget refusal, serialised concurrent operations, the
-CLI, llama-swap residency and per-model unload. **Not run:** a real Ollama or llama-swap instance — in
-particular the owner's GX10 production gateway is not managed and is untouched by this feature.
+CLI, llama-swap residency and per-model unload. On the GX10, real Ollama protected a leased model
+from unload, and llama-swap v279 started a real llama.cpp model on demand and confirmed its unload.
+[Live evidence](live-runs/2026-12-05-gateway-capabilities/README.md).
