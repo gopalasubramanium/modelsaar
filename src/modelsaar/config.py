@@ -401,6 +401,30 @@ class BudgetConfig(StrictModel):
         return self.max_wait_ms is not None or self.max_latency_ms is not None
 
 
+class ResearchConfig(StrictModel):
+    """Requests the user states as web research or as needing sources (task label ``research``;
+    routing/requirements.py), and the measured evidence they are ranked on (routing/research.py).
+
+    A deployment is ranked on research evidence only when an operator imported counts from real trials for
+    its current fingerprint (``modelsaar research import``): how often a fresh web search was executed, and
+    how many checked claims the cited sources supported. Without usable evidence a deployment is ranked on
+    its labelled prior, as for any unmeasured task."""
+
+    # Recognise explicit research / sourcing intent in the current user message. Off: such requests are
+    # classified as in 1.0.0 (by tools, system prompt and history), and nothing below applies.
+    detect: bool = True
+    # A measurement is used from this many trials on ...
+    min_trials: int = Field(default=5, ge=1, le=100_000)
+    # ... and while the trials are younger than this (by the file's measured_at, not the import time).
+    max_age_days: float = Field(default=30.0, gt=0, le=3650)
+    # A session pinned to a deployment normally stays there whatever is asked. For a new user turn that
+    # states research intent, when a usable research measurement exists for another eligible deployment,
+    # the pin becomes a preference (the usual switching penalty) instead of a rule, so measured research
+    # evidence can win; the session is then pinned to the deployment that answered. Tool round trips and
+    # reasoning continuations are never affected. False: a pinned session always stays.
+    override_session_pin: bool = True
+
+
 class RoutingConfig(StrictModel):
     default_profile: Literal["quality", "balanced", "fast"] = "quality"
     profiles: RoutingProfiles = RoutingProfiles()
@@ -421,6 +445,8 @@ class RoutingConfig(StrictModel):
     replica_scheduling: Literal["off", "least_loaded"] = "off"
     # Latency- and load-aware selection among candidates of comparable quality (see LoadConfig).
     load: LoadConfig = LoadConfig()
+    # Explicit web-research requests and the measured evidence they are ranked on (see ResearchConfig).
+    research: ResearchConfig = ResearchConfig()
     # Backends the administrator may target for capacity-based model placement.
     cluster_workers: tuple[str, ...] = ()
     cluster_job_lease_s: float = Field(default=30.0, ge=1, le=3600)

@@ -488,6 +488,8 @@ def cmd_explain(args: argparse.Namespace) -> None:
         print("candidates:")
         for c in dec["candidates"]:
             print(f"  {c['deployment']:40s} score={c['score']:+.3f} quality={c['quality']:.2f}±{c['uncertainty']:.2f} [{c['evidence']}] latency={c['latency_cost']:.2f} residency={c['residency_cost']:.2f} {c['notes']}")
+    if dec.get("research"):
+        print(f"research: {dec['research']}")
     if dec.get("exclusions"):
         print("excluded:")
         for d, why in dec["exclusions"].items():
@@ -755,12 +757,176 @@ def cmd_measurements(args: argparse.Namespace) -> None:
         r = Router(cfg, Store(db) if db.exists() else None)
         try:
             await r.refresh()
-            return coverage(r.registry.all())
+            return coverage(r.registry.all(), cfg.routing)
         finally:
             await r.aclose()
 
     rep = asyncio.run(_run())
     print(json.dumps(rep, indent=2) if args.json else format_coverage(rep))
+
+
+_RESEARCH_TEMPLATE = """\
+# Counts from YOUR OWN web-research trials of one deployment. Fill in what you observed; nothing here is
+# estimated for you. Import with:  modelsaar research import <this file>
+research_measurement: 1
+deployment: {deployment}
+fingerprint: {fingerprint}        # the model and serving configuration these trials ran on; import refuses if it changed
+measured_at: {now}   # when the trials were run (ISO 8601 with a UTC offset)
+protocol:                         # labels kept with the numbers; never interpreted
+  harness: ""                     # the client and version that ran the trials
+  search_tool: ""                 # the tool the model had to call
+  dataset: ""                     # which prompts
+  checker: ""                     # how claims were checked against the cited sources
+# One record per trial (preferred: gives a joint per-trial score).
+#   searched:         the model executed a fresh web search in this trial and the tool returned results
+#                     (an answer from memory, or a search that was announced but not executed, is false)
+#   claims_checked:   claims in the answer that you compared with the source it cited
+#   claims_supported: of those, the ones the cited source supports
+trials:
+  - {{searched: true, claims_checked: 0, claims_supported: 0}}
+# Or, instead of `trials`, totals only:
+# counts:
+#   trials: 0
+#   search_executed: 0
+#   claims_checked: 0
+#   claims_supported: 0
+#   joint_successes: 0            # optional: trials that searched AND passed your citation bar
+"""
+
+
+def _research_registry(cfg: Config):  # type: ignore[no-untyped-def]
+    """(deployments, store) as routing sees them now: discovery runs, stored evidence is applied."""
+    from .routing.router import Router
+    from .store import Store
+
+    store = Store(cfg.resolve(cfg.server.state_db))
+
+    async def _run():  # type: ignore[no-untyped-def]
+        r = Router(cfg, store)
+        try:
+            await r.refresh()
+            return r.registry.all()
+        finally:
+            await r.aclose()
+
+    return asyncio.run(_run()), store
+
+
+def _research_rows(cfg: Config, deps) -> list[dict[str, Any]]:  # type: ignore[no-untyped-def]
+    from .routing.scoring import research_evidence
+
+    rows = []
+    for d in sorted(deps, key=lambda x: x.id):
+        if d.role != "generative" or not d.enabled:
+            continue
+        ev = research_evidence(d, cfg.routing)
+        m = d.measurements.get("research")
+        rows.append({"deployment": d.id, "fingerprint": d.fingerprint, "healthy": d.healthy, **ev.as_dict(), "protocol": ((m.conditions or {}).get("protocol") or {}) if m else {}})
+    rows.sort(key=lambda r: (not r["used_for_ranking"], -(r.get("joint") or {}).get("score", 0.0) if r["used_for_ranking"] else 0.0, r["deployment"]))
+    return rows
+
+
+def _research_table(cfg: Config, rows: list[dict[str, Any]]) -> str:
+    rc = cfg.routing.research
+    out = [
+        'Research evidence used by routing (task label "research"). Nothing here runs a model.',
+        f"policy: used from {rc.min_trials} trials on, while younger than {rc.max_age_days:g} days; both components required; "
+        f"intent detection {'on' if rc.detect else 'OFF (routing.research.detect: false)'}",
+        "",
+        f"{'deployment':40s} {'status':17s} {'joint':>6s}  {'search executed':24s} {'claims supported':26s} {'age':>7s}",
+    ]
+    for r in rows:
+        if "trials" not in r:
+            out.append(f"{r['deployment'][:40]:40s} {r['status']:17s} {'-':>6s}  {'-':24s} {'-':26s} {'-':>7s}")
+        else:
+            se, ca, j = r["search_execution"], r["citation_accuracy"], r["joint"]
+            iv = lambda x: "" if not x.get("interval95") else f" [{x['interval95'][0]:.2f},{x['interval95'][1]:.2f}]"  # noqa: E731
+            sec = f"{se['executed']}/{se['trials']} {se['rate']:.2f}{iv(se)}"
+            cac = f"{ca['supported']}/{ca['checked']}" + (f" {ca['rate']:.2f}{iv(ca)}" if ca["rate"] is not None else " not measured")
+            out.append(f"{r['deployment'][:40]:40s} {r['status']:17s} {j['score']:6.3f}  {sec:24s} {cac:26s} {str(r['age_days']) + ' d':>7s}")
+            out.append(f"{'':40s} joint method: {j['method']}" + (f", 95% interval {j['interval95'][0]:.2f}..{j['interval95'][1]:.2f}" if j.get("interval95") else ""))
+        if not r["used_for_ranking"]:
+            out.append(f"{'':40s} not used: {r['why']}")
+    used = [r["deployment"] for r in rows if r["used_for_ranking"]]
+    out += [
+        "",
+        (f"ranked on measurements: {', '.join(used)} (highest joint score first). " if used else "no deployment has a usable research measurement: research requests are ranked on labelled priors. ")
+        + "Deployments marked not used are ranked on their prior.",
+        "joint = the number routing uses. per_trial: mean over trials of supported/checked for a trial that searched (0 otherwise);",
+        "pass_count: joint_successes/trials; product_of_rates: search rate x citation accuracy (totals only; assumes independence).",
+        "Intervals are 95% (Wilson for counts); claims within one answer are not independent, so the citation interval is optimistic.",
+        "See what a request would do:  modelsaar explain -m 'do deep web research on <topic>' --tools",
+    ]
+    return "\n".join(out)
+
+
+def cmd_research(args: argparse.Namespace) -> None:
+    """Research evidence: a template, import of an operator's own trial counts, and what routing uses."""
+    import yaml
+
+    from .routing.research import IMPORT_SOURCE, RESEARCH, InvalidMeasurement, parse_file
+
+    cfg = _load(args)
+    if args.action in ("template", "import", "remove") and not args.target:
+        sys.exit(f"usage: modelsaar research {args.action} <{'file' if args.action == 'import' else 'deployment'}>")
+    if args.action == "import":
+        try:
+            data = yaml.safe_load(Path(args.target).read_text(encoding="utf-8"))
+            parsed = parse_file(data)
+        except OSError as e:
+            sys.exit(f"cannot read {args.target}: {e}")
+        except yaml.YAMLError as e:
+            sys.exit(f"{args.target} is not valid YAML or JSON: {e}")
+        except InvalidMeasurement as e:
+            sys.exit(f"{args.target}: {e}\nnothing was imported")
+    deps, store = _research_registry(cfg)
+    try:
+        by_id = {d.id: d for d in deps}
+        if args.action == "check":
+            rows = _research_rows(cfg, deps)
+            print(json.dumps({"policy": cfg.routing.research.model_dump(), "deployments": rows}, indent=2) if args.json else _research_table(cfg, rows))
+            return
+        if args.action == "remove":
+            n = store.delete_measurements(args.target, RESEARCH, IMPORT_SOURCE)
+            print(f"removed {n} imported research measurement(s) for {args.target} (all fingerprints). A running gateway stops using them at its next discovery refresh.")
+            return
+        dep = by_id.get(args.target if args.action == "template" else parsed.deployment)
+        if dep is None:
+            sys.exit(f"no deployment {(args.target if args.action == 'template' else parsed.deployment)!r} is discovered right now (see `modelsaar discover`); its backend must be reachable so that the fingerprint can be read")
+        if args.action == "template":
+            from datetime import datetime
+
+            print(_RESEARCH_TEMPLATE.format(deployment=dep.id, fingerprint=dep.fingerprint, now=datetime.now().astimezone().isoformat(timespec="seconds")), end="")
+            return
+        if dep.role != "generative":
+            sys.exit(f"{dep.id} is a {dep.role} deployment; research measurements apply to generative deployments")
+        if parsed.fingerprint != dep.fingerprint:
+            sys.exit(
+                f"{args.target}: fingerprint {parsed.fingerprint} is not the current fingerprint of {dep.id} ({dep.fingerprint}).\n"
+                "The model or its serving configuration changed since the trials, so these counts describe something else.\n"
+                "Run the trials again on the current deployment (`modelsaar research template` prints its fingerprint). Nothing was imported."
+            )
+        from .registry import Measurement
+        from .routing.scoring import research_evidence
+
+        row = parsed.measurement()
+        dep.measurements[RESEARCH] = Measurement(**row)
+        ev = research_evidence(dep, cfg.routing)
+        report = {"deployment": dep.id, "fingerprint": dep.fingerprint, "imported": not args.dry_run, **ev.as_dict(), "file_sha256": parsed.digest}
+        if not args.dry_run:
+            store.save_measurement(dep.id, dep.fingerprint, row)
+        if args.json:
+            print(json.dumps(report, indent=2))
+        else:
+            print(_research_table(cfg, [{**report, "protocol": parsed.protocol}]))
+            print()
+            print(
+                "dry run: nothing was written." if args.dry_run
+                else f"imported for {dep.id} @ {dep.fingerprint}. A running gateway uses it from its next discovery refresh "
+                f"(server.discovery_refresh_s = {cfg.server.discovery_refresh_s:g} s) or after a restart."
+            )
+    finally:
+        store.close()
 
 
 def cmd_demo(args: argparse.Namespace) -> None:
@@ -1013,6 +1179,13 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("measurements", help="show which quality evidence routing uses per deployment and task (measured, prior or none)")
     s.add_argument("--json", action="store_true")
     s.set_defaults(fn=cmd_measurements)
+
+    s = sub.add_parser("research", help="web-research evidence: import your own trial counts (search execution, citation accuracy) and see what routing uses")
+    s.add_argument("action", choices=["template", "import", "check", "remove"])
+    s.add_argument("target", nargs="?", help="template/remove: a deployment id; import: the measurement file (YAML or JSON)")
+    s.add_argument("--dry-run", action="store_true", help="import: validate and show the computed scores without writing")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(fn=cmd_research)
 
     s = sub.add_parser("demo", help="start a SIMULATED backend + gateway to try the UX without models")
     s.add_argument("--port", type=int, default=0)

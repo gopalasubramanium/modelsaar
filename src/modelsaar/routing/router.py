@@ -26,7 +26,8 @@ from .decision import Decision
 from .eligibility import filter_deployments
 from .latency import LatencyTracker, ms_up
 from .requirements import Requirements, analyze_chat
-from .scoring import rank
+from .research import IMPORT_SOURCE, RESEARCH
+from .scoring import Candidate, rank
 from .tokens import estimate_chat_tokens
 
 log = logging.getLogger("modelsaar.router")
@@ -190,8 +191,9 @@ class Router:
         stale = self.store.stale_probe_fingerprints(d.id, d.fingerprint)
         if stale:
             d.raw_metadata["invalidated_probe_fingerprints"] = stale
-        for m in self.store.load_measurements(d.id, d.fingerprint):
-            d.measurements[m["task"]] = Measurement(**m)
+        for m in sorted(self.store.load_measurements(d.id, d.fingerprint), key=lambda m: m["source"] == IMPORT_SOURCE):
+            d.measurements[m["task"]] = Measurement(**m)  # one per task; an operator's import is applied last
+        d.raw_metadata["research_other_fingerprints"] = self.store.count_other_fingerprints(d.id, d.fingerprint, RESEARCH, IMPORT_SOURCE)
         self.learning.apply(d)
 
     def _memory_observation_memory(self, d: Deployment, prev: Deployment | None = None) -> None:
@@ -454,7 +456,7 @@ class Router:
         dec.profile = profile
 
         thinking_possible = any(d.cap("thinking") == "supported" for d in self.registry.all())
-        req = analyze_chat(body, self.cfg.routing.token_estimate, thinking_possible)
+        req = analyze_chat(body, self.cfg.routing.token_estimate, thinking_possible, detect_research=self.cfg.routing.research.detect)
         request_fields = active_fields(body)
         requested_choices = body.get("n") or 1
 
@@ -597,8 +599,12 @@ class Router:
         # --- rank ----------------------------------------------------------
         weights = getattr(self.cfg.routing.profiles, profile)
         cands = rank(res.eligible, req.primary_task, weights, self.cfg.routing, affinity_dep, tasks=req.tasks)
-        # A pinned deployment that is still eligible always wins (continuity beats score).
-        if affinity_dep:
+        pin_forced = bool(affinity_dep)
+        if req.research:
+            pin_forced = self._research_decision(dec, req, cands, affinity_dep)
+        # A pinned deployment that is still eligible always wins (continuity beats score) — except for a
+        # new research turn when measured research evidence exists elsewhere (see _research_decision).
+        if affinity_dep and pin_forced:
             for i, c in enumerate(cands):
                 if c.deployment.id == affinity_dep:
                     if i != 0:
@@ -664,6 +670,16 @@ class Router:
         dec.chosen = chosen.deployment.id
         dec.evidence = chosen.evidence.split(' (blend')[0]
         dec.reasons.extend(self._reasons(dec, ranked_first, len(res.eligible), len(res.exclusions)))
+        if dec.research:
+            ev = chosen.research
+            how = (
+                f"{chosen.deployment.id}: search executed in {ev['search_execution']['executed']}/{ev['trials']} trials, "
+                f"{ev['citation_accuracy']['supported']}/{ev['citation_accuracy']['checked']} checked claims supported, "
+                f"joint {ev['joint']['score']} ({ev['joint']['method']}), measured {ev['age_days']} days ago"
+                if ev.get("used_for_ranking") else f"{chosen.deployment.id} has no usable research measurement ({ev.get('status', 'missing')}): ranked on {chosen.evidence.split(' (blend')[0]}"
+            )
+            lead = "research request (explicit in the current user message)" if req.research.get("primary") else "research is one part of a mixed request"
+            dec.reasons.append(f"{lead}; {dec.research['ranked_on']}; {how}" + (f"; session pin {dec.research['session_pin']}" if dec.research.get("session_pin") else ""))
         if dec.load.get("moved"):
             dec.reasons.append(f"load-aware selection: {dec.load['why']}")
         elif dec.load.get("would_move"):
@@ -796,6 +812,48 @@ class Router:
         if dims is not None and expected and int(dims) != expected:
             return f"dimensions={dims} would change the embedding space of {contract.alias if contract else dep.id} ({expected}-d)"
         return None
+
+    def _research_decision(self, dec: Decision, req: Requirements, cands: list[Candidate], affinity_dep: str | None) -> bool:
+        """Record what a request with the research label was ranked on, and decide whether a session pin is
+        still a rule for it. Returns True when the pinned deployment must be kept.
+
+        The pin is kept unless all of this holds: research is the request's task (not one part of a mixed
+        request), this is a new user turn (no tool round trip, no reasoning continuation), the operator
+        left ``routing.research.override_session_pin`` on, and some *other* eligible candidate has usable
+        research evidence. Then the ranking decides; the pinned deployment still carries the switching
+        bonus, so it is left only for evidence that outweighs that."""
+        rc = self.cfg.routing.research
+        measured = [c.deployment.id for c in cands if c.research.get("used_for_ranking")]
+        dec.research = {
+            "intent": dict(req.research),
+            "policy": {"min_trials": rc.min_trials, "max_age_days": rc.max_age_days},
+            "measured_candidates": measured,
+            "unmeasured_candidates": {c.deployment.id: c.research.get("status", "missing") for c in cands if not c.research.get("used_for_ranking")},
+            "ranked_on": (
+                "measured search execution and citation accuracy (joint score) where a candidate has usable evidence; a labelled prior where it has none"
+                if measured else "labelled priors only: no candidate has a usable research measurement"
+            ),
+        }
+        if not affinity_dep:
+            return False
+        tool_bound = bool(req.is_tool_result_turn and dec.affinity.get("tool_round_trip"))
+        why_kept = (
+            "a tool round trip is in progress" if tool_bound or req.is_tool_result_turn
+            else "reasoning continuation state is present" if req.needs_continuation
+            else "research is only one part of this request" if not req.research.get("primary")
+            else "routing.research.override_session_pin is false" if not rc.override_session_pin
+            else "no other eligible deployment has a usable research measurement" if not [d for d in measured if d != affinity_dep]
+            else None
+        )
+        if why_kept:
+            dec.research["session_pin"] = f"kept on {affinity_dep}: {why_kept}"
+            return True
+        dec.research["session_pin"] = (
+            f"not forced: a new research turn, and usable research evidence exists for {', '.join(d for d in measured if d != affinity_dep)}; "
+            f"{affinity_dep} keeps the switching bonus and the ranking decides"
+        )
+        dec.affinity["status"] = "pin_not_forced_for_research"
+        return False
 
     def pin_session(self, dec: Decision, caller_id: str, dep_id: str) -> None:
         sess = getattr(dec, "_session", None)

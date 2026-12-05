@@ -14,15 +14,31 @@ from __future__ import annotations
 import time
 from typing import Any
 
+from ..config import RoutingConfig
 from ..registry import Deployment
 from ..routing.requirements import TASKS
+from ..routing.research import RESEARCH
+from ..routing.scoring import research_evidence
 
 # Below this many scored samples a success rate says very little (the 95 % interval of 1/1 is 0.21..1.0).
 THIN_SAMPLES = 5
 
 
-def _cell(dep: Deployment, task: str) -> dict[str, Any]:
+def _cell(dep: Deployment, task: str, routing: RoutingConfig) -> dict[str, Any]:
     m = dep.measurements.get(task)
+    if task == RESEARCH:
+        # Only imported search-execution / citation-accuracy counts are evidence for this label
+        # (`modelsaar research check` shows the components); nothing else stands in for them.
+        ev = research_evidence(dep, routing)
+        if ev.usable:
+            return {
+                "evidence": "measured", "quality": round(float(ev.quality), 3), "samples": ev.counts.trials, "thin": False,  # type: ignore[arg-type,union-attr]
+                "age_days": ev.age_days, "split": None, "dataset": (m.conditions or {}).get("protocol", {}).get("dataset") if m else None,
+            }  # fmt: skip
+        if task in dep.quality_prior or "general" in dep.quality_prior:
+            q = dep.quality_prior.get(task, dep.quality_prior.get("general"))
+            return {"evidence": "prior", "quality": round(float(q), 3), "samples": 0, "thin": True, "provenance": dep.quality_prior_provenance, "research_status": ev.status}  # type: ignore[arg-type]
+        return {"evidence": "heuristic", "quality": None, "samples": 0, "thin": True, "research_status": ev.status}
     if m and m.quality is not None and m.samples > 0:
         learned = str(m.source).startswith("learned")
         return {
@@ -34,7 +50,7 @@ def _cell(dep: Deployment, task: str) -> dict[str, Any]:
             "split": (m.conditions or {}).get("split"),
             "dataset": (m.conditions or {}).get("dataset") or (m.conditions or {}).get("dataset_revision"),
         }
-    others = [x for x in dep.measurements.values() if x.quality is not None and x.samples > 0 and not str(x.source).startswith("learned")]
+    others = [x for x in dep.measurements.values() if x.quality is not None and x.samples > 0 and not str(x.source).startswith("learned") and x.task != RESEARCH]
     if others:
         return {"evidence": "other-task", "quality": round(sum(float(x.quality) for x in others) / len(others), 3), "samples": 0, "thin": True}  # type: ignore[arg-type]
     if task in dep.quality_prior or "general" in dep.quality_prior:
@@ -43,14 +59,15 @@ def _cell(dep: Deployment, task: str) -> dict[str, Any]:
     return {"evidence": "heuristic", "quality": None, "samples": 0, "thin": True}
 
 
-def coverage(deployments: list[Deployment]) -> dict[str, Any]:
+def coverage(deployments: list[Deployment], routing: RoutingConfig | None = None) -> dict[str, Any]:
     """Per deployment x task evidence, plus totals. Only enabled generative deployments are listed."""
+    routing = routing or RoutingConfig()
     rows: dict[str, dict[str, Any]] = {}
     totals = {"cells": 0, "measured": 0, "measured_thin": 0, "learned": 0, "other_task": 0, "prior": 0, "heuristic": 0}
     for d in sorted(deployments, key=lambda x: x.id):
         if d.role != "generative" or not d.enabled:
             continue
-        cells = {t: _cell(d, t) for t in TASKS}
+        cells = {t: _cell(d, t, routing) for t in TASKS}
         rows[d.id] = {"fingerprint": d.fingerprint, "healthy": d.healthy, "tasks": cells}
         for c in cells.values():
             totals["cells"] += 1
@@ -88,5 +105,6 @@ def format_coverage(rep: dict[str, Any]) -> str:
         "L = learned from recorded outcomes (opt-in)   o = only another task was measured   p = catalogue prior (a hypothesis)   - = size heuristic",
         "To measure: `modelsaar sandbox check` (so coding tasks are scored), then",
         "`modelsaar eval --mode live --save-measurements` with your own task file for the labels you route.",
+        "resear(ch) is measured differently: counts from your own web-research trials, `modelsaar research import` / `check`.",
     ]
     return "\n".join(lines)
