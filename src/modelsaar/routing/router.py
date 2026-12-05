@@ -346,6 +346,14 @@ class Router:
         thinking_possible = any(d.cap("thinking") == "supported" for d in self.registry.all())
         req = analyze_chat(body, self.cfg.routing.token_estimate, thinking_possible)
         request_fields = set(body.keys())
+        requested_choices = body.get("n") or 1
+
+        def feasible(dep: Deployment) -> str | None:
+            limit = self.adapters[dep.backend_id].cfg.max_chat_choices
+            if requested_choices > limit:
+                return f"requested n={requested_choices} exceeds backends[].max_chat_choices={limit}"
+            return self.admission.feasibility(dep)
+
 
         # --- hard filters, pass 1: estimates only. No request content leaves the gateway here. ---
         deps = self.registry.all()
@@ -359,7 +367,7 @@ class Router:
                 self.cfg.security,
                 alias=alias,
                 explicit_model=explicit.id if explicit else None,
-                feasibility=self.admission.feasibility,
+                feasibility=feasible,
                 backend_unsupported_fields=lambda d: self.adapters[d.backend_id].unsupported_fields(),
                 request_fields=request_fields,
                 exact_input_tokens=exact,
@@ -524,6 +532,8 @@ class Router:
         if cas and cas.enabled:
             if body.get("stream"):
                 dec.cascade = {"not_applied": "streaming request: the first byte commits the response, so no second stage is possible"}
+            elif requested_choices > 1:
+                dec.cascade = {"not_applied": "multiple alternatives requested as one native batch"}
             elif not dec.failover_allowed:
                 dec.cascade = {"not_applied": dec.failover_note}
             else:

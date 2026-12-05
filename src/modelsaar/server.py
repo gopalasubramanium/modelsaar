@@ -297,7 +297,7 @@ async def _chat_core(
                     )
                 # Circuit success and session pinning are recorded once the stream completes (see _relay).
                 return StreamingResponse(
-                    _relay(state, router, dec, dep_id, upstream, reservation, response_model, caller),
+                    _relay(state, router, dec, dep_id, upstream, reservation, response_model, caller, req.n or 1),
                     status_code=200,
                     media_type="text/event-stream",
                     headers={**headers, "Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
@@ -312,7 +312,7 @@ async def _chat_core(
                     dec.outcome_detail = f"upstream {resp.status}"
                     router.record(dec)
                     return _json(resp.status, resp.body, headers)
-                why = _envelope_problem(resp.body)
+                why = _envelope_problem(resp.body, req.n or 1)
                 if why:
                     raise AdapterError(f"upstream returned 200 but {why}", status=502, retryable=False, kind="bad_envelope")
                 if circuit:
@@ -393,7 +393,7 @@ class _UpstreamStreamError(Exception):
     """The upstream stream ended abnormally after the response was committed."""
 
 
-def _envelope_problem(body: Any) -> str | None:
+def _envelope_problem(body: Any, expected_choices: int = 1) -> str | None:
     """Return why ``body`` is not a chat completion envelope, or None if it is one."""
     if not isinstance(body, dict):
         return "body is not a JSON object"
@@ -402,23 +402,34 @@ def _envelope_problem(body: Any) -> str | None:
     choices = body.get("choices")
     if not isinstance(choices, list) or not choices:
         return "choices is missing or empty"
-    first = choices[0]
-    if not isinstance(first, dict) or not isinstance(first.get("message"), dict):
-        return "choices[0].message is missing"
+    if len(choices) != expected_choices:
+        return f"expected {expected_choices} choices, received {len(choices)}"
+    seen: set[int] = set()
+    for position, choice in enumerate(choices):
+        if not isinstance(choice, dict) or not isinstance(choice.get("message"), dict):
+            return f"choices[{position}].message is missing"
+        if expected_choices > 1:
+            index = choice.get("index")
+            if type(index) is not int or not 0 <= index < expected_choices or index in seen:
+                return f"invalid or duplicate choice index at choices[{position}]"
+            if not choice.get("finish_reason"):
+                return f"choices[{position}] is unfinished"
+            seen.add(index)
     return None
 
 
 def _remember_tool_calls(router: Router, caller: str, dep_id: str, resp: dict[str, Any]) -> None:
-    ids: list[str] = []
-    for ch in resp.get("choices") or []:
-        msg = ch.get("message") or {}
-        for tc in msg.get("tool_calls") or []:
-            if isinstance(tc, dict) and tc.get("id"):
-                ids.append(str(tc["id"]))
+    for choice in resp.get("choices") or []:
+        calls = choice["message"].get("tool_calls") or []
+        ids = [str(call["id"]) for call in calls if isinstance(call, dict) and call.get("id")]
+        _pin_tool_ids(router, caller, dep_id, ids)
+
+
+def _pin_tool_ids(router: Router, caller: str, dep_id: str, ids: list[str]) -> None:
     if ids:
         router.affinity.remember_tool_calls(caller, ids, dep_id)
-        for i in ids:
-            router.affinity.remember_tool_calls(caller, [i], dep_id)
+        for call_id in ids:
+            router.affinity.remember_tool_calls(caller, [call_id], dep_id)
 
 
 async def _relay(
@@ -430,6 +441,7 @@ async def _relay(
     reservation,
     response_model: str,
     caller: str,
+    expected_choices: int,
 ) -> AsyncIterator[bytes]:
     """Relay upstream SSE to the client. After the first byte the response is committed.
 
@@ -438,8 +450,7 @@ async def _relay(
     possibly still generating, so the slot and the pool memory are held as *uncertain* until the
     configured hold expires (admission.uncertain_hold_s) — the same rule as non-streaming timeouts."""
     parser = SSEParser()
-    obs = StreamObserver()
-    tool_ids: list[str] = []
+    obs = StreamObserver(expected_choices=expected_choices)
     completed = False
     uncertain = False
     try:
@@ -455,12 +466,6 @@ async def _relay(
                     # The upstream terminal marker is held back: the downstream [DONE] is emitted
                     # exactly once, after validation, so any error frame precedes it.
                     continue
-                obj = ev.json()
-                if obj:
-                    for ch in obj.get("choices") or []:
-                        for tc in (ch.get("delta") or {}).get("tool_calls") or []:
-                            if isinstance(tc, dict) and tc.get("id"):
-                                tool_ids.append(str(tc["id"]))
                 yield rewrite_model_field(ev, response_model)
         for ev in parser.flush():
             obs.observe(ev)
@@ -515,10 +520,8 @@ async def _relay(
             if c:
                 c.record_success()
             router.pin_session(dec, caller, dep_id)
-            if tool_ids:
-                router.affinity.remember_tool_calls(caller, tool_ids, dep_id)
-                for i in tool_ids:
-                    router.affinity.remember_tool_calls(caller, [i], dep_id)
+            for ids in obs.tool_ids_by_choice.values():
+                _pin_tool_ids(router, caller, dep_id, ids)
             router.record(dec)
         elif uncertain:
             await reservation.mark_uncertain()
