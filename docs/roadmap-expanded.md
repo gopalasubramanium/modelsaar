@@ -112,15 +112,14 @@ Ollama's OpenAI-compatible `/v1/embeddings` remains text-only.
 
 ## E3 — Opt-in model downloads
 
-**Status: in review** (fixture-tested; `tests/test_model_pull.py`). Reference:
+**Status: implemented, unreleased** (fixture-tested and exercised on a disposable Ollama 0.40.21 store). Reference:
 [lifecycle.md](lifecycle.md), "Opt-in model downloads".
 
 * **Depends on:** managed lifecycle. Separate switch from E2.
 * **Default:** off (`lifecycle.allow_pull`). Never triggered by an inference request: only
   `modelsaar lifecycle pull` / `POST /admin/lifecycle/pull` with the admin key.
 * **Rules:** the model name must be on `backends[].lifecycle.pull_allowlist`; an expected digest can be
-  pinned, and a pinned name is routable only at that digest (enforced at discovery; a mismatching result
-  of the gateway's own pull is also removed from the runtime's store); a store budget is checked before
+  pinned, and a pinned name is routable only at that digest (enforced at discovery; failed results remain withheld across restarts); a store budget is checked before
   starting (the runtime's listed sizes plus the declared size — the runtime reports no size before it
   downloads); one pull per backend at a time; cancellable; after a restart the job reads `interrupted`
   and can be resumed or cancelled; the registry of the runtime's host is the only network destination,
@@ -129,7 +128,7 @@ Ollama's OpenAI-compatible `/v1/embeddings` remains text-only.
   `403`; an over-budget pull is refused before any transfer; cancel leaves no registry entry.
 * **Stated limits:** partial layers cannot be seen or removed by the gateway; free disk space is not
   known to it; an existing model is never replaced.
-* **Live test:** a disposable Ollama store only. Not run yet.
+* **Live test:** [Two verified downloads, mid-transfer cancellation, resumption and a digest mismatch](live-runs/2026-12-05-gateway-capabilities/README.md#controlled-downloads-on-a-disposable-ollama).
 
 ## E4 — Conversations API
 

@@ -164,3 +164,20 @@ directory failed, the host listener received no connection, and the time limit s
 the test program. The evaluator and operator test files passed all 52 tests with that
 environment. These results cover this machine and profile. Operators can run the same
 check on their own evaluation host before scoring generated code.
+
+## Controlled downloads on a disposable Ollama
+
+A new Mac Ollama 0.40.21 process started with an empty temporary store. The gateway refused
+an off-list name (403), a model exceeding the configured budget (507), and an ordinary
+inference request for an absent model (404). The store remained empty. An administrative
+pull of `all-minilm:latest` completed at its pinned manifest
+`1b226e2802dbb772b5fc32a58f103ca1804ef7501331012de126ab22f67475ef`.
+An authenticated embedding request returned 384 values; a second administrative pull returned
+200 for the existing model.
+
+For `all-minilm:33m`, cancellation after the runtime reported 1,277,952 bytes left the model
+absent, including on a second listing two seconds later. A repeat request completed at manifest
+`4f5da3bd944d9ad1cd3acc7d065ee54367a4c703f51fb6295bd8bc5007ed0c4a`.
+The trial did not measure how many partial bytes Ollama reused. A mismatched pin on an existing
+tag produced 409 and preserved the tag. A new download ending at the wrong digest was withheld
+from discovery and routing. No model in an operator's existing store was modified.

@@ -7,6 +7,7 @@ with a scripted registry — no real download happens in these tests.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 
@@ -15,7 +16,7 @@ from conftest import build_gateway, chat, make_models
 from pydantic import ValidationError
 
 from modelsaar.config import BackendConfig, LifecycleConfig, PullAllow, ResourcePool
-from modelsaar.pulls import PullManager
+from modelsaar.pulls import PullError, PullManager
 from modelsaar.testing.fakebackend import FakeBackend
 
 GOOD = "a" * 64
@@ -165,29 +166,18 @@ def test_a_transfer_larger_than_declared_is_cancelled(pfake):
         g.gw.stop()
 
 
-def test_a_digest_mismatch_is_removed_and_never_registered(pfake):
+def test_a_digest_mismatch_is_quarantined_without_deleting_a_mutable_name(pfake):
     g = _gw(pfake, allowlist=(PullAllow(model="new:1b", digest=OTHER),))
     try:
         assert pull(g).status_code == 202
         j = wait(g)
-        assert j["state"] == "digest_mismatch" and j["observed_digest"] == GOOD and j["removed"] is True and j["model_present"] is False, j
-        assert pfake.delete_requests == ["new:1b"] and "new:1b" not in pfake.models
-        assert "ollama/new:1b" not in routable(g) and chat(g, "ollama/new:1b", "hi").status_code == 404
-        # If the runtime refuses the removal the model stays in its store — and stays withheld from routing.
-        pfake.delete_fail = True
-        assert pull(g).status_code == 202
-        j = wait(g)
-        assert j["state"] == "digest_mismatch" and j["removed"] is False and j["model_present"] is True and "still in the runtime's store" in j["detail"]
-        assert "new:1b" in pfake.models and "ollama/new:1b" not in routable(g)
-        withheld = g.admin.get("/admin/lifecycle").json()["backends"]["ollama"]["pull"]["withheld"]
-        assert withheld == {"ollama/new:1b": {"listed_digest": "sha256:" + GOOD, "pinned_digest": OTHER}}
-        # Present at another digest and not this request's doing: refused, nothing transferred or removed.
-        n, d = len(pfake.pull_requests), len(pfake.delete_requests)
-        r = pull(g)
-        assert r.status_code == 409 and r.json()["error"]["code"] == "digest_mismatch" and "does not replace an existing model" in r.text
-        assert len(pfake.pull_requests) == n and len(pfake.delete_requests) == d
+        assert j["state"] == "digest_mismatch" and j["observed_digest"] == GOOD
+        assert j["removed"] is False and j["model_present"] is True
+        assert "ollama/new:1b" not in routable(g)
+        assert chat(g, "ollama/new:1b", "hi").status_code == 404
+        assert pull(g).json()["error"]["code"] == "digest_mismatch"
+        assert len(pfake.pull_requests) == 1 and pfake.delete_requests == []
     finally:
-        pfake.delete_fail = False
         g.gw.stop()
 
 
@@ -267,5 +257,99 @@ def test_a_pull_interrupted_by_a_restart_is_reported_and_can_be_resumed_or_cance
         router.lifecycle.pulls = PullManager(router, router.lifecycle._record)
         assert job(g)["state"] == "interrupted"
         assert pull(g).status_code == 202 and wait(g)["state"] == "ok" and "ollama/new:1b" in routable(g)
+    finally:
+        g.gw.stop()
+
+
+def test_overlapping_store_preflight_and_verification_are_owned(pfake, monkeypatch):
+    g = _gw(pfake)
+    try:
+        manager = g.gw.router.lifecycle.pulls
+        adapter = g.gw.router.adapters["ollama"]
+        real_list = adapter.list_store
+
+        async def scenario():
+            listing_started = asyncio.Event()
+            resume_listing = asyncio.Event()
+            verifying = asyncio.Event()
+            finish_verification = asyncio.Event()
+            calls = 0
+
+            async def coordinated_list():
+                nonlocal calls
+                calls += 1
+                if calls == 1:
+                    listing_started.set()
+                    await asyncio.wait_for(resume_listing.wait(), 5)
+                elif calls == 2:
+                    verifying.set()
+                    await asyncio.wait_for(finish_verification.wait(), 5)
+                return await real_list()
+
+            monkeypatch.setattr(adapter, "list_store", coordinated_list)
+            first = asyncio.create_task(manager.start("ollama", "new:1b"))
+            await asyncio.wait_for(listing_started.wait(), 5)
+            with pytest.raises(PullError, match="already handling"):
+                await manager.start("ollama", "new:1b")
+            resume_listing.set()
+            assert (await first)[0] == 202
+            await asyncio.wait_for(verifying.wait(), 5)
+            cancel = asyncio.create_task(manager.cancel("ollama"))
+            await asyncio.sleep(0)
+            finish_verification.set()
+            assert (await cancel)["state"] == "ok"  # transfer had already finished
+            assert (await manager.start("ollama", "new:1b"))[0] == 200
+
+        g.gw.run(scenario())
+        assert len(pfake.pull_requests) == 1 and pfake.delete_requests == []
+    finally:
+        g.gw.stop()
+
+
+def test_store_budget_requires_known_sizes(pfake, monkeypatch):
+    g = _gw(pfake, allowlist=(PullAllow(model="new:1b", size_gb=0.1),), pull_store_budget_gb=1)
+    try:
+        async def unknown_size():
+            return {"existing:1b": {"size": None, "digest": GOOD}}
+
+        monkeypatch.setattr(g.gw.router.adapters["ollama"], "list_store", unknown_size)
+        assert pull(g).status_code == 507
+        assert pfake.pull_requests == []
+    finally:
+        g.gw.stop()
+
+def test_cancel_before_the_transfer_task_starts_and_retry(pfake):
+    g = _gw(pfake)
+    try:
+        manager = g.gw.router.lifecycle.pulls
+
+        async def scenario():
+            status, _ = await manager.start("ollama", "new:1b")
+            assert status == 202
+            assert (await manager.cancel("ollama"))["state"] == "cancelled"
+
+        g.gw.run(scenario())
+        assert pfake.pull_requests == []
+        assert pull(g).status_code == 202 and wait(g)["state"] == "ok"
+    finally:
+        g.gw.stop()
+
+
+def test_two_backend_names_for_one_store_share_download_ownership_and_pins(pfake):
+    url = f"http://127.0.0.1:{pfake.port}"
+    pfake.pullable["new:1b"]["delay_s"] = 0.15
+    managed = LifecycleConfig(managed=True, allow_pull=True, pull_allowlist=(PullAllow(model="new:1b", digest=OTHER),))
+    alias = managed.model_copy(update={"pull_allowlist": (PullAllow(model="new:1b"),)})
+    g = build_gateway(url, backends=tuple(BackendConfig(id=bid, type="ollama", base_url=url, resource_pool="pool", lifecycle=lc)
+                                          for bid, lc in [("ollama", managed), ("alias", alias)]), deployments=())
+    try:
+        assert pull(g).status_code == 202
+        assert pull(g, backend="alias").json()["error"]["code"] == "pull_in_progress"
+        assert wait(g)["state"] == "digest_mismatch"
+        assert "ollama/new:1b" not in routable(g) and "alias/new:1b" not in routable(g)
+        assert pull(g, backend="alias").status_code == 409
+        restored = PullManager(g.gw.router, lambda *args: {})
+        assert restored.quarantined("alias", "new:1b")
+        assert len(pfake.pull_requests) == 1 and pfake.delete_requests == []
     finally:
         g.gw.stop()

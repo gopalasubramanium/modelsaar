@@ -332,15 +332,18 @@ class OllamaAdapter(BaseAdapter):
         if r.status_code != 200:
             raise AdapterError(f"ollama answered {r.status_code} to /api/tags")
         try:
-            models = r.json().get("models") or []
-        except (ValueError, AttributeError) as e:
+            models = r.json()["models"]
+        except (ValueError, AttributeError, KeyError, TypeError) as e:
             raise AdapterError("ollama's /api/tags answer is not a JSON object") from e
+        if not isinstance(models, list):
+            raise AdapterError("the runtime did not return a model listing")
         out: dict[str, dict[str, Any]] = {}
         for m in models:
             name = (m.get("name") or m.get("model")) if isinstance(m, dict) else None
-            if isinstance(name, str) and name:
-                size = m.get("size")
-                out[name] = {"digest": str(m.get("digest") or ""), "size": size if isinstance(size, int) and not isinstance(size, bool) and size >= 0 else None}
+            if not isinstance(name, str) or not name:
+                raise AdapterError("the runtime returned a model without a name in its store listing")
+            size = m.get("size")
+            out[name] = {"digest": str(m.get("digest") or ""), "size": size if isinstance(size, int) and not isinstance(size, bool) and size >= 0 else None}
         return out
 
     async def pull_model(self, model: str, stall_timeout: float):  # type: ignore[no-untyped-def]
@@ -368,18 +371,6 @@ class OllamaAdapter(BaseAdapter):
             raise AdapterError(f"cannot connect to ollama: {e}", kind="connect") from e
         except httpx.HTTPError as e:
             raise AdapterError(f"the pull connection failed: {e.__class__.__name__}") from e
-
-    async def delete_model(self, model: str, timeout: float = 60.0) -> bool:
-        """Remove ``model`` from the runtime's store. True = removed, False = the runtime did not have it."""
-        try:
-            r = await self._client.request("DELETE", self._url("/api/delete"), json={"model": model}, timeout=self._deadline(timeout))
-        except httpx.HTTPError as e:
-            raise AdapterError(f"the delete request failed: {e.__class__.__name__}") from e
-        if r.status_code == 404:
-            return False
-        if r.status_code != 200:
-            raise AdapterError(f"ollama answered {r.status_code} to the delete request: {r.text[:200]}")
-        return True
 
     async def _lifecycle_call(self, dep: Deployment, payload: dict[str, Any], timeout: float) -> dict[str, Any]:
         """Ollama's documented load/unload: a generate request without a prompt (docs.ollama.com/faq,

@@ -145,12 +145,12 @@ there; `POST /admin/lifecycle/pull-cancel {"backend"}`; progress in `GET /admin/
 | what can be downloaded | only a name on that backend's `pull_allowlist`, matched exactly, tag included (`gemma3` does not match `gemma3:4b`); anything else is `403 pull_not_allowed` |
 | who connects where | the **runtime** downloads from its own registry. The gateway sends the model's name to the runtime (`POST /api/pull`) and reads status objects back; it never fetches model data, never contacts a registry, and never sends the runtime's `insecure` option |
 | pinned digest | a name with a `digest` is registered for routing **only while the runtime lists it at exactly that digest** — checked at every discovery, whoever installed the model and whenever it appeared. Otherwise it is *withheld* (`pull.withheld` in the status) |
-| a pull that ends at another digest | state `digest_mismatch`; the model is never registered, and because this pull created it the gateway removes it from the runtime's store (`DELETE /api/delete`) and confirms with the listing. If the removal fails it stays in the store, still withheld |
+| a pull that ends at another digest | state `digest_mismatch`; the model is withheld from routing, including after restart. Ollama deletes by mutable name. An administrator can inspect and clean up the store; the gateway cannot establish exclusive ownership of a tag |
 | a model already in the store | nothing is transferred (`200`). At another digest than the pin: `409 digest_mismatch`, nothing transferred **or removed** — the gateway does not replace or delete a model it did not create |
-| store budget | with `pull_store_budget_gb`, the sizes the runtime lists plus the entry's declared `size_gb` must fit, **before** any transfer (`507 pull_over_budget`). While a transfer runs, layer totals above the declared size (+5 %) cancel it (`over_size`) |
-| one at a time | one pull per backend; a second is `409 pull_in_progress` |
-| cancel | closes the connection to the runtime, which is how a pull is cancelled; the terminal state is then read from the runtime's listing. A model that completed anyway is removed (it is this pull's own result) |
-| every terminal state comes from the listing | `ok` means the runtime lists the model (at the pin, if any) — not that the transfer said `success`. `failed`, `cancelled`, `over_size`, `digest_mismatch` each say whether the model is present and whether it was removed |
+| store budget | with `pull_store_budget_gb`, the sizes the runtime lists plus the entry's declared `size_gb` must fit, **before** any transfer (`507 pull_over_budget`, including if a listed size is unknown). While a transfer runs, layer totals above the declared size (+5 %) cancel it (`over_size`) |
+| one at a time | one pull per runtime endpoint, including through another backend alias; a second is `409 pull_in_progress` |
+| cancel | closes the connection to the runtime, which is how a pull is cancelled; the terminal state is then read from the runtime's listing. If the runtime finishes despite cancellation, the model stays withheld until an administrator repeats the request and verifies its digest and size |
+| every terminal state comes from the listing | `ok` means the runtime lists the model (at the pin, if any) — not that the transfer said `success`. `failed`, `cancelled`, `over_size`, `digest_mismatch` each say whether the model is present and whether routing has accepted it |
 | restart | the job record is kept in the state database. A pull that was running when the gateway stopped reads `interrupted`; `lifecycle pull` again resumes it (Ollama resumes a cancelled pull from where it left off), `pull-cancel` clears it |
 | audit | `/admin/lifecycle` history has a `pull` entry per job with its outcome |
 
@@ -166,12 +166,9 @@ What the gateway cannot do, and does not pretend to:
   The job says `pinned: false`.
 * **It is not an updater.** A name that is already in the store is never pulled again or replaced.
 
-Runtimes: Ollama (documented `/api/tags`, `/api/pull`, `/api/delete`). Other backend types answer `501`.
+Runtimes: Ollama (`/api/tags`, `/api/pull`). Other backend types answer `501`.
 
-Evidence: `tests/test_model_pull.py` (10) against a fixture runtime with a scripted registry — the
-allowlist and the switch, zero pull requests from inference, the pin at discovery, budget refusal before
-transfer, oversize, mismatch with and without a working delete, cancel, one pull per backend, runtime
-errors and a stall, and the record after a restart. **No real download was run.** A live check belongs on
-a disposable Ollama store only (`OLLAMA_MODELS` pointing at a scratch directory), never on the production
-store: pull one small allow-listed model with a pinned digest, cancel a second one half-way and look at
-what the runtime lists and resumes, and pull once with a deliberately wrong pin.
+Tests cover authentication, the opt-in switch, concurrent requests, cancellation before transfer and
+during verification, budget accounting, digest checks, and recovery after restart. The
+[real Ollama trial](live-runs/2026-12-05-gateway-capabilities/README.md#controlled-downloads-on-a-disposable-ollama)
+also checked cancellation and retry using a separate store with two small models.

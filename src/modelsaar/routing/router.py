@@ -73,6 +73,7 @@ class Router:
         self.learning = Learning(store, cfg.learning)
 
     async def aclose(self) -> None:
+        await self.lifecycle.pulls.aclose()
         for a in self.adapters.values():
             await a.aclose()
 
@@ -103,6 +104,9 @@ class Router:
                 pin = self.lifecycle.pulls.pin_violation(d.backend_id, d.model, d.digest)
                 if pin is not None:
                     withheld[d.id] = {"listed_digest": d.digest, "pinned_digest": pin}
+                    deps.remove(d)
+                elif self.lifecycle.pulls.quarantined(d.backend_id, d.model):
+                    withheld[d.id] = {"listed_digest": d.digest, "reason": "pull awaiting administrative verification"}
                     deps.remove(d)
             self.lifecycle.pulls.withheld = withheld
             for d in deps:
