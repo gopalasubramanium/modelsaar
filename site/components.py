@@ -104,6 +104,59 @@ def decision_record(sc: dict, req_id: str) -> str:
 </div>"""
 
 
+def real_decision() -> str:
+    """One real request from the maintainer's gateway (facts.PRODUCTION_EXAMPLE), as a small static figure:
+    what was asked, what tied, what decided, what happened. Text only — no script, no image, no request to
+    anywhere — and labelled as one example."""
+    ex = facts.PRODUCTION_EXAMPLE
+    chosen = ex["chosen"]
+    rows = []
+    for cand in ex["candidates"]:
+        is_chosen = chosen == cand["label"]
+        cls = ' class="chosen"' if is_chosen else ""
+        rows.append(
+            f"<tr{cls}><th scope=\"row\">{esc(cand['label'])}{' — selected' if is_chosen else ''}</th>"
+            f"<td><span class=\"evidence live\">measured</span> {esc(cand['joint'])} from {cand['trials']} imported trials</td></tr>"
+        )
+    who = f"<strong>{esc(chosen)}</strong>" if chosen else "<strong>one of two tied models</strong>"
+    answered = esc(chosen) if chosen else "the model with the lower estimate"
+    links = " and ".join(f'<a href="{esc(u)}" rel="noopener">{esc(t)}</a>' for t, u in ex["links"])
+    return f"""
+<figure class="decision real" aria-labelledby="real-cap">
+  <figcaption id="real-cap" class="decision-head"><span>A real request, anonymised</span><span>auto → {who}</span></figcaption>
+  <div class="decision-req"><p>{esc(ex['client'])} asks for {esc(ex['asked'])}.</p>
+    <ul class="facts"><li>task: {esc(ex['task'])}</li><li>read from: the user’s words</li><li>not from: the tool list</li></ul></div>
+  <div class="table-wrap" tabindex="0"><table><caption class="sr-only">The two deployments with the highest research score</caption>
+    <thead><tr><th scope="col">deployment</th><th scope="col">research score</th></tr></thead><tbody>{''.join(rows)}</tbody></table></div>
+  <div class="decision-why"><p><strong>Quality did not decide:</strong> both scores are the same. {esc(ex['decided_by'][0].upper() + ex['decided_by'][1:])} did — estimates made before the request was sent — and {answered} answered.</p></div>
+  <ol class="decision-steps">
+    <li>The model called <code>{esc(ex['tool'])}</code>.</li>
+    <li>The results went back to the same model.</li>
+    <li>Its answer carried both RFC Editor links ({links}); the operator checked them.</li>
+  </ol>
+  <div class="decision-foot">Recorded on the maintainer’s gateway, {esc(ex['when'])}. One request: an example of the mechanism, not a measurement of answer quality. The trial counts were run and imported by the operator; ModelSaar does not check citations. Host names, request ids and the conversation are not published.</div>
+</figure>"""
+
+
+def release_gap() -> str:
+    """Shown only while the published release (facts.PYPI_VERSION) is older than the source the site is
+    built from: says what the installer and the index provide today. Empty once they are the same."""
+    if facts.SOURCE_IS_RELEASED:
+        return ""
+    return (
+        f'<div class="callout" id="release-gap" role="note"><p><strong>Version {esc(facts.SOURCE_VERSION)} is being released.</strong> '
+        f"This site already describes it. Until its release is recorded here, the installer, PyPI and the container registry provide "
+        f"{esc(facts.PYPI_VERSION)}, which does not have {esc(facts.SOURCE_ADDS)}.</p></div>"
+    )
+
+
+def release_gap_inline() -> str:
+    """The same statement as a parenthesis, for a sentence that depends on the new version."""
+    if facts.SOURCE_IS_RELEASED:
+        return ""
+    return f" (from version {esc(facts.SOURCE_VERSION)}; the installer currently provides {esc(facts.PYPI_VERSION)})"
+
+
 def walkthrough(site) -> str:  # type: ignore[no-untyped-def]
     out = ['<div class="walkthrough">']
     for i, sc in enumerate(SCENARIOS):
@@ -122,7 +175,7 @@ def cmd(text: str, note: str | None = None, lang: str = "bash", scroll: bool = F
     readable on phones); ``scroll=True`` keeps columns and scrolls inside the block (keyboard-focusable).
     The clipboard value is the code element's exact text, independent of visual wrapping."""
     n = f'<p class="cmd-note">{note}</p>' if note else ""
-    label = {"bash": "Terminal", "sh": "Terminal", "text": "Values to paste"}.get(lang, lang)
+    label = {"bash": "Terminal", "sh": "Terminal", "powershell": "PowerShell", "text": "Values to paste"}.get(lang, lang)
     mode = "scroll" if scroll else "wrap"
     pre_attr = ' tabindex="0"' if mode == "scroll" else ' class="wrap"'
     return (

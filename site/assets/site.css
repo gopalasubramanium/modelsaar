@@ -131,6 +131,17 @@ section:last-of-type{border-bottom:0}
 .decision-why{padding:.9rem 1rem;border-top:1px solid var(--line);background:var(--bg)}
 .decision-why p{margin:0}
 .decision-foot{padding:.6rem 1rem;font-size:.8rem;color:var(--muted);border-top:1px solid var(--line)}
+/* one real request (home hero): the same card, as a figure with what happened afterwards */
+figure.decision{margin:0}
+figure.decision>figcaption.decision-head{margin-top:0}
+.decision tbody th{font-weight:600;text-align:left}
+.decision tr:last-child th{border-bottom:0}
+.decision-steps{margin:0;padding:.8rem 1rem .8rem 2.4rem;border-top:1px solid var(--line)}
+.decision-steps li{margin:0 0 .3rem;max-width:none}
+.decision-steps li:last-child{margin-bottom:0}
+.decision a{overflow-wrap:anywhere}
+.plain-steps{padding-left:1.4rem;max-width:var(--measure)}
+.plain-steps li{margin:0 0 .7rem}
 .scenario-tabs{display:flex;gap:.4rem;flex-wrap:wrap;margin:0 0 1rem;padding:0;list-style:none}
 .scenario-tabs button{font:600 .9rem var(--sans);padding:.45em .9em;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer}
 .scenario-tabs button[aria-selected="true"]{background:var(--brand);border-color:var(--brand);color:#fff}

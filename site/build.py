@@ -380,7 +380,7 @@ def build(site: Site) -> None:
         body = (
             f'<article class="doc"><header class="doc-head"><h1>{esc(title)}</h1>'
             f'<p class="small">Rendered from <a href="{facts.REPO_URL}/blob/{site.commit}/{repo_path}"><code>{repo_path}</code></a> at commit <code>{site.commit[:12]}</code>. '
-            f'The repository file is authoritative.</p></header>{body_html}</article>'
+            f'The repository file is authoritative.</p>{components.release_gap()}</header>{body_html}</article>'
         )
         site.add(site_path, title, desc, body, crumbs=[("/", "Home"), ("/docs/", "Docs"), (site_path, title)], main_class="docs", jsonld=facts.jsonld_page(site.url, site_path, title, desc), lastmod=git_lastmod(src))
     # ---- llms.txt ------------------------------------------------------------------

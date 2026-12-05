@@ -1,4 +1,4 @@
-# Stable contract, upgrading from 0.3.x, and what the evidence covers
+# Stable contract, upgrading, and what the evidence covers
 
 Three things an operator needs before depending on a release: what will keep working, what changes on
 upgrade, and what each claim in these docs is actually based on.
@@ -60,12 +60,43 @@ follow the same additive rule: Responses and Conversations, Anthropic Messages
   the fixture backend (`modelsaar.testing`), `scripts/`.
 * Values labelled as heuristics or priors (`size-heuristic`, `uncalibrated`, `prior:*`).
 
-## 2. Upgrading from 0.3.x
+## 2. Upgrading
 
 No configuration change is needed and none is made for you. Upgrade as before
 ([installation](installation.md#upgrade)); your `config.yaml`, key files and state are kept — CI checks
-exactly that on Linux, macOS and Windows by installing 0.3.0, initialising it, and installing the new build
-over it ([platforms](platforms.md)).
+exactly that on Linux, macOS and Windows by installing the previous release (1.0.0, and separately 0.3.0),
+initialising it, and installing the new build over it ([platforms](platforms.md)).
+
+### From 1.0.x to 1.1
+
+What is different after the upgrade, without touching the configuration:
+
+| area | 1.0.x | 1.1 |
+|---|---|---|
+| A request whose current user message states research or sourcing intent ("do deep web research on …", "… with sources") | classified from the tool list, system prompt and history, often `coding` or `agent` | **Behaviour change:** labelled `research`; ranked on imported research measurements where they exist, otherwise on each deployment's general prior — so it can go to a different deployment. `routing.research.detect: false` restores the 1.0 classification |
+| Every other request | — | unchanged |
+| `/admin/ui` | one status page | the [admin console](admin-console.md); the earlier page is at `/admin/ui/classic` (neither is a contract surface) |
+| Decision records | — | new `research`, `requirements.research`, per-candidate `research`, and `response` (how the answer ended, the number of structured tool calls and their function names) |
+| CLI | — | new `modelsaar research template / import / check / remove`; `modelsaar measurements` shows a `research` column |
+| `config.yaml` written by `modelsaar init` | — | contains the new `routing.research` section with its defaults. A file written by 1.0 is not touched by the upgrade |
+
+**Rolling back to 1.0.x.** Do these two things first, then reinstall 1.0.0
+([installation](installation.md#rollback)):
+
+1. While still on 1.1, remove imported research measurements: `modelsaar research remove <deployment>` for
+   each deployment `modelsaar research check` lists (keep your trial files to import them again later).
+   1.0 does not know the `research` label; it would show such a measurement as "another task was measured"
+   and borrow it as weak evidence for every other task.
+2. Remove the `routing.research` section from `config.yaml` if it is there: 1.0 refuses configuration keys
+   it does not know. It is there if the file was created by 1.1's `modelsaar init`, if you added it, or if
+   you changed one of the research settings in the admin console (the console writes the keys it changes).
+
+Nothing else needs undoing: the state file's schema is unchanged, the console's change history is a value
+1.0 never reads, and `config.yaml.bak-<time>` files are ordinary copies of your earlier configuration.
+Both steps were run by hand once for this release (1.0.0 from PyPI over a home used by the 1.1.0 wheel,
+against the fixture backend); they are not part of CI.
+
+### From 0.3.x <a id="2-upgrading-from-03x"></a>
 
 What is different after the upgrade, without touching the configuration:
 
@@ -85,7 +116,7 @@ To use the new routing: read `modelsaar decisions` for `would_move` entries, the
 `routing.load.mode: prefer` and, if you want bounded waiting, `aliases.<name>.budget`
 ([routing](routing.md#slow-and-saturated-deployments-routingload-time-budgets)). Restart the gateway.
 
-**Rolling back to 0.3.x.** Reinstall it ([installation](installation.md#rollback)). If you added
+**Rolling back to 0.3.x.** Follow the two steps for 1.0.x above, then reinstall it ([installation](installation.md#rollback)). If you added
 `routing.load` or an alias `budget`, remove them first: 0.3.x refuses configuration keys it does not know.
 Nothing else needs undoing — observed latency is kept in memory only and the state file's schema is unchanged.
 

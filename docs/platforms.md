@@ -75,7 +75,7 @@ A separate [native inference workflow](../.github/workflows/native-inference.yml
 ```bash
 python -m pip install build && python -m build --wheel
 python scripts/wheel_e2e.py --wheel dist/modelsaar-*.whl                       # fresh install
-python scripts/wheel_e2e.py --wheel dist/modelsaar-*.whl --upgrade-from 0.3.0  # upgrade in place
+python scripts/wheel_e2e.py --wheel dist/modelsaar-*.whl --upgrade-from 1.0.0  # upgrade in place (CI also runs it from 0.3.0)
 ```
 
 The script works in a temporary directory, uses a free port, and removes everything it created. It needs
