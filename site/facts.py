@@ -7,6 +7,7 @@ Edit here, not in the page fragments. ``python site/build.py`` embeds these valu
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -33,9 +34,7 @@ INSTALL_BRANCH = "main"
 # the two differ; pages that describe what SOURCE_VERSION adds then say plainly that the installer and
 # the package index still provide PYPI_VERSION (components.release_gap / release_gap_inline), and
 # site/check_site.py requires that note for exactly as long as the versions differ.
-import re as _re
-
-SOURCE_VERSION = _re.search(r'__version__\s*=\s*"([^"]+)"', (ROOT / "src/modelsaar/__init__.py").read_text(encoding="utf-8")).group(1)  # type: ignore[union-attr]
+SOURCE_VERSION = re.search(r'__version__\s*=\s*"([^"]+)"', (ROOT / "src/modelsaar/__init__.py").read_text(encoding="utf-8")).group(1)  # type: ignore[union-attr]
 SOURCE_IS_RELEASED = SOURCE_VERSION == PYPI_VERSION
 SOURCE_MINOR = ".".join(SOURCE_VERSION.split(".")[:2])
 SOURCE_NOTES_PATH = f"/docs/releases/v{SOURCE_VERSION}/"
