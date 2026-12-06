@@ -224,6 +224,81 @@ Compact state so another session can continue without repeating finished work.
     * `git diff --check`: clean.
   * **NOT RUN:** `site/build.py` and `site/check_site.py` (`markdown` is not installed and was not installed).
     The browser tests (`tests/test_admin_console_browser.py`, 19 cases) are unchanged and skipped (Playwright).
+* **WO 1.7 complete; independently validated; committed locally on feat/phase-1-triage as "Build and check the
+  site for every stable tag"; not pushed, no remote writes.** Attempt 1 of 3.
+  * New `.github/workflows/site-release.yml`:
+    * Trigger: tag pushes matching the GitHub filter glob `v[0-9]*.[0-9]*.[0-9]*`, which is broad on
+      purpose. The job is skipped for a tag with a `-` suffix.
+    * Permissions: `contents: read` only. No job-level permissions, environment or secrets.
+    * Steps:
+      1. Checkout with `fetch-depth: 0` and `persist-credentials: false`.
+      2. Before anything is installed, a Python tag guard checks:
+         * the tag fully matches `v(\d+)\.(\d+)\.(\d+)` (ASCII digits);
+         * tag == `v` + pyproject `[project]` version == `v` + `facts.SOURCE_VERSION`;
+         * `facts.STABLE_TAG` is a stable tag, agrees with `PYPI_VERSION`, and is equal to or earlier than the
+           tag, compared as integer tuples.
+      3. `pip install -e '.[dev]' markdown`.
+      4. `site/build.py`.
+      5. `site/check_site.py`.
+      6. Upload `site/dist` as `site-dist-<tag>`.
+    * Actions are pinned by SHA with version comments, as in the other workflows.
+    * No publication, no push, no `gh-pages` write.
+    * `site/facts.py` is read, never overlaid. The tagged commit records the previous release until the
+      post-tag update (`docs/release.md`, steps 4 and 6), and `check_site.py` already requires the
+      release-in-progress note in that state.
+  * WO 1.7 objective and acceptance wording in `docs/work-orders/phase-1-triage.md` updated to that design.
+    The seven invariants are unchanged.
+  * New `tests/test_workflows.py`, 40 tests:
+    * Static checks:
+      * every workflow parses and is SHA-pinned;
+      * the trigger is exactly the glob;
+      * read-only permissions, with no forbidden permission, string or publication step;
+      * pins and versions match the existing workflows;
+      * the step order and inputs;
+      * no step rewrites the facts.
+    * The tag guard is taken from the workflow and executed (`python -`, tag in `GITHUB_REF_NAME`) against
+      this repository and against fixture trees that hold a copy of the real `site/facts.py`:
+      * a recorded release equal to or earlier than the candidate passes;
+      * a later `STABLE_TAG` is refused (`v1.3.1`, `v1.4.0`, `v2.0.0`);
+      * the comparison is numeric (`v1.10.0` against `v1.9.0`, both ways);
+      * tag, package and source mismatches are refused;
+      * a pre-release `STABLE_TAG` and a disagreeing `PYPI_VERSION` are refused;
+      * a pyproject without a `[project]` version is refused;
+      * 11 malformed tags are refused, including those the trigger glob lets through;
+      * after every run the fixture tree is byte-identical: no facts overlay, no bytecode.
+  * `site/facts.py` `TEST_COUNTS.total` 901 → 941. The change was made only after
+    `test_the_site_test_count_is_what_pytest_collects` reported `assert 941 == 901` at the old value; it
+    passes at 941.
+  * Iteration history:
+    * Before any test ran, two defects were found by reading the tests and corrected:
+      * The pin comparison would have failed on the two `native-inference.yml` pins that have no version
+        comment. SHAs and commented pins are now compared separately.
+      * `tomllib` is missing on Python 3.10, which CI runs. The guard and the tests now read the version with
+        a regular expression limited to the `[project]` table.
+    * One `ruff check` and one collect-only run (40 tests, 941 in total) happened before review; nothing more
+      was run until the review was complete.
+    * First focused run after `ruff format`: `1 failed, 39 passed in 0.87s`. The failing test was
+      `test_no_step_rewrites_the_release_facts`: its pattern `STABLE_TAG\s*=` also matched the guard's
+      comparison `facts.STABLE_TAG == tag`. It now matches only assignments (`=(?!=)`), with an added assertion
+      that it still catches `facts.STABLE_TAG = …`. The workflow did not change.
+  * Claude's gate:
+    * `ruff format tests/test_workflows.py`: 1 file reformatted.
+    * `pytest -rs tests/test_workflows.py`: 40 passed in 0.80s.
+    * `ruff check src tests`: All checks passed!
+    * `pytest -rs`: **909 passed, 32 skipped** (941 collected) in 371.88s. The 32 skips are the baseline: 19
+      Playwright cases, 7 sandbox/isolation cases and 6 ONNX cases.
+    * `git diff --check`: clean. The two new untracked files have no trailing whitespace or tabs and end with
+      a newline.
+  * Independent validation (reviewer's run, loopback-enabled process):
+    * `pytest -rs tests/test_workflows.py`: 40 passed.
+    * `ruff check src tests`: clean.
+    * `pytest -rs`: **909 passed, 32 skipped** (941 collected).
+    * `git diff --check` and direct checks of both new files: clean.
+  * **NOT RUN:**
+    * `site/build.py` and `site/check_site.py`: `markdown` is not installed and was not installed.
+    * The workflow on GitHub: no push, no publication.
+  * No GX10, no network beyond loopback, no remote writes. The six untracked `.DS_Store` files (root,
+    `.github/`, `docs/`, `site/`, `src/`, `tests/`) were left untouched and are not part of the change.
 
 ## State (2026-12-06, baseline before the five-phase plan)
 

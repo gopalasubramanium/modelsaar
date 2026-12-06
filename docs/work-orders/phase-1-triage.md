@@ -499,12 +499,27 @@ credential step.
   * `site/publish_pages.py`, `site/README.md` ("Hosting and deployment")
   * `site/facts.py` (the "source tree versus the recorded release" comment)
 * **Objective:**
-  * Add a workflow, `.github/workflows/site-release.yml`, triggered on stable tags `v[0-9]+.[0-9]+.[0-9]+`. It:
-    * checks out the tag
-    * verifies `facts.STABLE_TAG == tag` and `facts.PYPI_VERSION == package version`
+  * Add a workflow, `.github/workflows/site-release.yml`, triggered by pushes of version tags. The trigger
+    is a GitHub filter glob (`v[0-9]*.[0-9]*.[0-9]*`), not a regular expression, and is deliberately broad;
+    a tag with a `-` suffix does not start the job. The workflow:
+    * checks out the tag, with full history and without persisting credentials
+    * before installing anything, verifies the candidate tag exactly: it must fully match
+      `v(\d+)\.(\d+)\.(\d+)` (ASCII digits), and `tag == "v" + pyproject [project] version ==
+      "v" + facts.SOURCE_VERSION` (the version in `src/modelsaar/__init__.py`)
+    * verifies the recorded release: `facts.STABLE_TAG` and `facts.PYPI_VERSION` still describe the
+      already-published release, so they must agree with each other (`STABLE_TAG == "v" + PYPI_VERSION`), and
+      `STABLE_TAG` must be a stable tag equal to or earlier than the candidate, compared numerically
+      (a later `STABLE_TAG` is refused)
     * builds production
     * runs `check_site.py`
     * uploads `site/dist` as an artifact
+  * Why the recorded release may be earlier than the tag: the documented release sequence
+    (`docs/release.md`, "Stable release `v0.2.0` (procedure of 2026-12-05)", the step table) pushes the tag at step 4 and updates `site/facts.py` (`STABLE_TAG`,
+    `STABLE_COMMIT`, `PYPI_VERSION`, `INSTALL_SHA`) only at step 6, after the artifacts exist and were checked.
+    The tagged commit therefore still records the previous release, as it did at every tag from `v0.3.0` to
+    `v1.2.0`. In that state the build shows the release-in-progress note and `check_site.py` requires it. The
+    workflow reads `site/facts.py` and never rewrites it: overlaying the candidate tag would make the site
+    claim a release, a PyPI package and an installer pin that do not exist yet.
   * The workflow never pushes `gh-pages`: publication stays the manual `publish_pages.py build` step.
 * **Non-goals:**
   * enabling automatic publication
@@ -515,6 +530,11 @@ credential step.
   * The workflow has `permissions: contents: read` and no `pages`, `id-token` or `contents: write` permission.
   * Actions are pinned by SHA like the existing workflows.
   * A fixture test, `tests/test_workflows.py`, asserts those properties.
+  * The same test runs the tag check itself, taken from the workflow. It covers:
+    * acceptance of a recorded release equal to or earlier than the candidate;
+    * refusal of a later `STABLE_TAG`, with a numeric comparison (`v1.10.0` against `v1.9.0`);
+    * refusal of tag, package and source version mismatches;
+    * refusal of malformed tags that the trigger glob still lets through.
 * **Commands:**
   * `$V/bin/pytest -rs tests/test_workflows.py`
   * the standard gate
