@@ -1,0 +1,87 @@
+<!doctype html>
+<!--
+ModelSaar. Created by Gopala Subramanium: https://me.sgopala.com
+Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
+-->
+<html lang="en" data-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ModelSaar 1.2 · ModelSaar</title>
+<meta name="description" content="Use a short MP4 with a vision model, check native video support and see verified client results.">
+<meta name="author" content="Gopala Subramanium">
+<link rel="canonical" href="https://modelsaar.com/docs/releases/v1.2.0/">
+
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="ModelSaar">
+<meta property="og:title" content="ModelSaar 1.2 · ModelSaar">
+<meta property="og:description" content="Use a short MP4 with a vision model, check native video support and see verified client results.">
+<meta property="og:url" content="https://modelsaar.com/docs/releases/v1.2.0/">
+<meta property="og:image" content="https://modelsaar.com/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="ModelSaar — one address for your local AI">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="ModelSaar 1.2 · ModelSaar">
+<meta name="twitter:description" content="Use a short MP4 with a vision model, check native video support and see verified client results.">
+<meta name="twitter:image" content="https://modelsaar.com/assets/og.png">
+<meta name="theme-color" content="#0f5c50">
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/assets/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="sitemap" type="application/xml" href="/sitemap.xml">
+<link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/site.css?v=b5fa1907">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "ModelSaar 1.2", "description": "Use a short MP4 with a vision model, check native video support and see verified client results.", "url": "https://modelsaar.com/docs/releases/v1.2.0/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "releases", "item": "https://modelsaar.com/docs/releases/"}, {"@type": "ListItem", "position": 4, "name": "ModelSaar 1.2", "item": "https://modelsaar.com/docs/releases/v1.2.0/"}]}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <a class="wordmark" href="/" aria-label="ModelSaar home">
+    <svg class="mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" focusable="false"><path d="M3 6h7l4 8-4 8H3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="M14 14h11" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M10 6h5M10 22h5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" opacity=".45"/></svg>
+    <span>ModelSaar</span>
+  </a>
+  <nav class="main-nav" aria-label="Main">
+    <ul id="nav-list"><li><a href="/get-started/">Get started</a></li><li><a href="/how-it-works/">How it works</a></li><li><a href="/integrations/">Integrations</a></li><li><a href="/docs/" aria-current="page">Docs</a></li><li><a href="/benchmarks/">Benchmarks</a></li><li><a href="/privacy/">Privacy</a></li><li><a href="/roadmap/">Roadmap</a></li><li><a href="https://github.com/gopalasubramanium/modelsaar" rel="noopener">Source on GitHub</a></li></ul>
+  </nav>
+</header>
+<main id="main" class="docs">
+<nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">ModelSaar 1.2</li></ol></nav>
+<article class="doc"><header class="doc-head"><h1>ModelSaar 1.2</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/b5fa1907f0c120ac56d28167aabbe4e9e439e42a/docs/releases/v1.2.0.md"><code>docs/releases/v1.2.0.md</code></a> at commit <code>b5fa1907f0c1</code>. The repository file is authoritative.</p></header><p>A chat app that sends an inline MP4 can now select a named model to ask questions about the clip. ModelSaar samples ordered frames and passes them to an eligible vision model. Operators can also test whether a backend understands a native video request.</p>
+<h2 id="use-a-short-video-with-a-vision-model">Use a short video with a vision model</h2>
+<p>Install the optional decoder in the environment running the gateway with <code>python -m pip install 'modelsaar[video-frames]==1.2.0'</code>. Enable <code>pipelines.video_frames.enabled</code> and add an alias to the existing <code>aliases</code> mapping:</p>
+<pre tabindex="0"><code class="language-yaml">  auto-video-as-stills:
+    profile: quality
+    require_vision: true
+    sample_video_frames: true
+</code></pre>
+<p>Select that model in your client and attach a short MP4. The client must forward its bytes as an inline <code>video_url</code>. The processing limits default to 8 MiB and 15 seconds. Sampling discards the soundtrack and can miss actions between frames. The response header <code>X-ModelSaar-Video-Frames</code> reports the number sampled.</p>
+<h2 id="check-native-video-support">Check native video support</h2>
+<p>Run <code>modelsaar probe &lt;deployment&gt; --which video_in</code> against an OpenAI-compatible deployment. A correct answer about the order of three scenes records support for that deployment fingerprint. An inconclusive answer preserves existing evidence. Ollama installations can use the frame-sampling path.</p>
+<h2 id="what-was-verified">What was verified</h2>
+<p>On a GX10 with Ollama, the new named alias routed a synthetic MP4 to Qwen3.8 and identified all three scenes in order. Direct inline speech routed to Gemma and returned the spoken sentence exactly. Odysseus and Hermes had different attachment results. The native video probe was covered by automated tests. <a href="https://github.com/gopalasubramanium/modelsaar/blob/b5fa1907f0c120ac56d28167aabbe4e9e439e42a/docs/live-runs/2026-12-06-zimaos-clients/README.md">Client test results and sample files</a>.</p>
+<h2 id="upgrade-and-rollback">Upgrade and rollback</h2>
+<p>Existing 1.1 configurations work with 1.2. The alias is opt-in. When replacing an installation environment, install the video extra in the new environment if you use frame sampling. To roll back to 1.1, remove the new <code>sample_video_frames</code> setting before starting the older gateway. <a href="/docs/installation/">Installation</a> · <a href="/docs/pipelines/#video-input-for-chat">Video setup</a>.</p></article>
+</main>
+<footer class="foot">
+  <div class="foot-grid">
+    <div>
+      <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
+      <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/b5fa1907f0c120ac56d28167aabbe4e9e439e42a">b5fa1907f0c1</a> on 2026-12-06. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.2.0">v1.2.0</a> (commit 2dc41e7eb946), which the installer pins.</p>
+    </div>
+    <ul class="foot-links">
+      <li><a href="/get-started/">Get started</a></li>
+      <li><a href="/docs/">Documentation</a></li>
+      <li><a href="/benchmarks/">Benchmarks and evidence</a></li>
+      <li><a href="/privacy/">Privacy</a></li>
+      <li><a href="https://github.com/gopalasubramanium/modelsaar/issues">Report a problem</a></li>
+      <li><a href="/llms.txt">llms.txt</a></li>
+    </ul>
+  </div>
+</footer>
+<script src="/assets/site.js?v=b5fa1907" defer></script>
+</body>
+</html>

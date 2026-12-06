@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=d014cb27">
+<link rel="stylesheet" href="/assets/site.css?v=b5fa1907">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Guardrails, OCR and multimodal inputs", "description": "Set up guardrail checks, document recognition and multimodal requests on compatible backends.", "url": "https://modelsaar.com/docs/pipelines/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Guardrails, OCR and multimodal inputs", "item": "https://modelsaar.com/docs/pipelines/"}]}</script>
 </head>
 <body>
@@ -49,7 +49,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 </header>
 <main id="main" class="docs">
 <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Guardrails, OCR and multimodal inputs</li></ol></nav>
-<article class="doc"><header class="doc-head"><h1>Guardrails, OCR and multimodal inputs</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/d014cb274e8325a4f2b7d8b06ef719601c0c7fe5/docs/pipelines.md"><code>docs/pipelines.md</code></a> at commit <code>d014cb274e83</code>. The repository file is authoritative.</p></header><p>These are not chat. Each has its own endpoint or contract, its own result object, and a deployment
+<article class="doc"><header class="doc-head"><h1>Guardrails, OCR and multimodal inputs</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/b5fa1907f0c120ac56d28167aabbe4e9e439e42a/docs/pipelines.md"><code>docs/pipelines.md</code></a> at commit <code>b5fa1907f0c1</code>. The repository file is authoritative.</p></header><p>These are not chat. Each has its own endpoint or contract, its own result object, and a deployment
 <strong>role</strong> (<code>guardrail</code>, <code>ocr</code>, <code>embedding</code>, <code>decision</code>) that the catalogue or an operator override assigns.
 A chat request is never routed to one of these models, and a chat model is never substituted for one.
 The gateway reports results; it takes no action on them.</p>
@@ -250,18 +250,24 @@ a deployment whose <code>audio_in</code> capability is <code>supported</code> �
 <code>/api/show</code> lists <code>audio</code>), an operator declaration, or the new probe
 <code>modelsaar probe &lt;id&gt; --which audio_in</code>, which sends a generated 0.25 s WAV tone and records <strong>protocol
 acceptance</strong> (HTTP 200 and a well-formed answer), not transcription quality. <code>unknown</code> never qualifies.
+On one GX10, <code>auto</code> selected <code>gemma4:e2b</code> and transcribed an inline spoken sentence exactly.
+The same WAV attached in two chat applications did not reach a working transcription path.
+See the <a href="https://github.com/gopalasubramanium/modelsaar/blob/b5fa1907f0c120ac56d28167aabbe4e9e439e42a/docs/live-runs/2026-12-06-zimaos-clients/README.md">gateway and ZimaOS client tests</a>.
 Remote audio (<code>audio_url</code>), <code>input_video</code> and file parts are rejected with <code>400 unsupported_content_type</code>
 before any backend is contacted.</p>
 <h2 id="video-input-for-chat">Video input for chat</h2>
 <p>vLLM documents <code>video_url</code> content parts on its OpenAI-compatible chat API. The gateway accepts such a
 part only <strong>inline</strong> (<code>data:video/…;base64,…</code>; a remote URL would be fetched by the backend and is
-refused) and routes the request only to a deployment whose <code>video_in</code> capability is <code>supported</code>. Nothing
-reports that capability automatically and there is no probe (the gateway bundles no video): declare it for
-the model you verified, <code>backends[].models[].capabilities.video_in: supported</code>. The Ollama path is marked
-<code>unsupported</code> by the adapter itself (its OpenAI layer documents no video parts), so an Ollama deployment
-is never chosen for video whatever is declared. Each video part adds <code>routing.token_estimate.video_tokens</code>
-(default 8192) to the context estimate. Evidence: <code>tests/test_multimodal.py</code> (fixture); no real video
-model was run.</p>
+refused) and routes the request only to a deployment whose <code>video_in</code> capability is <code>supported</code>. To check an OpenAI-compatible deployment, run
+<code>modelsaar probe &lt;deployment&gt; --which video_in</code> (1.2+). This sends one bundled 4.5-second MP4
+and checks the order of three colours. A correct answer records support for the deployment fingerprint.
+An inconclusive answer or a transient failure leaves existing evidence untouched. You can also declare
+a model you independently verified under <code>backends[].models[].capabilities.video_in</code>.</p>
+<p>Ollama chat accepts still images. For an Ollama-only installation, see
+<a href="#sample-a-short-video-as-still-images">explicit frame sampling</a>. Both paths require the client to
+forward the clip. A filename in a text message contains no frames. Each native video part adds
+<code>routing.token_estimate.video_tokens</code> (default 8192) to the context estimate.
+<a href="https://github.com/gopalasubramanium/modelsaar/blob/b5fa1907f0c120ac56d28167aabbe4e9e439e42a/docs/live-runs/2026-12-05-gateway-capabilities/README.md#native-video-inference-and-video-embeddings-on-vllm">GX10 native video and embedding checks</a>.</p>
 <h2 id="multimodal-embeddings">Multimodal embeddings</h2>
 <p><code>POST /v1/embeddings</code> accepts typed items next to strings — one vector per item, all on one deployment:</p>
 <pre tabindex="0"><code class="language-json">{&quot;model&quot;: &quot;mm-index&quot;, &quot;input&quot;: [&quot;a red square&quot;, {&quot;type&quot;: &quot;image_url&quot;, &quot;image_url&quot;: {&quot;url&quot;: &quot;data:image/png;base64,…&quot;}}]}
@@ -347,7 +353,7 @@ deployments:
     model: embeddinggemma-2:latest
     capabilities: {vision: supported, audio_in: supported}   # only when /api/show does not already say so
 </code></pre>
-<p>A real gateway on the GX10 returned two distinct vectors for two images and two distinct vectors for two sounds. A single mixed request containing text, a red image, a tone and the same red image again returned four ordered, unit-norm vectors of width 768. Ollama 0.40.21 reported the model’s embedding, vision and audio capabilities at discovery. Retrieval quality and other models need separate measurements. <a href="https://github.com/gopalasubramanium/modelsaar/blob/d014cb274e8325a4f2b7d8b06ef719601c0c7fe5/docs/live-runs/2026-12-05-gateway-capabilities/README.md">Hardware checks</a>.</p>
+<p>A real gateway on the GX10 returned two distinct vectors for two images and two distinct vectors for two sounds. A single mixed request containing text, a red image, a tone and the same red image again returned four ordered, unit-norm vectors of width 768. Ollama 0.40.21 reported the model’s embedding, vision and audio capabilities at discovery. Retrieval quality and other models need separate measurements. <a href="https://github.com/gopalasubramanium/modelsaar/blob/b5fa1907f0c120ac56d28167aabbe4e9e439e42a/docs/live-runs/2026-12-05-gateway-capabilities/README.md">Hardware checks</a>.</p>
 <h2 id="bounded-ensembles-over-closed-choices">Bounded ensembles over closed choices</h2>
 <p>Several models answering one request is only aggregated where aggregation is well defined: a <strong>closed</strong>
 set of answers. Free-text answers are never merged or voted on.</p>
@@ -548,7 +554,18 @@ Supply one <code>video_url</code> part with an inline base64 MP4. ModelSaar repl
 and routes to a vision-capable deployment. The default is up to four frames, including the first and
 last. The response header <code>X-ModelSaar-Video-Frames</code> and the decision's <code>compat.video_frames</code> report
 the actual count. This mode discards audio and can miss motion between frames. Requests without the
-explicit frame mode use native video routing.</p>
+explicit frame mode use native video routing unless the selected alias opts in.</p>
+<p>In 1.2, clients that can send an inline MP4 but have no custom request-body setting can select
+a named model instead. Add this entry to your existing <code>aliases</code> mapping, alongside your other aliases:</p>
+<pre tabindex="0"><code class="language-yaml">  auto-video-as-stills:
+    profile: quality
+    require_vision: true
+    sample_video_frames: true
+    description: &quot;Visual questions on short MP4s using ordered stills, without audio&quot;
+</code></pre>
+<p>The decoder still requires the optional dependencies and <code>pipelines.video_frames.enabled: true</code>.
+Ordinary text requests on the alias skip decoding. A client that sends only a filename still needs its own
+attachment integration.</p>
 <p>Defaults are 8 MiB input, 15 seconds of video, and an 8-second decode deadline. The operator can set
 <code>frames</code> (2–12), <code>max_bytes</code> (up to 16 MiB), <code>max_seconds</code> (up to 30), and <code>timeout_s</code> (up to 30).
 One child decoder at a time accepts a self-contained MP4. Output images fit within 512 × 512 pixels.</p></article>
@@ -558,7 +575,7 @@ One child decoder at a time accepts a self-contained MP4. Output images fit with
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/d014cb274e8325a4f2b7d8b06ef719601c0c7fe5">d014cb274e83</a> on 2026-12-05. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.1.0">v1.1.0</a> (commit a1a541ba6eed), which the installer pins.</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/b5fa1907f0c120ac56d28167aabbe4e9e439e42a">b5fa1907f0c1</a> on 2026-12-06. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.2.0">v1.2.0</a> (commit 2dc41e7eb946), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -570,6 +587,6 @@ One child decoder at a time accepts a self-contained MP4. Output images fit with
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=d014cb27" defer></script>
+<script src="/assets/site.js?v=b5fa1907" defer></script>
 </body>
 </html>

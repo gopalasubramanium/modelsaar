@@ -32,8 +32,8 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=d014cb27">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com", "description": "ModelSaar is an open-source gateway that connects the AI apps you already use to the models you already run. Each request goes to a suitable available model, chosen from the task, verified model capabilities and the limits you set — with a decision you can inspect."}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareSourceCode", "name": "ModelSaar", "description": "ModelSaar is an open-source gateway that connects the AI apps you already use to the models you already run. Each request goes to a suitable available model, chosen from the task, verified model capabilities and the limits you set — with a decision you can inspect.", "codeRepository": "https://github.com/gopalasubramanium/modelsaar", "author": {"@type": "Person", "name": "Gopala Subramanium", "url": "https://me.sgopala.com"}, "programmingLanguage": "Python", "runtimePlatform": "Python 3.10+", "license": "https://www.apache.org/licenses/LICENSE-2.0", "url": "https://modelsaar.com", "version": "1.1.0 (stable)"}</script>
+<link rel="stylesheet" href="/assets/site.css?v=b5fa1907">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com", "description": "ModelSaar is an open-source gateway that connects the AI apps you already use to the models you already run. Each request goes to a suitable available model, chosen from the task, verified model capabilities and the limits you set — with a decision you can inspect."}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareSourceCode", "name": "ModelSaar", "description": "ModelSaar is an open-source gateway that connects the AI apps you already use to the models you already run. Each request goes to a suitable available model, chosen from the task, verified model capabilities and the limits you set — with a decision you can inspect.", "codeRepository": "https://github.com/gopalasubramanium/modelsaar", "author": {"@type": "Person", "name": "Gopala Subramanium", "url": "https://me.sgopala.com"}, "programmingLanguage": "Python", "runtimePlatform": "Python 3.10+", "license": "https://www.apache.org/licenses/LICENSE-2.0", "url": "https://modelsaar.com", "version": "1.2.0 (stable)"}</script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -51,7 +51,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 
 <section class="hero" aria-labelledby="hero-title">
   <div>
-    <p class="status">Stable · open source · version v1.1.0</p>
+    <p class="status">Stable · open source · version v1.2.0</p>
     <h1 id="hero-title">Stop switching models. See why each one answers.</h1>
     <p class="lede">ModelSaar gives every AI app one local address. Each request goes to one of your own models that can actually do the job — and you can read the reason.</p>
     <div class="actions">
@@ -59,9 +59,9 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
     </div>
     <p class="small" id="demo"><strong>No models or GPU to spare?</strong> Try it now with simulated models, clearly labelled as such:</p>
     <div class="cmd cmd-wrap"><div class="cmd-bar"><span class="cmd-label">Terminal</span></div><pre class="wrap"><code class="language-bash">python3 -m venv .venv &amp;&amp; . .venv/bin/activate
-pip install modelsaar==1.1.0
+pip install modelsaar==1.2.0
 modelsaar demo</code></pre></div>
-    <p class="cmd-note">It prints an address, keys and a page to open. On Windows, see <a href="/get-started/#windows">Get started</a>. <a href="/docs/releases/v1.1.0/">What’s new in 1.1</a>: an admin console that explains every routing decision, and research requests routed on your own evidence.</p>
+    <p class="cmd-note">It prints an address, keys and a page to open. On Windows, see <a href="/get-started/#windows">Get started</a>. <a href="/docs/releases/v1.2.0/">What’s new in 1.2</a>: send short clips to a vision model and check native video support.</p>
     
   </div>
   <div>
@@ -212,7 +212,7 @@ API key:   msk_…  (the line printed by the command above)</code></pre></div>
   <h2 id="expert-title">Precise options, when you want them</h2>
   <div class="two">
     <dl class="kv">
-      <dt>Pin a build</dt><dd><code>pip install modelsaar==1.1.0</code>, the container image, or a source checkout at the tagged commit. <a href="/get-started/#manual">Install by hand</a>.</dd>
+      <dt>Pin a build</dt><dd><code>pip install modelsaar==1.2.0</code>, the container image, or a source checkout at the tagged commit. <a href="/get-started/#manual">Install by hand</a>.</dd>
       <dt>Any backend</dt><dd>Ollama is discovered. For vLLM, llama.cpp server and other OpenAI-compatible servers you declare the models. <a href="/integrations/">Integrations</a>.</dd>
       <dt>Verify models</dt><dd><code>modelsaar doctor</code> reports what is assumed or unknown about each model; <code>modelsaar probe --all</code> checks tools, JSON output and image input with short real requests.</dd>
       <dt>Your evidence</dt><dd>Replace assumptions with measurements from your own hardware, and import your own web-research trial counts for research requests. <a href="/docs/evaluation/">Evaluation</a> · <a href="/docs/routing/">Routing</a>.</dd>
@@ -236,7 +236,7 @@ API key:   msk_…  (the line printed by the command above)</code></pre></div>
 <section aria-labelledby="evidence-title">
   <h2 id="evidence-title">Measured, not promised</h2>
   <p>In the accepted run of 2026-10-15 (four models on one machine, 32 held-out tasks, 400-token budget), automatic routing scored 30 of 32 and the strongest single model 29 of 32 — a difference the data cannot distinguish from zero — with a median end-to-end latency of 0.38 s against 3.44 s and zero capability violations, because the router sent almost every task to a resident fast model and the one image task to a vision-capable one. Two later runs on an upgraded runtime, with five and then all eight of the machine's models, matched the strongest single model exactly; in the eight-model run the router picked that model itself on every task because it was the one resident at the time. Routing overhead — the decision itself, separate from the response — stayed under 1 ms at p95 in all three runs.</p>
-  <p>Those are three runs on one machine with a small task set; the confidence intervals overlap, the later runs are not comparable to the first (different Ollama version), and no run isolates the effect of adding one model. ModelSaar does not judge the quality of each answer it relays: it chooses among your models on the evidence it has and tells you which evidence that was. Read the <a href="/benchmarks/">methodology, numbers and limitations</a>, or regenerate every aggregate from the <a href="https://github.com/gopalasubramanium/modelsaar/tree/d014cb274e8325a4f2b7d8b06ef719601c0c7fe5/docs/live-runs/2026-10-15-gx10-stage-b-pass1">raw per-request records</a>.</p>
+  <p>Those are three runs on one machine with a small task set; the confidence intervals overlap, the later runs are not comparable to the first (different Ollama version), and no run isolates the effect of adding one model. ModelSaar does not judge the quality of each answer it relays: it chooses among your models on the evidence it has and tells you which evidence that was. Read the <a href="/benchmarks/">methodology, numbers and limitations</a>, or regenerate every aggregate from the <a href="https://github.com/gopalasubramanium/modelsaar/tree/b5fa1907f0c120ac56d28167aabbe4e9e439e42a/docs/live-runs/2026-10-15-gx10-stage-b-pass1">raw per-request records</a>.</p>
 </section>
 
 <section class="faq" aria-labelledby="faq-title">
@@ -272,7 +272,7 @@ API key:   msk_…  (the line printed by the command above)</code></pre></div>
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/d014cb274e8325a4f2b7d8b06ef719601c0c7fe5">d014cb274e83</a> on 2026-12-05. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.1.0">v1.1.0</a> (commit a1a541ba6eed), which the installer pins.</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/b5fa1907f0c120ac56d28167aabbe4e9e439e42a">b5fa1907f0c1</a> on 2026-12-06. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.2.0">v1.2.0</a> (commit 2dc41e7eb946), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -284,6 +284,6 @@ API key:   msk_…  (the line printed by the command above)</code></pre></div>
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=d014cb27" defer></script>
+<script src="/assets/site.js?v=b5fa1907" defer></script>
 </body>
 </html>
