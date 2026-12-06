@@ -1,0 +1,278 @@
+"""Every API and platform statement in the site's sources names its claim registry entry.
+
+* ``site/content/*.html``: text that mentions Chat Completions, Responses, Messages, Conversations or an
+  operating system sits inside an element with ``data-claim``.
+* ``README.md``, ``docs/protocols.md`` and ``docs/clients/*.md``: every paragraph, list item or table row
+  that mentions those APIs carries a ``<!-- claim: ID -->`` comment. ``docs/platforms.md``: every such unit
+  that mentions an operating system, and every row of its two tables, does too.
+* ``llms.txt`` (the static file and the generator in ``site/facts.py``): such a line carries
+  ``[claims: …]``.
+* ``site/facts.py`` ``SUPPORT``: an Interface row that mentions those APIs names its claim.
+
+Every id must be in ``site/claims.json``, and a Markdown or llms.txt statement citing a NOT RUN entry must say
+"NOT RUN" in its own text (HTML gets the label from ``render_not_run_labels``). The detectors are exercised on
+in-memory text first, so a detector that matches nothing cannot pass silently.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import re
+from html.parser import HTMLParser
+from pathlib import Path
+from types import ModuleType
+
+ROOT = Path(__file__).resolve().parent.parent
+
+API = re.compile(
+    r"/v1/(?:chat/completions|completions|responses|messages|conversations)|Chat Completions|chat completions"
+    r"|\bResponses\b|Anthropic Messages|Messages API|response store"
+)
+PLATFORM = re.compile(r"\b(?:Windows|macOS|Linux|WSL2?|PowerShell|arm64|x86_64|amd64|Debian|Ubuntu)\b")
+MD_CLAIM = re.compile(r"<!-- claim: (\w+) -->")
+LLMS_CLAIMS = re.compile(r"\[claims: ([\w, ]+)\]")
+
+
+def _load(name: str, path: str) -> ModuleType:
+    spec = importlib.util.spec_from_file_location(name, ROOT / path)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+cr = _load("modelsaar_site_claim_registry_cov", "site/claim_registry.py")
+
+
+# ---- HTML -----------------------------------------------------------------------------------------------------
+class _Untagged(HTMLParser):
+    _VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
+
+    def __init__(self, pattern: re.Pattern[str]) -> None:
+        super().__init__(convert_charrefs=True)
+        self.pattern = pattern
+        self.stack: list[tuple[str, bool]] = []
+        self.hits: list[str] = []
+
+    def handle_starttag(self, tag, attrs):  # type: ignore[no-untyped-def]
+        if tag not in self._VOID:
+            self.stack.append((tag, "data-claim" in dict(attrs)))
+
+    def handle_endtag(self, tag):  # type: ignore[no-untyped-def]
+        for k in range(len(self.stack) - 1, -1, -1):
+            if self.stack[k][0] == tag:
+                del self.stack[k:]
+                return
+
+    def handle_data(self, data):  # type: ignore[no-untyped-def]
+        if any(t in ("script", "style") for t, _ in self.stack) or any(c for _, c in self.stack):
+            return
+        if self.pattern.search(data):
+            self.hits.append(f"{self.getpos()[0]}: {data.strip()[:100]}")
+
+
+def untagged_html(text: str, pattern: re.Pattern[str]) -> list[str]:
+    scan = _Untagged(pattern)
+    scan.feed(text)
+    scan.close()
+    return scan.hits
+
+
+# ---- Markdown -------------------------------------------------------------------------------------------------
+def md_units(text: str) -> list[tuple[int, str, bool]]:
+    """(first line, text, is a table row) for each paragraph, list item and table row outside code blocks.
+    Headings and table header and separator rows are not units."""
+    lines = text.splitlines()
+    units: list[tuple[int, str, bool]] = []
+    cur: list[str] = []
+    start = 0
+    fence = False
+
+    def flush() -> None:
+        nonlocal cur
+        if cur:
+            units.append((start, "\n".join(cur), False))
+        cur = []
+
+    for i, line in enumerate(lines, 1):
+        s = line.strip()
+        if s.startswith("```"):
+            fence = not fence
+            flush()
+            continue
+        if fence:
+            continue
+        if not s or s.startswith("#"):
+            flush()
+            continue
+        if s.startswith("|"):
+            flush()
+            nxt = lines[i].strip() if i < len(lines) else ""
+            if not re.fullmatch(r"\|[-:| ]+\|", s) and not re.fullmatch(r"\|[-:| ]+\|", nxt):
+                units.append((i, line, True))
+            continue
+        if re.match(r"(\*|-|\d+\.) ", s):
+            flush()
+            start = i
+            cur = [line]
+            continue
+        if not cur:
+            start = i
+        cur.append(line)
+    flush()
+    return units
+
+
+def untagged_md(text: str, pattern: re.Pattern[str] | None, *, every_table_row: bool = False) -> list[str]:
+    return [
+        f"{n}: {u.strip()[:100]}"
+        for n, u, row in md_units(text)
+        if ((pattern is not None and pattern.search(u)) or (every_table_row and row)) and not MD_CLAIM.search(u)
+    ]
+
+
+def _visible(unit: str) -> str:
+    return MD_CLAIM.sub("", unit)
+
+
+def not_run_without_label(text: str, claims: dict[str, dict]) -> list[str]:
+    out = []
+    for n, u, _ in md_units(text):
+        ids = MD_CLAIM.findall(u)
+        if any(claims.get(i, {}).get("status") == "NOT RUN" for i in ids) and "NOT RUN" not in _visible(u):
+            out.append(f"{n}: {u.strip()[:100]}")
+    return out
+
+
+# ---- the detectors, on in-memory text --------------------------------------------------------------------
+def test_the_html_detector_finds_the_reviewers_untagged_examples():
+    integrations = "<p>Any application that speaks the OpenAI Chat Completions API can use ModelSaar.</p>"
+    conversations = "<tr><td><code>/v1/conversations</code> and hosted tools in Responses</td><td>Available.</td></tr>"
+    assert len(untagged_html(integrations, API)) == 1
+    assert len(untagged_html(conversations, API)) == 2
+    assert untagged_html('<p><span data-claim="A01">speaks the OpenAI Chat Completions API</span></p>', API) == []
+    assert untagged_html('<td data-claim="W36"><code>/v1/conversations</code></td>', API) == []
+    assert len(untagged_html("<p>Native Windows: four commands in PowerShell.</p>", PLATFORM)) == 1
+
+
+def test_the_markdown_detector_needs_a_claim_per_unit_and_a_visible_not_run():
+    text = (
+        "Intro about `/v1/responses`. <!-- claim: A06 -->\n\n"
+        "* Chat Completions is the default.\n"
+        "* Plain text.\n\n"
+        "| route | behaviour |\n|---|---|\n| `POST /v1/messages` | 200 |\n| home | `~/.modelsaar` |\n\n"
+        "```\nPOST /v1/responses\n```\n"
+    )
+    assert [h.split(":")[0] for h in untagged_md(text, API)] == ["3", "8"]
+    assert [h.split(":")[0] for h in untagged_md(text, None, every_table_row=True)] == ["8", "9"]
+    claims = {"A12d": {"status": "NOT RUN"}, "A06": {"status": "fixture"}}
+    assert not_run_without_label("DELETE with the store off. <!-- claim: A12d -->\n", claims) == ["1: DELETE with the store off. <!-- claim: A12d -->"]
+    assert not_run_without_label("DELETE with the store off: NOT RUN. <!-- claim: A12d -->\n", claims) == []
+    assert not_run_without_label("The `NOT RUN` text must not come from the comment. <!-- claim: A06 -->\n", claims) == []
+
+
+# ---- the repository ------------------------------------------------------------------------------------------
+def _claims() -> dict[str, dict]:
+    return cr.by_id(cr.load())
+
+
+def test_site_pages_tag_every_api_and_platform_statement():
+    pages = sorted((ROOT / "site/content").glob("*.html"))
+    assert pages
+    hits = {p.name: untagged_html(p.read_text(encoding="utf-8"), re.compile(f"{API.pattern}|{PLATFORM.pattern}")) for p in pages}
+    assert {k: v for k, v in hits.items() if v} == {}
+
+
+def test_the_reviewers_examples_are_tagged():
+    integrations = (ROOT / "site/content/integrations.html").read_text(encoding="utf-8")
+    how = (ROOT / "site/content/how-it-works.html").read_text(encoding="utf-8")
+    assert re.search(r'<span data-claim="A01">An application that speaks the OpenAI Chat Completions API', integrations)
+    assert re.search(r'<td data-claim="W36"><code>/v1/conversations</code> and hosted tools in Responses</td><td data-claim="W36">', how)
+
+
+MD_API_SOURCES = ["README.md", "docs/protocols.md", *sorted(p.relative_to(ROOT).as_posix() for p in (ROOT / "docs/clients").glob("*.md"))]
+
+
+def test_markdown_api_statements_name_their_claims():
+    hits = {f: untagged_md((ROOT / f).read_text(encoding="utf-8"), API) for f in MD_API_SOURCES}
+    assert {k: v for k, v in hits.items() if v} == {}
+
+
+def test_platforms_page_statements_and_table_rows_name_their_claims():
+    text = (ROOT / "docs/platforms.md").read_text(encoding="utf-8")
+    assert untagged_md(text, PLATFORM, every_table_row=True) == []
+
+
+def test_markdown_claims_exist_and_not_run_claims_say_so():
+    claims = _claims()
+    files = [*MD_API_SOURCES, "docs/platforms.md"]
+    unknown = {f: sorted(set(MD_CLAIM.findall((ROOT / f).read_text(encoding="utf-8"))) - set(claims)) for f in files}
+    assert {k: v for k, v in unknown.items() if v} == {}
+    unlabelled = {f: not_run_without_label((ROOT / f).read_text(encoding="utf-8"), claims) for f in files}
+    assert {k: v for k, v in unlabelled.items() if v} == {}
+
+
+def _llms_lines_ok(text: str, claims: dict[str, dict]) -> list[str]:
+    bad = []
+    for n, line in enumerate(text.splitlines(), 1):
+        if not (API.search(line) or PLATFORM.search(line)):
+            continue
+        m = LLMS_CLAIMS.search(line)
+        ids = [i.strip() for i in m.group(1).split(",")] if m else []
+        if not ids or any(i not in claims for i in ids):
+            bad.append(f"{n}: {line[:100]}")
+        elif any(claims[i]["status"] == "NOT RUN" for i in ids) and "NOT RUN" not in line:
+            bad.append(f"{n}: NOT RUN claim without the label: {line[:100]}")
+    return bad
+
+
+def test_llms_txt_names_the_claims_behind_api_and_platform_lines():
+    claims = _claims()
+    static = (ROOT / "site/static/llms.txt").read_text(encoding="utf-8")
+    assert _llms_lines_ok("Chat Completions incl. streaming.", claims) == ["1: Chat Completions incl. streaming."]
+    assert _llms_lines_ok(static, claims) == []
+    facts = _load("modelsaar_site_facts_cov", "site/facts.py")
+    pages = [
+        (m.group(2), m.group(1), re.sub(r" \[claims: [^\]]*\]$", "", m.group(3)))
+        for m in re.finditer(r"^- \[(.+?)\]\(https://modelsaar\.com(/[^)]*)\): (.*)$", static, re.M)
+    ]
+    assert pages
+    generated = facts.llms_txt("https://modelsaar.com", pages)
+    assert _llms_lines_ok(generated, claims) == []
+    assert generated.rstrip("\n") == static.rstrip("\n")  # the static copy is what the generator produces
+
+
+def test_support_interface_rows_about_the_apis_name_their_claims():
+    facts = _load("modelsaar_site_facts_cov2", "site/facts.py")
+    claims = _claims()
+    rows = [r for r in facts.SUPPORT if r["kind"] == "Interface" and API.search(r["item"])]
+    assert rows
+    assert [r["item"][:60] for r in rows if r.get("claim") not in claims] == []
+
+
+def test_support_notes_name_registered_claims_and_label_not_run():
+    facts = _load("modelsaar_site_facts_cov3", "site/facts.py")
+    claims = _claims()
+    with_notes = [r for r in facts.SUPPORT if r.get("note_claims")]
+    assert with_notes
+    unknown = [(r["item"][:50], i) for r in with_notes for i in r["note_claims"] if i not in claims]
+    assert unknown == []
+    unlabelled = [
+        r["item"][:50]
+        for r in with_notes
+        if r["evidence"] != "not-run" and any(claims[i]["status"] == "NOT RUN" for i in r["note_claims"]) and "NOT RUN" not in r["note"]
+    ]
+    assert unlabelled == []
+    # every Platform row and every row this order changed names the claims behind its note
+    assert all(r.get("note_claims") for r in facts.SUPPORT if r["kind"] == "Platform" or r.get("claim") in {"F01", "F02", "F03"})
+
+
+def test_launch_drafts_cite_the_release_claim_wherever_they_state_the_current_release():
+    facts = _load("modelsaar_site_facts_cov4", "site/facts.py")
+    version = re.escape(facts.PYPI_VERSION)
+    bad = []
+    for path in sorted((ROOT / "site/launch").glob("*.md")):
+        for n, unit, _ in md_units(path.read_text(encoding="utf-8")):
+            if re.search(rf"(?<![\d.]){version}(?![\d])", unit) and "<!-- claim: H01s -->" not in unit:
+                bad.append(f"{path.name}:{n}")
+    assert bad == []

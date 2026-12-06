@@ -140,7 +140,11 @@ class _Counts(dict):
     __getattr__ = dict.__getitem__
 
 
-TEST_COUNTS = _Counts(total=822, reviewer=29, sandbox=7)  # Non-live tests collected at the built revision.
+# Non-live tests collected at this revision: `pytest --collect-only -m "not live"`. site/check_site.py and
+# tests/test_site_claims.py::test_the_site_test_count_is_what_pytest_collects compare `total` with the collection.
+# `reviewer` is what tests/independent_review_* collect (29). `sandbox` is quoted on no page and no check reads it;
+# it is not verified (`-k sandbox` selects 9).
+TEST_COUNTS = _Counts(total=874, reviewer=29, sandbox=7)
 
 
 # ---- support matrix: one row per claim, with the kind of evidence behind it ------------------------
@@ -151,9 +155,9 @@ TEST_COUNTS = _Counts(total=822, reviewer=29, sandbox=7)  # Non-live tests colle
 #           "docs"    = configuration documented from the client's primary documentation, not run;
 #           "not-run" = nothing executed.
 SUPPORT = [
-    {"kind": "Interface", "item": "OpenAI-compatible Chat Completions (`/v1/chat/completions`, streaming SSE), `/v1/models`, `/healthz`, `/readyz`", "evidence": "fixture, live", "note": "Legacy `/v1/completions` returns an explicit 501."},
-    {"kind": "Interface", "item": "OpenAI Responses (`/v1/responses`, stateless subset) and Anthropic Messages (`/v1/messages`) as fail-closed translations (0.2)", "evidence": "fixture, live", "note": "Live: 2026-12-05 on the GX10 at the commit tagged v0.2.0 — plain requests by direct HTTP and through the official OpenAI and Anthropic Python SDKs (operator-reported; `docs/live-runs/2026-12-05-gx10-0.2.0-canary/`); protocol behaviour only. On the development gateway, both protocols streamed a structured function call and answered with a fresh value from the client tool result. Image input over these two translations remains fixture-tested."},
-    {"kind": "Interface", "item": "Stored Responses (`store`, `previous_response_id`, retrieval, deletion) through the opt-in local response store (0.2)", "evidence": "fixture, live", "note": "On a private GX10 gateway, stored creation, retrieval, a follow-up that recalled the first turn and deletion all passed."},
+    {"kind": "Interface", "item": "OpenAI-compatible Chat Completions (`/v1/chat/completions`, streaming SSE), `/v1/models`, `/healthz`, `/readyz`", "evidence": "fixture, live", "claim": "F01", "live_claim": "FL01v", "note_claims": ["FL01v", "F01n"], "note": "Live at v0.2.0: plain and streamed chat on the GX10 on 2026-12-05 (operator-reported; `docs/live-runs/2026-12-05-gx10-0.2.0-canary/`); no live run is recorded for 1.2.0. Legacy `/v1/completions` returns `501`."},
+    {"kind": "Interface", "item": "OpenAI Responses (`/v1/responses`, stateless subset) and Anthropic Messages (`/v1/messages`) as fail-closed translations (0.2)", "evidence": "fixture, live", "claim": "F02", "live_claim": "FL02", "note_claims": ["FL02", "FL02b", "A16i", "A08p"], "note": "Live at v0.2.0: 2026-12-05 on the GX10 at the commit tagged v0.2.0 — plain requests by direct HTTP and through the official OpenAI and Anthropic Python SDKs (operator-reported; `docs/live-runs/2026-12-05-gx10-0.2.0-canary/`); protocol behaviour only. On a development gateway (commit `b105a1ac`, before 0.3.0), both protocols streamed a structured function call over direct HTTP and answered with a fresh value from the client tool result. Image input over Messages is fixture-tested; a successful image request over Responses has no test (NOT RUN). No live run is recorded for 1.2.0."},
+    {"kind": "Interface", "item": "Stored Responses (`store`, `previous_response_id`, retrieval, deletion) through the opt-in local response store (0.2)", "evidence": "fixture, live", "claim": "F03", "live_claim": "FL03v", "note_claims": ["FL03v", "A09s", "A12g"], "note": "Live on the 0.2.0 application source (2026-12-05, `docs/live-runs/2026-12-05-gateway-capabilities/`): with the store enabled, stored creation, retrieval, a follow-up that recalled the first turn and deletion all passed. With the store off (the default) these requests are refused (`400`, and `501` for `GET /v1/responses/{id}`). No live run is recorded for 1.2.0."},
     {"kind": "Interface", "item": "`/v1/guardrails`, `/v1/ocr` (optional layout stage), `/v1/vote`, `/v1/feedback`; audio and inline video input; image/audio/video embedding items (0.2)", "evidence": "fixture, live", "note": "GLM-OCR read a synthetic label, gemma4:e2b identified a spoken number, two real models voted, and the gateway recorded feedback. The development gateway also served native Ollama image and audio embeddings. See the roadmap matrix for evidence by pipeline."},
     {"kind": "Interface", "item": "`/v1/decisions` and the decision-model classifier (opt-in)", "evidence": "fixture, live", "note": "Live: one three-request smoke test on 2026-10-28; nothing about answer quality or routing benefit."},
     {"kind": "Interface", "item": "`/v1/embeddings` with identity-anchored alias contracts", "evidence": "fixture, live", "note": "GX10 testing exposed a mismatch between internal and output width. The development fix returned valid 768-dimensional vectors for embeddinggemma-2."},
@@ -168,12 +172,18 @@ SUPPORT = [
     {"kind": "Behaviour", "item": "Strict JSON schema, image input and context-size routing; unsupported media rejected before dispatch", "evidence": "fixture, live", "note": ""},
     {"kind": "Behaviour", "item": "Pool memory budgets (incl. assumed residency between polls), uncertain-occupancy holds on stream/probe/embedding timeouts, probes under gateway admission", "evidence": "fixture, live", "note": "A private runtime test observed memory at two contexts. Timeout and uncertain-hold behavior is covered by controlled tests."},
     {"kind": "Behaviour", "item": "Opt-in in 0.2: cascades, bounded voting over closed choices, replica scheduling across backends, learning from feedback with a holdout gate, the LLM-judge pass", "evidence": "fixture, live", "note": "Two-host routing, cascade escalation, a closed-choice vote, a judge and feedback-policy activation and rollback all ran with real models on synthetic inputs. Routing benefit on typical user traffic remains unmeasured."},
-    {"kind": "Platform", "item": "macOS (arm64) and Linux (x86_64): source install, gateway, probes, evaluation; Linux (arm64): installer install, upgrade and rollback, gateway", "evidence": "live", "note": "The one-line installer covers Windows through WSL2 only; for native Windows see the next row."},
-    {"kind": "Platform", "item": "Native Linux, macOS and Windows: the installed wheel (init, discover, serve, authenticated chat and streaming, clean stop, upgrade in place from 0.3.0) and the full non-live test suite", "evidence": "fixture, live", "note": "A clean installed wheel and an upgrade from 0.3.0 passed on all three operating systems. A separate native llama.cpp workflow generated and streamed text on Windows x64, macOS arm64 and Linux x64. Windows ACLs and Windows service installation remain operator responsibilities."},
+    # Platform rows state exactly their row of the native platform matrix in docs/site-claims.md; "claim" is the
+    # registry id (site/claims.json) whose status bounds the badge (tests/test_site_claims.py checks it). On any row,
+    # "note_claims" lists the registry ids behind the sentences of the note; a NOT RUN one on a row whose badge is not
+    # NOT RUN needs the words "NOT RUN" in the note (tests/test_claim_coverage.py checks it).
+    {"kind": "Platform", "item": "macOS arm64: the gateway and the full non-live test suite at the 1.2.0 source", "evidence": "fixture", "claim": "P03", "note_claims": ["P03", "P01"], "note": "Run locally on macOS arm64 against the controlled fake backend, not a real model. Browser, isolation-backend and optional ONNX tests were skipped there. Installing 1.2.0 on macOS: NOT RUN (no recorded run)."},
+    {"kind": "Platform", "item": "The one-line installer on macOS arm64, Linux x86_64, Linux arm64 and WSL2", "evidence": "not-run", "claim": "P01", "note_claims": ["P01", "P05", "P09", "P17", "G02"], "note": "No run is recorded for 1.2.0. Earlier revisions ran live: commit 91f9e6c (macOS arm64 uv path; Linux x86_64 pipx, uv and pip --user) and 0.2.0 (Linux arm64 upgrade and rollback). WSL2 has never been run. CI defines an installer test on Linux x86_64 and arm64; a CI definition is not a recorded run."},
+    {"kind": "Platform", "item": "Linux x86_64 and arm64: the gateway, the test suite and real inference at 1.2.0", "evidence": "not-run", "claim": "P07", "note_claims": ["P07", "P10", "P12", "P08"], "note": "No run is recorded for 1.2.0. The GX10 production gateway (Linux arm64) ran 1.1.0 live on 2026-12-06. CI defines the test suite and a native llama.cpp inference job on Linux."},
+    {"kind": "Platform", "item": "Native Windows x64: the installed wheel, the gateway, the test suite and real inference", "evidence": "not-run", "claim": "P13", "note_claims": ["P13", "P14", "P15", "P16", "Q12"], "note": "No local or recorded live run backs native Windows for 1.2.0. The wheel install path exists (Get started, Windows), and the CI jobs os-wheel, os-unit and native-inference/local-chat are defined to exercise it on a Windows runner; a CI definition is not a recorded run. Windows ACLs and Windows service installation remain operator responsibilities."},
     {"kind": "Behaviour", "item": "Slow and saturated deployments: observed serving latency and expected wait per candidate (`routing.load`, default `observe`), opt-in load-aware selection (`prefer`) and time budgets (`max_wait_ms`, `max_latency_ms`)", "evidence": "fixture, live", "note": "On one controlled two-host run, 0.3.0 returned 503 while the opt-in policy served the request on a Mac CPU model during GX10 contention. This establishes behavior on that workload. Operators can inspect estimates on their own traffic in the default observation mode."},
     {"kind": "Behaviour", "item": "Research requests (1.1): explicit research or sourcing intent in the current user message decides the task, whatever the client's tool list suggests; ranking on trial counts the operator imports (`modelsaar research`, `routing.research`)", "evidence": "fixture, live", "note": "Live: one real Hermes Agent request on the maintainer's gateway, shown on the home page. It establishes that the mechanism ran there; it is not a measurement of answer quality. No trial data of any model ships with ModelSaar, and intent is recognised from English phrases only."},
     {"kind": "Interface", "item": "Admin console at `/admin/ui` (1.1): dashboard, a plain-language explanation of every routing decision, and an allowlist of routing settings with preview, apply and undo", "evidence": "fixture", "note": "Server tests, Chromium browser tests with accessibility rule checks in light and dark from 320 px up, and the installed wheel's console on Linux, macOS and Windows runners. Other browsers and screen readers have not been tested. Not part of the stable contract."},
-    {"kind": "Platform", "item": "Docker Compose (gateway only; models stay with your runtime)", "evidence": "fixture", "note": "Fresh-volume start is checked by `scripts/compose-smoke.sh`, which CI runs on x86_64 and arm64 for every commit against the controlled fake backend."},
+    {"kind": "Platform", "item": "Docker Compose (gateway only; models stay with your runtime)", "evidence": "not-run", "claim": "F21", "note_claims": ["F21"], "note": "Fresh-volume start is checked by `scripts/compose-smoke.sh`, which CI defines for x86_64 and arm64 against the controlled fake backend. No run is recorded for 1.2.0."},
 ]
 
 
@@ -430,19 +440,30 @@ def jsonld_page(site_url: str, path: str, title: str, desc: str) -> list[dict]:
     ]
 
 
+# Registry ids (site/claims.json) behind the API and platform statements in llms.txt page descriptions; the
+# generated text cites them as "[claims: …]" (tests/test_claim_coverage.py checks every such line).
+LLMS_CLAIMS = {
+    "/get-started/": ("P01", "P03", "P13"),
+    "/docs/platforms/": ("Q01", "Q02", "P03"),
+    "/docs/protocols/": ("A06", "A15", "A10s"),
+    "/docs/hosted-tools/": ("M55",),
+    "/docs/clients/sdk-protocols/": ("A01", "A06", "A15", "FL02"),
+}
+
+
 def llms_txt(site_url: str, pages: list[tuple[str, str, str]]) -> str:
     lines = [
         "# ModelSaar",
         "",
         f"> {TAGLINE_LONG}",
         "",
-        f"ModelSaar is {LICENSE}-licensed open source ({REPO_URL}). Status: {STATUS}; current release {STABLE_TAG} ({STABLE_RELEASE_URL}), available through the pinned installer, PyPI and the public container registry "
-        f"(`pip install modelsaar=={PYPI_VERSION}` in a virtual environment; tagged commit {STABLE_COMMIT}). "
-        "It is an OpenAI-compatible HTTP gateway (Chat Completions incl. streaming, /v1/models, /v1/embeddings; from 0.2 also a stateless "
-        "/v1/responses subset and Anthropic-style /v1/messages) that routes each request to one of the "
+        f"ModelSaar is {LICENSE}-licensed open source ({REPO_URL}). Status: {STATUS}; current release {STABLE_TAG} ({STABLE_RELEASE_URL}), tagged commit {STABLE_COMMIT}, to be installed with the pinned installer, "
+        f"PyPI (`pip install modelsaar=={PYPI_VERSION}` in a virtual environment) or the public container registry; publication of this release to PyPI and the registry is NOT RUN in this repository's evidence. "
+        "It is an OpenAI-compatible HTTP gateway (Chat Completions incl. streaming, /v1/models, /v1/embeddings; from 0.2 also a "
+        "/v1/responses subset, stateless unless the opt-in local response store is enabled, and Anthropic-style /v1/messages) that routes each request to one of the "
         "model deployments you run (Ollama first; any OpenAI-compatible server with declared models) using the request's requirements, verified "
         "capability evidence, locality/privacy policy, health and capacity, and records a decision you can inspect. By default it never downloads models, and it "
-        "never executes a client's tools.",
+        "never executes a client's tools. [claims: H01s, L01, L02, L03, A01, A02, A06, A10s, A15]",
         "",
         f"The source tree this site is built from is version {SOURCE_VERSION}"
         + (f", the current release. Version {SOURCE_MINOR} adds {SOURCE_ADDS}" if SOURCE_IS_RELEASED else f", which adds {SOURCE_ADDS} and is being released; until the release facts above name it, the installer and the package index provide {PYPI_VERSION} without them")
@@ -453,7 +474,8 @@ def llms_txt(site_url: str, pages: list[tuple[str, str, str]]) -> str:
         "",
     ]
     for path, title, desc in pages:
-        lines.append(f"- [{title}]({site_url}{path}): {desc}")
+        claims = LLMS_CLAIMS.get(path)
+        lines.append(f"- [{title}]({site_url}{path}): {desc}" + (f" [claims: {', '.join(claims)}]" if claims else ""))
     lines += [
         "",
         "## Source documentation (authoritative)",

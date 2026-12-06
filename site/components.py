@@ -185,17 +185,21 @@ def cmd(text: str, note: str | None = None, lang: str = "bash", scroll: bool = F
 
 
 def support_matrix(site) -> str:  # type: ignore[no-untyped-def]
-    def badge(ev: str) -> str:
-        parts = [p.strip() for p in ev.split(",")]
+    def badge(row: dict) -> str:
+        parts = [p.strip() for p in row["evidence"].split(",")]
         out = []
         for p in parts:
             cls = {"live": "live", "fixture": "fixture", "docs": "docs", "not-run": "not-run", "owner": "owner"}[p]
-            label = {"live": "live", "fixture": "fixture tests", "docs": "documented", "not-run": "not run", "owner": "owner-reported"}[p]
-            out.append(f'<span class="evidence {cls}">{label}</span>')
+            label = {"live": "live", "fixture": "fixture tests", "docs": "documented", "not-run": "NOT RUN", "owner": "owner-reported"}[p]
+            # A row that names its registry claim (site/claims.json) carries it on the badge, so check_site.py can hold
+            # the badge to the claim's status; a live badge may name its own, version-scoped claim.
+            claim = row.get("live_claim") if p == "live" and row.get("live_claim") else row.get("claim")
+            attr = f' data-claim="{esc(claim)}"' if claim else ""
+            out.append(f'<span class="evidence {cls}"{attr}>{label}</span>')
         return " ".join(out)
 
     rows = "".join(
-        f"<tr><td>{esc(r['kind'])}</td><td>{inline_md(r['item'])}</td><td>{badge(r['evidence'])}</td><td>{inline_md(r['note'])}</td></tr>" for r in facts.SUPPORT
+        f"<tr><td>{esc(r['kind'])}</td><td>{inline_md(r['item'])}</td><td>{badge(r)}</td><td>{inline_md(r['note'])}</td></tr>" for r in facts.SUPPORT
     )
     return f'<div class="table-wrap"><table><thead><tr><th scope="col">area</th><th scope="col">what</th><th scope="col">evidence</th><th scope="col">notes</th></tr></thead><tbody>{rows}</tbody></table></div>'
 

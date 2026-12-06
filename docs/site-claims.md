@@ -48,7 +48,7 @@ They are NOT RUN where no test asserts them.
 
 | id | page and anchor | claim (paraphrased) | status | evidence | note |
 |---|---|---|---|---|---|
-| H01 | `/` #hero-title; `facts.STATUS`, `STABLE_TAG` | Stable release v1.2.0, published on PyPI, GHCR and the installer | NOT RUN | | no evidence of publication in the repo; tag `v1.2.0` exists locally at `2dc41e7`; checking PyPI or GHCR needs network (user decision) |
+| H01 | `/` #hero-title; `facts.STATUS`, `STABLE_TAG` | Stable release v1.2.0, published on PyPI, GHCR and the installer | NOT RUN | | no evidence of publication in the repo; tag `v1.2.0` exists locally at `2dc41e7`; checking PyPI or GHCR needs network (user decision); WO 1.4: the hero no longer states publication; it cites H01s |
 | H02 | `/` #hero-title lede | One local address; each request goes to a model that can do the job | fixture | `tests/test_acceptance.py::test_tool_task_only_routes_to_tool_capable`, `tests/test_acceptance.py::test_image_preserved_and_routed_to_vision` | |
 | H03 | `/` #hero-title lede | You can read the reason for each routing decision | fixture | `tests/test_admin_console.py::test_an_explanation_says_what_each_number_rests_on` | |
 | H04 | `/` #demo | `modelsaar demo` runs simulated models and prints an address, keys and a console page | NOT RUN | | no evidence: no test node exercises `demo` |
@@ -175,7 +175,7 @@ They are NOT RUN where no test asserts them.
 | W27 | #api-title Responses/Messages | Exercised live on 2026-12-05 with plain SDK requests | live | `docs/live-runs/2026-12-05-gx10-0.2.0-canary` | live at 0.2.0 (`31b8dc68`), operator-reported |
 | W28 | #api-title Responses/Messages | On the development gateway both protocols streamed a function call and used the result | live | `docs/live-runs/2026-12-05-gateway-capabilities` | live at development commit `b105a1ac` (before 0.3.0), llama.cpp |
 | W29 | #api-title stored Responses | Off by default (400/501); real caller-scoped state with the opt-in store | fixture | `tests/test_responses_store.py::test_disabled_by_default_everything_stateful_stays_refused`, `tests/test_responses_store.py::test_store_is_caller_scoped_ttl_bound_and_streams_are_stored_complete` | API rows A09s–A13d |
-| W30 | #api-title stored Responses | Live checks created, read, continued and deleted a stored response | NOT RUN | | no version stated; live at 0.2.0: `docs/live-runs/2026-12-05-gateway-capabilities` |
+| W30 | #api-title stored Responses | Live checks created, read, continued and deleted a stored response | NOT RUN | | no version stated; live at 0.2.0: `docs/live-runs/2026-12-05-gateway-capabilities`; WO 1.4: no longer on the page, replaced by W30v |
 | W31 | #api-title decisions, guardrails, OCR, vote, feedback | Supported from 0.2 for deployments with the matching role or capability | fixture | `tests/test_decisions_endpoint.py::test_choice_question_answered_by_explicit_decision_model`, `tests/test_pipelines.py::test_guardrail_verdicts_are_a_separate_object`, `tests/test_pipelines.py::test_ocr_single_image_tasks`, `tests/test_ensembles.py::test_vote_majority_with_every_ballot_visible`, `tests/test_learning.py::test_only_metadata_is_stored_and_http_success_is_not_task_success` | |
 | W32 | #api-title decisions, guardrails, OCR, vote, feedback | Real models exercised OCR, voting and feedback; decisions smoke on 2026-10-28 | live | `docs/live-runs/2026-12-05-gateway-capabilities`, `docs/live-runs/2026-10-28-decision-preview-smoke` | OCR, vote and feedback carry no version on the page; the decisions smoke is dated |
 | W33 | #api-title audio, video, embeddings | Native Ollama image/audio embeddings on qualifying versions; video needs e.g. vLLM | fixture | `tests/test_ollama_native_embed.py::test_measured_version_is_the_gate`, `tests/test_ollama_native_embed.py::test_contract_capability_and_video_gates_hold`, `tests/test_multimodal.py::test_video_embedding_item_through_the_vllm_form` | |
@@ -266,13 +266,13 @@ They are NOT RUN where no test asserts them.
 | id | page and anchor | claim (paraphrased) | status | evidence | note |
 |---|---|---|---|---|---|
 | F01 | facts.py:154 Interface | Chat Completions with SSE, `/v1/models`, `/healthz`, `/readyz` | fixture | `tests/test_acceptance.py::test_streaming_relay_contract`, `tests/test_acceptance.py::test_models_lists_only_advertisable_aliases_and_local_deployments`, `tests/test_acceptance.py::test_auth_required_and_admin_separated` | |
-| FL01 | facts.py:154 "live" badge | Chat Completions verified live | NOT RUN | | no version on the row; live at 0.2.0: `docs/live-runs/2026-12-05-gx10-0.2.0-canary` |
+| FL01 | facts.py:154 "live" badge | Chat Completions verified live | NOT RUN | | no version on the row; live at 0.2.0: `docs/live-runs/2026-12-05-gx10-0.2.0-canary`; WO 1.4: the badge now cites FL01v |
 | F01n | facts.py:154 note | Legacy `/v1/completions` returns an explicit 501 | fixture | `tests/test_acceptance.py::test_unsupported_protocols_are_explicit` | A20 |
 | F02 | facts.py:155 Interface | Responses (stateless) and Messages as fail-closed translations | fixture | `tests/test_protocol_translations.py::test_responses_string_input_returns_a_stateless_response_object`, `tests/test_protocol_translations.py::test_messages_basic_with_x_api_key`, `tests/test_protocol_translations.py::test_messages_fail_closed_before_dispatch` | |
 | FL02 | facts.py:155 note | Live on 2026-12-05 at v0.2.0: plain requests by HTTP and SDKs | live | `docs/live-runs/2026-12-05-gx10-0.2.0-canary` | live at 0.2.0, operator-reported |
 | FL02b | facts.py:155 note | Development gateway streamed a function call and answered from the tool result | live | `docs/live-runs/2026-12-05-gateway-capabilities` | live at `b105a1ac`; the row says "development gateway" without the commit |
 | F03 | facts.py:156 Interface | Stored Responses through the opt-in store | fixture | `tests/test_responses_store.py::test_store_retrieve_continue_and_delete` | |
-| FL03 | facts.py:156 "live" badge | Stored create, retrieve, follow-up and delete passed on a GX10 | NOT RUN | | no version on the row; live at 0.2.0: `docs/live-runs/2026-12-05-gateway-capabilities` (the 0.2.0 canary README lists the store as fixture-only for that run) |
+| FL03 | facts.py:156 "live" badge | Stored create, retrieve, follow-up and delete passed on a GX10 | NOT RUN | | no version on the row; live at 0.2.0: `docs/live-runs/2026-12-05-gateway-capabilities` (the 0.2.0 canary README lists the store as fixture-only for that run); WO 1.4: the badge now cites FL03v |
 | F04 | facts.py:157 Interface | Guardrails, OCR, vote, feedback, audio, inline video, media embeddings | fixture | `tests/test_pipelines.py::test_guardrail_verdicts_are_a_separate_object`, `tests/test_pipelines.py::test_ocr_single_image_tasks`, `tests/test_ensembles.py::test_vote_majority_with_every_ballot_visible`, `tests/test_multimodal.py::test_audio_request_routes_only_to_an_audio_capable_deployment`, `tests/test_multimodal.py::test_image_and_text_items_share_one_deployment_and_one_space` | |
 | FL04 | facts.py:157 "live" badge | GLM-OCR, spoken number, two-model vote, feedback, native embeddings live | NOT RUN | | no version on the row; live at 0.2.0 and development commits: `docs/live-runs/2026-12-05-gateway-capabilities` |
 | F05 | facts.py:158 Interface | `/v1/decisions` and the decision-model classifier (opt-in) | fixture | `tests/test_decisions_endpoint.py::test_choice_question_answered_by_explicit_decision_model`, `tests/test_decision_classifier.py::test_default_mode_is_chat_and_unchanged` | |
@@ -296,8 +296,8 @@ They are NOT RUN where no test asserts them.
 | FL14 | facts.py:169 note | A private runtime test observed memory at two contexts | NOT RUN | | no version on the row; nearest record "Parallel Ollama context": `docs/live-runs/2026-12-05-gateway-capabilities` |
 | F15 | facts.py:170 Behaviour | Opt-in cascades, voting, replica scheduling, learning with holdout, judge | fixture | `tests/test_cascade.py::test_truncated_first_answer_escalates_and_only_the_second_is_returned`, `tests/test_ensembles.py::test_vote_is_bounded_closed_and_needs_real_voters`, `tests/test_replica_scheduling.py::test_off_by_default_and_continuity_is_never_rescheduled`, `tests/test_learning.py::test_build_holdout_gate_activate_changes_ranking_and_rollback_restores_it`, `tests/test_judge.py::test_verdict_parsing_is_strict` | |
 | FL15 | facts.py:170 note | Two-host routing, cascade, vote, judge, feedback activation and rollback ran live | NOT RUN | | no version on the row; live at 0.2.0 and development commits: `docs/live-runs/2026-12-05-gateway-capabilities` |
-| F16 | facts.py:171 Platform | macOS arm64 and Linux x86_64 source install; Linux arm64 installer, upgrade, rollback | NOT RUN | | platform matrix P01–P06: live only at `91f9e6c` and `31b8dc68` (0.2.0); badged "live" without a version |
-| F17 | facts.py:172 Platform | Native Linux, macOS, Windows: installed wheel, upgrade, full suite; native llama.cpp | NOT RUN | | CI-only: ci.yml/os-wheel, ci.yml/os-unit, native-inference.yml/local-chat; badged "fixture, live" (gap P07–P10) |
+| F16 | facts.py:171 Platform | macOS arm64 and Linux x86_64 source install; Linux arm64 installer, upgrade, rollback | NOT RUN | | platform matrix P01–P06: live only at `91f9e6c` and `31b8dc68` (0.2.0); badged "live" without a version; WO 1.4: row replaced by the P01 and P07 rows, badged NOT RUN |
+| F17 | facts.py:172 Platform | Native Linux, macOS, Windows: installed wheel, upgrade, full suite; native llama.cpp | NOT RUN | | CI-only: ci.yml/os-wheel, ci.yml/os-unit, native-inference.yml/local-chat; badged "fixture, live" (gap P07–P10); WO 1.4: row replaced by the P07 and P13 rows, badged NOT RUN |
 | F18 | facts.py:173 Behaviour | Observed latency and wait per candidate; opt-in `prefer`; time budgets | fixture | `tests/test_load_aware_routing.py::test_observe_mode_explains_and_never_changes_the_choice`, `tests/test_load_aware_routing.py::test_wait_budget_bounds_the_queue_wait_exactly`, `tests/test_load_aware_routing.py::test_latency_budget_picks_the_best_ranked_candidate_estimated_to_meet_it` | |
 | FL18 | facts.py:173 note | 0.3.0 returned 503 while the opt-in policy served on the Mac during contention | live | `docs/live-runs/2026-12-05-load-routing` | live at 0.3.0 versus candidate `52e8001` |
 | F19 | facts.py:174 Behaviour | Research intent from the current user message; ranking on imported trials; English only | fixture | `tests/test_research_routing.py::test_explicit_research_or_sourcing_intent_is_recognised`, `tests/test_research_routing.py::test_only_the_current_user_message_counts`, `tests/test_research_routing.py::test_operator_imports_counts_and_checks_what_routing_uses` | |
@@ -417,6 +417,33 @@ They are NOT RUN where no test asserts them.
 | Q04 | platforms.md L43–44, L45–46, L52 | Port-free check, wildcard bind, narrow console code pages, clock tick | fixture | `tests/test_portability.py::test_a_free_port_is_recognised_without_waiting_for_a_refusal`, `tests/test_portability.py::test_neither_a_timeout_nor_a_refusal_proves_the_port_free`, `tests/test_portability.py::test_a_wildcard_bind_address_is_never_used_as_a_destination`, `tests/test_portability.py::test_printing_never_ends_a_command_on_a_narrow_console_code_page`, `tests/test_portability.py::test_the_last_tick_before_a_deadline_counts_as_the_deadline` | fixture on macOS; Windows behaviour is simulated |
 | Q05 | platforms.md L59 | Native inference workflow on Windows x64, macOS arm64, Linux x64 | NOT RUN | | CI-only: native-inference.yml/local-chat |
 | Y01 | `docs/roadmap.md` L3 | "Current release: 1.1.0" | NOT RUN | | wrong: the current release is 1.2.0 (`site/facts.py`, tag `v1.2.0`) |
+
+
+### Supplemental rows (added in WO 1.4; not part of the WO 1.1 inventory)
+
+WO 1.4 added these rows for statements it wrote or found with no WO 1.1 row. Each states its own evidence, which was
+checked in WO 1.4 against the cited test node or live record. A row with none is NOT RUN. `site/claims.json`
+marks them `"origin": "WO 1.4 supplemental"`; every other row is `"origin": "WO 1.1"`.
+
+| id | where | claim | status | evidence | note |
+|---|---|---|---|---|---|
+| H01s | `/` #hero-title status line; `/get-started/` status callout; `facts.STABLE_TAG` | Current release 1.2.0, stated the same way in the package, the site facts, the roadmap and the release notes | fixture | `tests/test_release_facts.py::test_pyproject_version_matches_package_version`, `tests/test_release_facts.py::test_site_pypi_version_matches_the_roadmap_current_release`, `tests/test_release_facts.py::test_release_notes_exist_for_the_site_pypi_version`, `tests/test_release_facts.py::test_site_stable_tag_is_the_pypi_version` | the release's identity only, not its publication (H01) |
+| W30v | #api-title stored Responses | Creating, reading, continuing and deleting a stored response ran live on the 0.2.0 application source | live | `docs/live-runs/2026-12-05-gateway-capabilities` | the versioned wording that replaces W30 on the page |
+| FL01v | facts.py:154 "live" badge | Plain and streamed chat ran live at v0.2.0 | live | `docs/live-runs/2026-12-05-gx10-0.2.0-canary` | the row's note now names the version |
+| FL03v | facts.py:156 "live" badge | Stored create, retrieve, follow-up and delete ran live on the 0.2.0 application source | live | `docs/live-runs/2026-12-05-gateway-capabilities` | the row's note now names the version |
+| Q06 | platforms.md table: home directory | Home is `~/.modelsaar`, on Windows `%USERPROFILE%\.modelsaar`, or `MODELSAAR_HOME` | NOT RUN | | no test asserts the default location |
+| Q07 | platforms.md table: stopping `serve`; `os-wheel` step 4 | Ctrl+C or `SIGTERM`; Ctrl+C, Ctrl+Break or `CTRL_BREAK_EVENT` on Windows | NOT RUN | | CI-only (ci.yml/os-wheel) |
+| Q08 | platforms.md table: running as a service | systemd and launchd examples ship; no Windows unit | NOT RUN | | no test exercises a unit file |
+| Q09 | platforms.md table: container image | On Windows the image runs through Docker Desktop (Linux containers) | NOT RUN | | no run; the images themselves are M11 |
+| Q10 | platforms.md table: isolated code execution | The macOS opt-in native backend and Docker-only isolation on Windows | NOT RUN | | the skip-without-backend rule is fixture (M52); isolation tests were skipped on the macOS run (P03) and Windows has no run |
+| Q11 | platforms.md: line endings | LF checkout via `.gitattributes`; evaluator files pinned by checksum; scripts under bash on Windows | NOT RUN | | no test node |
+| Q12 | platforms.md "What has not been checked" | Other runtime and OS combinations, Windows ACLs and service operation, other platforms, Python 3.11 | NOT RUN | | stated gaps |
+| Q13 | platforms.md table: the Windows column | Windows behaviour of key-file access, port refusal timing, console code pages and the clock | NOT RUN | | no Windows run is recorded (P13–P16); the tests simulate these conditions (Q04) |
+| R02p | `/roadmap/` portable checks | Planned, not built: a portable check of chat, streaming and tool workflows after a model, engine or context change, and real inference coverage per OS published separately from installation checks | NOT RUN | | a plan; nothing built |
+| E01 | docs/protocols.md "What the translations do not establish" | Beyond protocol acceptance (model behaviour, per-client compatibility) nothing is established | NOT RUN | | a stated limit |
+| E02 | docs/clients/hermes.md, openclaw.md, opencode.md | Responses or Messages through each agent client | NOT RUN | | no run with any agent client |
+| E03 | docs/clients/ guides | Client-side settings taken from each client's own documentation (transports, menus, config keys, URL handling) | NOT RUN | | the "docs" evidence kind: documented, not run |
+| E04 | docs/clients/odysseus.md | Model discovery worked unchanged in Odysseus | NOT RUN | | owner-reported; no record under `docs/live-runs/` |
 
 ## Native platform support matrix
 
@@ -539,6 +566,27 @@ Behaviour is read from the handlers in `src/modelsaar/server.py` at `b5fa190`.
 The handler's own 501 message, "The gateway does not emulate stateful protocols" (`server.py` L1740–1741),
 predates the opt-in response store. It is an API-facing sentence, listed in the gaps.
 
+### Supplemental API rows (added in WO 1.4; not part of the WO 1.1 inventory): Conversations
+
+WO 1.1 left the Conversations API out of scope. WO 1.4 added these rows because `docs/protocols.md` states these
+routes. Every fixture row cites the test node that asserts it; the parts no test asserts are separate NOT RUN rows.
+
+| id | route | feature or condition | expected behaviour | fixture evidence | live evidence | status | note |
+|---|---|---|---|---|---|---|---|
+| C00 | `/v1/conversations` | Conversations off (default) | 501 for `POST /v1/conversations` and `GET /v1/conversations/{id}`; `conversation` on `POST /v1/responses` is 400 | `tests/test_conversations.py::test_off_by_default_and_needs_the_response_store` | — | fixture | the test sends POST and GET only |
+| C01 | `POST /v1/conversations` | opt-in | creates it; `{id: conv_…, object: conversation, metadata}` | `tests/test_conversations.py::test_create_append_respond_list_delete` | — | fixture | |
+| C02 | `GET /v1/conversations/{id}` | opt-in | retrieves it; 404 after deletion | `tests/test_conversations.py::test_create_append_respond_list_delete` | — | fixture | |
+| C02u | `POST /v1/conversations/{id}` | opt-in, update `metadata` | updates metadata | — | — | NOT RUN | no test sends it |
+| C02d | `DELETE /v1/conversations/{id}` | opt-in | deletes it with all items | `tests/test_conversations.py::test_create_append_respond_list_delete` | — | fixture | |
+| C03 | `POST /v1/conversations/{id}/items` | opt-in | appends; items get gateway ids | `tests/test_conversations.py::test_create_append_respond_list_delete` | — | fixture | |
+| C03b | `POST /v1/conversations/{id}/items` | more than 20 items in one call | refused | — | — | NOT RUN | no test sends 21 items |
+| C04 | `GET /v1/conversations/{id}/items` | opt-in, pagination | stable cursor pagination in both orders; `limit` outside 1–100 or a bad `order`/`after` is 400 | `tests/test_conversations.py::test_pagination_is_stable_in_both_orders` | — | fixture | |
+| C04d | `GET /v1/conversations/{id}/items` | no `limit` or `order` | defaults `limit` 20, `order` `desc` | — | — | NOT RUN | the default call is asserted only to return all 7 items |
+| C05 | `GET`/`DELETE /v1/conversations/{id}/items/{item_id}` | opt-in | one item; 404 after deletion | `tests/test_conversations.py::test_create_append_respond_list_delete` | — | fixture | |
+| C06 | `POST /v1/responses` | `conversation` with the opt-in Conversations API | stored items replayed before `input`; the turn's input and output appended; `conversation: {id}` in the response | `tests/test_conversations.py::test_create_append_respond_list_delete` | — | fixture | |
+| C07 | `POST /v1/conversations/{id}/items` | items that cannot be replayed | 400 for `reasoning`, `item_reference`, hosted-tool items and `input_file` | `tests/test_conversations.py::test_bounds_and_storable_item_types` | — | fixture | status asserted; the code `unsupported_conversation_item` is not |
+| C08 | `POST /v1/responses` in a conversation | an answer with a `refusal` part | 422 `conversation_output_not_replayable`; nothing stored | `tests/test_conversations.py::test_an_answer_that_cannot_be_replayed_is_not_stored` | — | fixture | |
+
 ### Every API-support sentence, mapped to a row
 
 The required grep and its hits:
@@ -600,10 +648,20 @@ Confirmation of the known state from the WO 0.7 survey:
 
 | status | claim rows | platform rows | API rows | total |
 |---|---|---|---|---|
-| `fixture` | 166 | 2 | 41 | 209 |
-| `live` | 43 | 0 | 0 | 43 |
-| NOT RUN | 115 | 15 | 6 | 136 |
-| total | 324 | 17 | 47 | 388 |
+| `fixture` | 167 | 2 | 51 | 220 |
+| `live` | 46 | 0 | 0 | 46 |
+| NOT RUN | 128 | 15 | 9 | 152 |
+| total | 341 | 17 | 60 | 418 |
+
+Of the 418 rows, 388 are the WO 1.1 inventory, unchanged in size. The other 30 are supplemental rows added in
+WO 1.4, kept in the two "Supplemental" subsections and marked `"origin": "WO 1.4 supplemental"` in
+`site/claims.json` (`tests/test_site_claims.py` checks both):
+* four for the versioned wording WO 1.4 put on the site (H01s fixture; W30v, FL01v and FL03v live); the WO 1.1
+  rows they replace (H01, W30, FL01, FL03) stay, NOT RUN, with a note;
+* thirteen API rows for the Conversations routes (C00–C08: ten fixture, three NOT RUN), which WO 1.1 left out
+  of scope;
+* thirteen NOT RUN rows for statements that had no row: Q06–Q13 (`docs/platforms.md`), R02p (a roadmap plan),
+  E01–E04 (protocol and client docs).
 
 NOT RUN by note: 40 rows CI-only; 96 no evidence, older-version or unversioned live evidence, or stale.
 
@@ -641,6 +699,54 @@ NOT RUN by note: 40 rows CI-only; 96 no evidence, older-version or unversioned l
 | API: route × method rows without an assertion | A19, A18g, A12d, A21 | `docs/protocols.md:36–37, 174`, `docs/clients/sdk-protocols.md:44`, `/how-it-works/` #api-title | no test sends these methods | add a fixture assertion or leave unstated |
 | API: `json_schema` refusal when no deployment is verified | A05n | no site sentence states this 422; it was part of the old inventory row A05 (handler behaviour only) | the cited test asserts routing to the verified deployment, not the refusal | add a fixture before any copy states the refusal |
 | API: successful `input_image` over Responses | A08p | `/how-it-works/` #api-title and `site/facts.py:155` ("image input over these translations remains fixture-tested") | only the non-vision 422 is asserted (A08n) | add a positive fixture or narrow the wording to Messages |
+
+### WO 1.4: completed and open
+
+The table above is the WO 1.1 gap list, kept as written. This section says which of those gaps WO 1.4 closed
+and which it leaves open.
+
+**Completed in WO 1.4** (each enforced by a test in `tests/test_site_stale_phrases.py`,
+`tests/test_site_claims.py` or `tests/test_claim_coverage.py`):
+
+* **Status banner.** No site source contains it; the launch drafts mention the old status only on lines dated
+  "At the time of writing (October 2026)".
+* **Release status.** The hero and the get-started callout cite H01s (the release's identity, fixture).
+  Publication is labelled NOT RUN (H01, G01, G03; llms.txt L01).
+* **Platform statements.** Every platform statement in `site/content/*.html` sits in an element with a claim.
+  So does every `site/facts.py` platform row (P03 fixture; P01, P07, P13, F21 NOT RUN). Every OS mention and
+  both tables in `docs/platforms.md` carry a claim comment, with no badge or status above its row. Windows is
+  NOT RUN everywhere, with the CI note.
+* **API statements.** Every Chat Completions, Responses, Messages and Conversations mention carries a claim
+  reference: the site pages, the README, `docs/protocols.md`, `docs/clients/`, llms.txt (static and
+  generated, as `[claims: …]`) and the API rows of `site/facts.py`. A Markdown or llms.txt statement that
+  cites a NOT RUN row says "NOT RUN" in its own text.
+* **API gaps.** G-API-1, G-API-2 and G-API-3 are corrected with version scoping. A 501 is stated only for named
+  sub-routes, each a passing fixture row (A12g, A14c, A14i, A17, A18, A20, C00; D05 for the decision backend).
+  DELETE with the store off (A12d) and the GET forms (A18g, A19) are stated as NOT RUN.
+* **Live badges on the API rows.** FL01 and FL03 are versioned (FL01v, FL03v).
+* **Supplemental rows kept apart.** The 30 rows WO 1.4 added sit in the two "Supplemental" subsections, not in
+  the WO 1.1 tables, and `site/claims.json` records their origin. Each cites the test node or live record it
+  rests on, or is NOT RUN. None is presented as a WO 1.1 row.
+
+**Open after WO 1.4** (not done; listed so they are not read as handled):
+
+* **G-API-4.** The `server.py` 501 message "does not emulate stateful protocols" is a code string and needs
+  a code order.
+* **Live badges without a version on other rows.** FL04, FL06–FL08, FL10, FL12–FL15, I09, I11, I13, M24L, M26,
+  M30L, M32L–M34L, M49 and M55L stay NOT RUN in the registry. Only FL01 and FL03 were versioned.
+* **Every other NOT RUN row in the gap table** keeps its status: publication, the demo, anecdotes,
+  disclaimers, telemetry, CI-only installer and console claims, dependency claims and site hosting. WO 1.4
+  labels them where they appear on the four pages it edited and in the platform and API statements. It
+  produced no new evidence for them.
+* **Sentences WO 1.4 did not change.** Every factual sentence WO 1.4 changed in the site, docs and launch
+  sources names a registry row. A sentence it did not change is tagged only where it shares a line with an edit
+  and an exact row exists. `tests/test_claim_coverage.py` enforces API and platform mentions, `SUPPORT` notes and
+  current-release lines in the launch drafts. It cannot enforce the changed-sentence rule itself: "changed" is
+  relative to a commit, so that rule is not a stable test.
+* **Dated history in the launch drafts.** Lines dated "At the time of writing (October 2026)" describe the past
+  and cite no row. Where such a line also states the current release, it cites H01s.
+* **Built output.** `site/build.py` and `site/check_site.py` are NOT RUN: the `markdown` package is not
+  installed.
 
 ## Limitations of this inventory
 

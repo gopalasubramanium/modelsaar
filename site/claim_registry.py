@@ -99,7 +99,7 @@ class _ClaimScan(HTMLParser):
         )
         idx = None
         if "data-claim" in a:
-            self.found.append({"id": (a.get("data-claim") or "").strip(), "tag": tag, "text": "", "hidden": self._hidden() or hides})
+            self.found.append({"id": (a.get("data-claim") or "").strip(), "tag": tag, "text": "", "hidden": self._hidden() or hides, "class": a.get("class") or ""})
             idx = len(self.found) - 1
         if tag in self._VOID:
             return
@@ -108,7 +108,7 @@ class _ClaimScan(HTMLParser):
     def handle_startendtag(self, tag, attrs):  # type: ignore[no-untyped-def]
         a = dict(attrs)
         if "data-claim" in a:
-            self.found.append({"id": (a.get("data-claim") or "").strip(), "tag": tag, "text": "", "hidden": self._hidden()})
+            self.found.append({"id": (a.get("data-claim") or "").strip(), "tag": tag, "text": "", "hidden": self._hidden(), "class": a.get("class") or ""})
 
     def handle_endtag(self, tag):  # type: ignore[no-untyped-def]
         for k in range(len(self._stack) - 1, -1, -1):
@@ -132,8 +132,14 @@ def page_claims(html_text: str) -> list[dict]:
     return scan.found
 
 
+# An evidence badge (class "evidence live" or "evidence fixture", as rendered by components.support_matrix) states a
+# status; it may not state more than the registry entry it names.
+_BADGE_STATUS = {"live": "live", "fixture": "fixture"}
+
+
 def validate_pages(pages: dict[str, str], claims: list[dict]) -> list[str]:
-    """Problems with claim references in pages: unknown ids, and NOT RUN claims shown without a visible label."""
+    """Problems with claim references in pages: unknown ids, NOT RUN claims shown without a visible label, and
+    evidence badges that state a higher status than their registry entry."""
     known = by_id(claims)
     errors: list[str] = []
     for name, text in sorted(pages.items()):
@@ -145,6 +151,11 @@ def validate_pages(pages: dict[str, str], claims: list[dict]) -> list[str]:
                 continue
             if entry.get("status") == NOT_RUN and not el["hidden"] and NOT_RUN not in re.sub(r"\s+", " ", el["text"]):
                 errors.append(f'{name}: data-claim="{cid}" is NOT RUN but the element shows no visible "NOT RUN" label')
+            classes = el.get("class", "").split()
+            if "evidence" in classes:
+                for cls, shown in _BADGE_STATUS.items():
+                    if cls in classes and entry.get("status") != shown:
+                        errors.append(f'{name}: data-claim="{cid}" is shown as {shown} but its registry status is {entry.get("status")}')
     return errors
 
 

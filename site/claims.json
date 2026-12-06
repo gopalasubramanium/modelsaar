@@ -9,6 +9,7 @@
   {
    "id": "H01",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/"
    ],
@@ -21,6 +22,7 @@
   {
    "id": "H02",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/"
    ],
@@ -36,6 +38,7 @@
   {
    "id": "H03",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/"
    ],
@@ -50,6 +53,7 @@
   {
    "id": "H04",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/"
    ],
@@ -62,6 +66,7 @@
   {
    "id": "H05",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/"
    ],
@@ -77,6 +82,7 @@
   {
    "id": "H06",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/"
    ],
@@ -89,6 +95,7 @@
   {
    "id": "H07",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/"
    ],
@@ -104,6 +111,7 @@
   {
    "id": "H08",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/"
    ],
@@ -116,6 +124,7 @@
   {
    "id": "H09",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/"
    ],
@@ -128,6 +137,7 @@
   {
    "id": "H10",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/"
    ],
@@ -140,6 +150,7 @@
   {
    "id": "H11",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/"
    ],
@@ -155,6 +166,7 @@
   {
    "id": "H12",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/"
    ],
@@ -172,6 +184,7 @@
   {
    "id": "H13",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/"
    ],
@@ -187,6 +200,7 @@
   {
    "id": "H14",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/"
    ],
@@ -203,6 +217,7 @@
   {
    "id": "H15",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/"
    ],
@@ -218,6 +233,7 @@
   {
    "id": "H16",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/"
    ],
@@ -232,6 +248,7 @@
   {
    "id": "H17",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/"
    ],
@@ -248,6 +265,7 @@
   {
    "id": "H18",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/"
    ],
@@ -263,6 +281,7 @@
   {
    "id": "H19",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/"
    ],
@@ -279,6 +298,7 @@
   {
    "id": "H20",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/"
    ],
@@ -295,6 +315,7 @@
   {
    "id": "H21",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/"
    ],
@@ -307,6 +328,7 @@
   {
    "id": "H22",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/"
    ],
@@ -321,6 +343,7 @@
   {
    "id": "H23",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/"
    ],
@@ -333,6 +356,7 @@
   {
    "id": "H24",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/"
    ],
@@ -345,6 +369,7 @@
   {
    "id": "H25",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/"
    ],
@@ -357,6 +382,7 @@
   {
    "id": "H26",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/"
    ],
@@ -372,6 +398,7 @@
   {
    "id": "H27",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/"
    ],
@@ -384,6 +411,7 @@
   {
    "id": "H28",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/"
    ],
@@ -399,6 +427,7 @@
   {
    "id": "H29",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/"
    ],
@@ -413,6 +442,7 @@
   {
    "id": "H30",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/"
    ],
@@ -425,6 +455,7 @@
   {
    "id": "H31",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/"
    ],
@@ -440,6 +471,7 @@
   {
    "id": "H32",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/"
    ],
@@ -454,6 +486,7 @@
   {
    "id": "H32b",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/"
    ],
@@ -466,6 +499,7 @@
   {
    "id": "H33",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/"
    ],
@@ -481,6 +515,7 @@
   {
    "id": "H34",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/"
    ],
@@ -497,6 +532,7 @@
   {
    "id": "H35",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/"
    ],
@@ -513,6 +549,7 @@
   {
    "id": "H36",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/"
    ],
@@ -530,6 +567,7 @@
   {
    "id": "H37",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/"
    ],
@@ -542,6 +580,7 @@
   {
    "id": "H38",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/"
    ],
@@ -554,6 +593,7 @@
   {
    "id": "H39",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/"
    ],
@@ -568,6 +608,7 @@
   {
    "id": "H40",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/"
    ],
@@ -583,6 +624,7 @@
   {
    "id": "H41",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/"
    ],
@@ -597,6 +639,7 @@
   {
    "id": "H42",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/"
    ],
@@ -611,6 +654,7 @@
   {
    "id": "H43",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/"
    ],
@@ -626,6 +670,7 @@
   {
    "id": "H44",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/"
    ],
@@ -641,6 +686,7 @@
   {
    "id": "H45",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/"
    ],
@@ -656,6 +702,7 @@
   {
    "id": "H46",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/"
    ],
@@ -670,6 +717,7 @@
   {
    "id": "H47",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/"
    ],
@@ -685,6 +733,7 @@
   {
    "id": "H48",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/"
    ],
@@ -699,6 +748,7 @@
   {
    "id": "H49",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/"
    ],
@@ -711,6 +761,7 @@
   {
    "id": "H50",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/"
    ],
@@ -727,6 +778,7 @@
   {
    "id": "H51",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/"
    ],
@@ -739,6 +791,7 @@
   {
    "id": "H52",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/"
    ],
@@ -755,6 +808,7 @@
   {
    "id": "H53",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/"
    ],
@@ -769,6 +823,7 @@
   {
    "id": "G01",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/get-started/"
    ],
@@ -781,6 +836,7 @@
   {
    "id": "G02",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/get-started/"
    ],
@@ -793,6 +849,7 @@
   {
    "id": "G03",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/get-started/"
    ],
@@ -805,6 +862,7 @@
   {
    "id": "G04",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/get-started/"
    ],
@@ -817,6 +875,7 @@
   {
    "id": "G05",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/get-started/"
    ],
@@ -832,6 +891,7 @@
   {
    "id": "G06",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/get-started/"
    ],
@@ -844,6 +904,7 @@
   {
    "id": "G07",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/get-started/"
    ],
@@ -856,6 +917,7 @@
   {
    "id": "G08",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/get-started/"
    ],
@@ -868,6 +930,7 @@
   {
    "id": "G09",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/get-started/"
    ],
@@ -880,6 +943,7 @@
   {
    "id": "G10",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/get-started/"
    ],
@@ -892,6 +956,7 @@
   {
    "id": "G11",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/get-started/"
    ],
@@ -904,6 +969,7 @@
   {
    "id": "G12",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/get-started/"
    ],
@@ -916,6 +982,7 @@
   {
    "id": "G13",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/get-started/"
    ],
@@ -930,6 +997,7 @@
   {
    "id": "G14",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/get-started/"
    ],
@@ -944,6 +1012,7 @@
   {
    "id": "G14b",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/get-started/"
    ],
@@ -956,6 +1025,7 @@
   {
    "id": "G15",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/get-started/"
    ],
@@ -970,6 +1040,7 @@
   {
    "id": "G15b",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/get-started/"
    ],
@@ -982,6 +1053,7 @@
   {
    "id": "G16",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/get-started/"
    ],
@@ -998,6 +1070,7 @@
   {
    "id": "G17",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/get-started/"
    ],
@@ -1013,6 +1086,7 @@
   {
    "id": "G18",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/get-started/"
    ],
@@ -1025,6 +1099,7 @@
   {
    "id": "G19",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/get-started/"
    ],
@@ -1041,6 +1116,7 @@
   {
    "id": "G20",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/get-started/"
    ],
@@ -1056,6 +1132,7 @@
   {
    "id": "G21",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/get-started/"
    ],
@@ -1071,6 +1148,7 @@
   {
    "id": "G22",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/get-started/"
    ],
@@ -1085,6 +1163,7 @@
   {
    "id": "G23",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/get-started/"
    ],
@@ -1097,6 +1176,7 @@
   {
    "id": "G24",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/get-started/"
    ],
@@ -1109,6 +1189,7 @@
   {
    "id": "G25",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/get-started/"
    ],
@@ -1121,6 +1202,7 @@
   {
    "id": "G26",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/get-started/"
    ],
@@ -1135,6 +1217,7 @@
   {
    "id": "G27",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/get-started/"
    ],
@@ -1149,6 +1232,7 @@
   {
    "id": "G28",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/get-started/"
    ],
@@ -1161,6 +1245,7 @@
   {
    "id": "G29",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/get-started/"
    ],
@@ -1175,6 +1260,7 @@
   {
    "id": "G30",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/get-started/"
    ],
@@ -1189,6 +1275,7 @@
   {
    "id": "G31",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/get-started/"
    ],
@@ -1201,6 +1288,7 @@
   {
    "id": "W01",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/how-it-works/"
    ],
@@ -1216,6 +1304,7 @@
   {
    "id": "W02",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/how-it-works/"
    ],
@@ -1230,6 +1319,7 @@
   {
    "id": "W03",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/how-it-works/"
    ],
@@ -1247,6 +1337,7 @@
   {
    "id": "W04",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/how-it-works/"
    ],
@@ -1262,6 +1353,7 @@
   {
    "id": "W05",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/how-it-works/"
    ],
@@ -1274,6 +1366,7 @@
   {
    "id": "W06",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/how-it-works/"
    ],
@@ -1289,6 +1382,7 @@
   {
    "id": "W07",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/how-it-works/"
    ],
@@ -1304,6 +1398,7 @@
   {
    "id": "W08",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/how-it-works/"
    ],
@@ -1318,6 +1413,7 @@
   {
    "id": "W09",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/how-it-works/"
    ],
@@ -1333,6 +1429,7 @@
   {
    "id": "W10",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/how-it-works/"
    ],
@@ -1349,6 +1446,7 @@
   {
    "id": "W11",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/how-it-works/"
    ],
@@ -1366,6 +1464,7 @@
   {
    "id": "W12",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/how-it-works/"
    ],
@@ -1380,6 +1479,7 @@
   {
    "id": "W13",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/how-it-works/"
    ],
@@ -1395,6 +1495,7 @@
   {
    "id": "W14",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/how-it-works/"
    ],
@@ -1411,6 +1512,7 @@
   {
    "id": "W15",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/how-it-works/"
    ],
@@ -1426,6 +1528,7 @@
   {
    "id": "W16",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/how-it-works/"
    ],
@@ -1444,6 +1547,7 @@
   {
    "id": "W17",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/how-it-works/"
    ],
@@ -1461,6 +1565,7 @@
   {
    "id": "W18",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/how-it-works/"
    ],
@@ -1476,6 +1581,7 @@
   {
    "id": "W19",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/how-it-works/"
    ],
@@ -1491,6 +1597,7 @@
   {
    "id": "W20",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/how-it-works/"
    ],
@@ -1508,6 +1615,7 @@
   {
    "id": "W21",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/how-it-works/"
    ],
@@ -1523,6 +1631,7 @@
   {
    "id": "W22",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/how-it-works/"
    ],
@@ -1535,6 +1644,7 @@
   {
    "id": "W23",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/how-it-works/"
    ],
@@ -1549,6 +1659,7 @@
   {
    "id": "W24",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/how-it-works/"
    ],
@@ -1563,6 +1674,7 @@
   {
    "id": "W24b",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/how-it-works/"
    ],
@@ -1575,6 +1687,7 @@
   {
    "id": "W25",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/how-it-works/"
    ],
@@ -1589,6 +1702,7 @@
   {
    "id": "W26",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/how-it-works/"
    ],
@@ -1605,6 +1719,7 @@
   {
    "id": "W27",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/how-it-works/"
    ],
@@ -1619,6 +1734,7 @@
   {
    "id": "W28",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/how-it-works/"
    ],
@@ -1633,6 +1749,7 @@
   {
    "id": "W29",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/how-it-works/"
    ],
@@ -1648,6 +1765,7 @@
   {
    "id": "W30",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/how-it-works/"
    ],
@@ -1660,6 +1778,7 @@
   {
    "id": "W31",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/how-it-works/"
    ],
@@ -1678,6 +1797,7 @@
   {
    "id": "W32",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/how-it-works/"
    ],
@@ -1693,6 +1813,7 @@
   {
    "id": "W33",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/how-it-works/"
    ],
@@ -1709,6 +1830,7 @@
   {
    "id": "W34",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/how-it-works/"
    ],
@@ -1724,6 +1846,7 @@
   {
    "id": "W35",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/how-it-works/"
    ],
@@ -1736,6 +1859,7 @@
   {
    "id": "W36",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/how-it-works/"
    ],
@@ -1753,6 +1877,7 @@
   {
    "id": "W37",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/how-it-works/"
    ],
@@ -1768,6 +1893,7 @@
   {
    "id": "W38",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/how-it-works/"
    ],
@@ -1785,6 +1911,7 @@
   {
    "id": "I01",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/integrations/"
    ],
@@ -1797,6 +1924,7 @@
   {
    "id": "I02",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/integrations/"
    ],
@@ -1811,6 +1939,7 @@
   {
    "id": "I03",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/integrations/"
    ],
@@ -1823,6 +1952,7 @@
   {
    "id": "I04",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/integrations/"
    ],
@@ -1837,6 +1967,7 @@
   {
    "id": "I05",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/integrations/"
    ],
@@ -1853,6 +1984,7 @@
   {
    "id": "I06",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/integrations/"
    ],
@@ -1870,6 +2002,7 @@
   {
    "id": "I07",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/integrations/"
    ],
@@ -1884,6 +2017,7 @@
   {
    "id": "I08",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/integrations/"
    ],
@@ -1900,6 +2034,7 @@
   {
    "id": "I09",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/integrations/"
    ],
@@ -1912,6 +2047,7 @@
   {
    "id": "I10",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/integrations/"
    ],
@@ -1928,6 +2064,7 @@
   {
    "id": "I11",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/integrations/"
    ],
@@ -1940,6 +2077,7 @@
   {
    "id": "I12",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/integrations/"
    ],
@@ -1954,6 +2092,7 @@
   {
    "id": "I13",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/integrations/"
    ],
@@ -1966,6 +2105,7 @@
   {
    "id": "I14",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/integrations/"
    ],
@@ -1981,6 +2121,7 @@
   {
    "id": "I15",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/integrations/"
    ],
@@ -1996,6 +2137,7 @@
   {
    "id": "I16",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/integrations/"
    ],
@@ -2010,6 +2152,7 @@
   {
    "id": "B01",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/benchmarks/"
    ],
@@ -2026,6 +2169,7 @@
   {
    "id": "B02",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/benchmarks/"
    ],
@@ -2040,6 +2184,7 @@
   {
    "id": "B03",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/benchmarks/"
    ],
@@ -2054,6 +2199,7 @@
   {
    "id": "B04",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/benchmarks/"
    ],
@@ -2068,6 +2214,7 @@
   {
    "id": "B05",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/benchmarks/"
    ],
@@ -2082,6 +2229,7 @@
   {
    "id": "B06",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/benchmarks/"
    ],
@@ -2096,6 +2244,7 @@
   {
    "id": "B07",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/benchmarks/"
    ],
@@ -2110,6 +2259,7 @@
   {
    "id": "B08",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/benchmarks/"
    ],
@@ -2126,6 +2276,7 @@
   {
    "id": "B09",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/benchmarks/"
    ],
@@ -2140,6 +2291,7 @@
   {
    "id": "B10",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/benchmarks/"
    ],
@@ -2154,6 +2306,7 @@
   {
    "id": "B11",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/benchmarks/"
    ],
@@ -2170,6 +2323,7 @@
   {
    "id": "B12",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/benchmarks/"
    ],
@@ -2185,6 +2339,7 @@
   {
    "id": "B13",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/benchmarks/"
    ],
@@ -2199,6 +2354,7 @@
   {
    "id": "V01",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/privacy/"
    ],
@@ -2214,6 +2370,7 @@
   {
    "id": "V02",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/privacy/"
    ],
@@ -2229,6 +2386,7 @@
   {
    "id": "V03",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/privacy/"
    ],
@@ -2243,6 +2401,7 @@
   {
    "id": "V04",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/privacy/"
    ],
@@ -2258,6 +2417,7 @@
   {
    "id": "V05",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/privacy/"
    ],
@@ -2274,6 +2434,7 @@
   {
    "id": "V06",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/privacy/"
    ],
@@ -2289,6 +2450,7 @@
   {
    "id": "V07",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/privacy/"
    ],
@@ -2305,6 +2467,7 @@
   {
    "id": "V08",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/privacy/"
    ],
@@ -2319,6 +2482,7 @@
   {
    "id": "V09",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/privacy/"
    ],
@@ -2331,6 +2495,7 @@
   {
    "id": "V10",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/privacy/"
    ],
@@ -2343,6 +2508,7 @@
   {
    "id": "V11",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/privacy/"
    ],
@@ -2355,6 +2521,7 @@
   {
    "id": "V12",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/privacy/"
    ],
@@ -2367,6 +2534,7 @@
   {
    "id": "R01",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/roadmap/"
    ],
@@ -2382,6 +2550,7 @@
   {
    "id": "D01",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/preview/decision-models/"
    ],
@@ -2397,6 +2566,7 @@
   {
    "id": "D02",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/preview/decision-models/"
    ],
@@ -2411,6 +2581,7 @@
   {
    "id": "D03",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/preview/decision-models/"
    ],
@@ -2427,6 +2598,7 @@
   {
    "id": "D04",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/preview/decision-models/"
    ],
@@ -2443,6 +2615,7 @@
   {
    "id": "D05",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/preview/decision-models/"
    ],
@@ -2458,6 +2631,7 @@
   {
    "id": "D06",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/preview/decision-models/"
    ],
@@ -2476,6 +2650,7 @@
   {
    "id": "D07",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/preview/decision-models/"
    ],
@@ -2490,6 +2665,7 @@
   {
    "id": "D08",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/preview/decision-models/"
    ],
@@ -2502,6 +2678,7 @@
   {
    "id": "D09",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/preview/decision-models/"
    ],
@@ -2516,6 +2693,7 @@
   {
    "id": "D10",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/preview/decision-models/"
    ],
@@ -2528,6 +2706,7 @@
   {
    "id": "D11",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/preview/decision-models/"
    ],
@@ -2542,6 +2721,7 @@
   {
    "id": "D12",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/preview/decision-models/"
    ],
@@ -2556,6 +2736,7 @@
   {
    "id": "D13",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/preview/decision-models/"
    ],
@@ -2568,6 +2749,7 @@
   {
    "id": "X01",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/docs/"
    ],
@@ -2583,6 +2765,7 @@
   {
    "id": "F01",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/",
     "/integrations/"
@@ -2600,6 +2783,7 @@
   {
    "id": "FL01",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/",
     "/integrations/"
@@ -2613,6 +2797,7 @@
   {
    "id": "F01n",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/",
     "/integrations/"
@@ -2628,6 +2813,7 @@
   {
    "id": "F02",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/",
     "/integrations/"
@@ -2645,6 +2831,7 @@
   {
    "id": "FL02",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/",
     "/integrations/"
@@ -2660,6 +2847,7 @@
   {
    "id": "FL02b",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/",
     "/integrations/"
@@ -2675,6 +2863,7 @@
   {
    "id": "F03",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/",
     "/integrations/"
@@ -2690,6 +2879,7 @@
   {
    "id": "FL03",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/",
     "/integrations/"
@@ -2703,6 +2893,7 @@
   {
    "id": "F04",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/",
     "/integrations/"
@@ -2722,6 +2913,7 @@
   {
    "id": "FL04",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/",
     "/integrations/"
@@ -2735,6 +2927,7 @@
   {
    "id": "F05",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/",
     "/integrations/"
@@ -2751,6 +2944,7 @@
   {
    "id": "FL05",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/",
     "/integrations/"
@@ -2766,6 +2960,7 @@
   {
    "id": "F06",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/",
     "/integrations/"
@@ -2782,6 +2977,7 @@
   {
    "id": "FL06",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/",
     "/integrations/"
@@ -2795,6 +2991,7 @@
   {
    "id": "F07",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/",
     "/integrations/"
@@ -2811,6 +3008,7 @@
   {
    "id": "FL07",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/",
     "/integrations/"
@@ -2824,6 +3022,7 @@
   {
    "id": "F08",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/",
     "/integrations/"
@@ -2840,6 +3039,7 @@
   {
    "id": "FL08",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/",
     "/integrations/"
@@ -2853,6 +3053,7 @@
   {
    "id": "F09",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/",
     "/integrations/"
@@ -2868,6 +3069,7 @@
   {
    "id": "FL09",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/",
     "/integrations/"
@@ -2881,6 +3083,7 @@
   {
    "id": "FL10",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/",
     "/integrations/"
@@ -2894,6 +3097,7 @@
   {
    "id": "F11",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/",
     "/integrations/"
@@ -2910,6 +3114,7 @@
   {
    "id": "FL11",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/",
     "/integrations/"
@@ -2923,6 +3128,7 @@
   {
    "id": "F12",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/",
     "/integrations/"
@@ -2939,6 +3145,7 @@
   {
    "id": "FL12",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/",
     "/integrations/"
@@ -2952,6 +3159,7 @@
   {
    "id": "F13",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/",
     "/integrations/"
@@ -2970,6 +3178,7 @@
   {
    "id": "FL13",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/",
     "/integrations/"
@@ -2983,6 +3192,7 @@
   {
    "id": "F14",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/",
     "/integrations/"
@@ -3001,6 +3211,7 @@
   {
    "id": "FL14",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/",
     "/integrations/"
@@ -3014,6 +3225,7 @@
   {
    "id": "F15",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/",
     "/integrations/"
@@ -3033,6 +3245,7 @@
   {
    "id": "FL15",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/",
     "/integrations/"
@@ -3046,6 +3259,7 @@
   {
    "id": "F16",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/",
     "/integrations/"
@@ -3059,6 +3273,7 @@
   {
    "id": "F17",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/",
     "/integrations/"
@@ -3072,6 +3287,7 @@
   {
    "id": "F18",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/",
     "/integrations/"
@@ -3089,6 +3305,7 @@
   {
    "id": "FL18",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/",
     "/integrations/"
@@ -3104,6 +3321,7 @@
   {
    "id": "F19",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/",
     "/integrations/"
@@ -3121,6 +3339,7 @@
   {
    "id": "FL19",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/",
     "/integrations/"
@@ -3134,6 +3353,7 @@
   {
    "id": "F20",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/",
     "/integrations/"
@@ -3151,6 +3371,7 @@
   {
    "id": "F20n",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/",
     "/integrations/"
@@ -3164,6 +3385,7 @@
   {
    "id": "F21",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/",
     "/integrations/"
@@ -3177,6 +3399,7 @@
   {
    "id": "M01",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3192,6 +3415,7 @@
   {
    "id": "M02",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3204,6 +3428,7 @@
   {
    "id": "M03",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3216,6 +3441,7 @@
   {
    "id": "M04",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3230,6 +3456,7 @@
   {
    "id": "M05",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3247,6 +3474,7 @@
   {
    "id": "M06",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3259,6 +3487,7 @@
   {
    "id": "M07",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3273,6 +3502,7 @@
   {
    "id": "M08",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3288,6 +3518,7 @@
   {
    "id": "M09",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3300,6 +3531,7 @@
   {
    "id": "M10",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3317,6 +3549,7 @@
   {
    "id": "M11",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3329,6 +3562,7 @@
   {
    "id": "M12",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3343,6 +3577,7 @@
   {
    "id": "M13",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3355,6 +3590,7 @@
   {
    "id": "M14",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3367,6 +3603,7 @@
   {
    "id": "M15",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3379,6 +3616,7 @@
   {
    "id": "M16",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3393,6 +3631,7 @@
   {
    "id": "M17",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3409,6 +3648,7 @@
   {
    "id": "M18",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3424,6 +3664,7 @@
   {
    "id": "M19",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3440,6 +3681,7 @@
   {
    "id": "M20",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3452,6 +3694,7 @@
   {
    "id": "M21",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3468,6 +3711,7 @@
   {
    "id": "M22",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3482,6 +3726,7 @@
   {
    "id": "M22L",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3496,6 +3741,7 @@
   {
    "id": "M23",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3511,6 +3757,7 @@
   {
    "id": "M23L",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3525,6 +3772,7 @@
   {
    "id": "M24",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3539,6 +3787,7 @@
   {
    "id": "M24L",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3551,6 +3800,7 @@
   {
    "id": "M25",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3569,6 +3819,7 @@
   {
    "id": "M26",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3581,6 +3832,7 @@
   {
    "id": "M27",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3595,6 +3847,7 @@
   {
    "id": "M28",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3609,6 +3862,7 @@
   {
    "id": "M28b",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3621,6 +3875,7 @@
   {
    "id": "M29",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3636,6 +3891,7 @@
   {
    "id": "M29S",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3650,6 +3906,7 @@
   {
    "id": "M29L",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3664,6 +3921,7 @@
   {
    "id": "M30",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3678,6 +3936,7 @@
   {
    "id": "M30L",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3690,6 +3949,7 @@
   {
    "id": "M31",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3707,6 +3967,7 @@
   {
    "id": "M31L",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3719,6 +3980,7 @@
   {
    "id": "M32",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3735,6 +3997,7 @@
   {
    "id": "M32L",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3747,6 +4010,7 @@
   {
    "id": "M33",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3762,6 +4026,7 @@
   {
    "id": "M33L",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3774,6 +4039,7 @@
   {
    "id": "M34",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3789,6 +4055,7 @@
   {
    "id": "M34L",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3801,6 +4068,7 @@
   {
    "id": "M35",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3817,6 +4085,7 @@
   {
    "id": "M35L",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3829,6 +4098,7 @@
   {
    "id": "M36",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3843,6 +4113,7 @@
   {
    "id": "M37",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3855,6 +4126,7 @@
   {
    "id": "M38",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3869,6 +4141,7 @@
   {
    "id": "M38L",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3881,6 +4154,7 @@
   {
    "id": "M39",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3895,6 +4169,7 @@
   {
    "id": "M39S",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3907,6 +4182,7 @@
   {
    "id": "M40",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3922,6 +4198,7 @@
   {
    "id": "M41",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3938,6 +4215,7 @@
   {
    "id": "M42",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3954,6 +4232,7 @@
   {
    "id": "M42L",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3968,6 +4247,7 @@
   {
    "id": "M43",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3983,6 +4263,7 @@
   {
    "id": "M44",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -3999,6 +4280,7 @@
   {
    "id": "M45",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -4014,6 +4296,7 @@
   {
    "id": "M46",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -4030,6 +4313,7 @@
   {
    "id": "M47",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -4042,6 +4326,7 @@
   {
    "id": "M48",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -4054,6 +4339,7 @@
   {
    "id": "M49",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -4066,6 +4352,7 @@
   {
    "id": "M50",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -4081,6 +4368,7 @@
   {
    "id": "M51",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -4096,6 +4384,7 @@
   {
    "id": "M52",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -4111,6 +4400,7 @@
   {
    "id": "M53",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -4126,6 +4416,7 @@
   {
    "id": "M54",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -4145,6 +4436,7 @@
   {
    "id": "M54b",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -4157,6 +4449,7 @@
   {
    "id": "M55",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -4174,6 +4467,7 @@
   {
    "id": "M55L",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -4186,6 +4480,7 @@
   {
    "id": "M56",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -4201,6 +4496,7 @@
   {
    "id": "M57",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -4219,6 +4515,7 @@
   {
    "id": "M57b",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -4231,6 +4528,7 @@
   {
    "id": "M58",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -4243,6 +4541,7 @@
   {
    "id": "M59",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "README.md"
    ],
@@ -4258,6 +4557,7 @@
   {
    "id": "L01",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/llms.txt"
    ],
@@ -4270,6 +4570,7 @@
   {
    "id": "L02",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/llms.txt"
    ],
@@ -4287,6 +4588,7 @@
   {
    "id": "L03",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/llms.txt"
    ],
@@ -4301,6 +4603,7 @@
   {
    "id": "L04",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/llms.txt"
    ],
@@ -4317,6 +4620,7 @@
   {
    "id": "L05",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/llms.txt"
    ],
@@ -4329,6 +4633,7 @@
   {
    "id": "L06",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "/llms.txt"
    ],
@@ -4341,6 +4646,7 @@
   {
    "id": "S01",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "site/VALIDATION.md"
    ],
@@ -4353,6 +4659,7 @@
   {
    "id": "S02",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "site/VALIDATION.md"
    ],
@@ -4365,6 +4672,7 @@
   {
    "id": "S03",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "site/VALIDATION.md"
    ],
@@ -4379,6 +4687,7 @@
   {
    "id": "S04",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "site/VALIDATION.md"
    ],
@@ -4393,6 +4702,7 @@
   {
    "id": "S05",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "site/VALIDATION.md"
    ],
@@ -4405,6 +4715,7 @@
   {
    "id": "S06",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "site/VALIDATION.md"
    ],
@@ -4417,6 +4728,7 @@
   {
    "id": "N01",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "docs/releases/v1.2.0.md"
    ],
@@ -4433,6 +4745,7 @@
   {
    "id": "N02",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "docs/releases/v1.2.0.md"
    ],
@@ -4445,6 +4758,7 @@
   {
    "id": "N03",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "docs/releases/v1.2.0.md"
    ],
@@ -4457,6 +4771,7 @@
   {
    "id": "N04",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "docs/releases/v1.2.0.md"
    ],
@@ -4473,6 +4788,7 @@
   {
    "id": "N05",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "docs/releases/v1.2.0.md"
    ],
@@ -4485,6 +4801,7 @@
   {
    "id": "N06",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "docs/releases/v1.2.0.md"
    ],
@@ -4497,6 +4814,7 @@
   {
    "id": "N07",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "docs/releases/v1.2.0.md"
    ],
@@ -4509,6 +4827,7 @@
   {
    "id": "Q01",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "docs/platforms.md"
    ],
@@ -4521,6 +4840,7 @@
   {
    "id": "Q02",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "docs/platforms.md"
    ],
@@ -4533,6 +4853,7 @@
   {
    "id": "Q03",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "docs/platforms.md"
    ],
@@ -4547,6 +4868,7 @@
   {
    "id": "Q04",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "docs/platforms.md"
    ],
@@ -4565,6 +4887,7 @@
   {
    "id": "Q05",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "docs/platforms.md"
    ],
@@ -4577,6 +4900,7 @@
   {
    "id": "Y01",
    "kind": "claim",
+   "origin": "WO 1.1",
    "pages": [
     "docs/roadmap.md"
    ],
@@ -4587,8 +4911,248 @@
    "evidence": []
   },
   {
+   "id": "H01s",
+   "kind": "claim",
+   "origin": "WO 1.4 supplemental",
+   "pages": [
+    "/",
+    "/get-started/"
+   ],
+   "where": "`/` #hero-title status line; `/get-started/` status callout; `facts.STABLE_TAG`",
+   "claim": "Current release 1.2.0, stated the same way in the package, the site facts, the roadmap and the release notes",
+   "status": "fixture",
+   "tests": [
+    "tests/test_release_facts.py::test_pyproject_version_matches_package_version",
+    "tests/test_release_facts.py::test_site_pypi_version_matches_the_roadmap_current_release",
+    "tests/test_release_facts.py::test_release_notes_exist_for_the_site_pypi_version",
+    "tests/test_release_facts.py::test_site_stable_tag_is_the_pypi_version"
+   ],
+   "evidence": []
+  },
+  {
+   "id": "W30v",
+   "kind": "claim",
+   "origin": "WO 1.4 supplemental",
+   "pages": [
+    "/how-it-works/"
+   ],
+   "where": "#api-title stored Responses",
+   "claim": "Creating, reading, continuing and deleting a stored response ran live on the 0.2.0 application source",
+   "status": "live",
+   "tests": [],
+   "evidence": [
+    "docs/live-runs/2026-12-05-gateway-capabilities"
+   ]
+  },
+  {
+   "id": "FL01v",
+   "kind": "claim",
+   "origin": "WO 1.4 supplemental",
+   "pages": [
+    "/",
+    "/integrations/"
+   ],
+   "where": "facts.py:154 \"live\" badge",
+   "claim": "Plain and streamed chat ran live at v0.2.0",
+   "status": "live",
+   "tests": [],
+   "evidence": [
+    "docs/live-runs/2026-12-05-gx10-0.2.0-canary"
+   ]
+  },
+  {
+   "id": "FL03v",
+   "kind": "claim",
+   "origin": "WO 1.4 supplemental",
+   "pages": [
+    "/",
+    "/integrations/"
+   ],
+   "where": "facts.py:156 \"live\" badge",
+   "claim": "Stored create, retrieve, follow-up and delete ran live on the 0.2.0 application source",
+   "status": "live",
+   "tests": [],
+   "evidence": [
+    "docs/live-runs/2026-12-05-gateway-capabilities"
+   ]
+  },
+  {
+   "id": "Q06",
+   "kind": "claim",
+   "origin": "WO 1.4 supplemental",
+   "pages": [
+    "docs/platforms.md"
+   ],
+   "where": "platforms.md table: home directory",
+   "claim": "Home is `~/.modelsaar`, on Windows `%USERPROFILE%\\.modelsaar`, or `MODELSAAR_HOME`",
+   "status": "NOT RUN",
+   "tests": [],
+   "evidence": []
+  },
+  {
+   "id": "Q07",
+   "kind": "claim",
+   "origin": "WO 1.4 supplemental",
+   "pages": [
+    "docs/platforms.md"
+   ],
+   "where": "platforms.md table: stopping `serve`; `os-wheel` step 4",
+   "claim": "Ctrl+C or `SIGTERM`; Ctrl+C, Ctrl+Break or `CTRL_BREAK_EVENT` on Windows",
+   "status": "NOT RUN",
+   "tests": [],
+   "evidence": []
+  },
+  {
+   "id": "Q08",
+   "kind": "claim",
+   "origin": "WO 1.4 supplemental",
+   "pages": [
+    "docs/platforms.md"
+   ],
+   "where": "platforms.md table: running as a service",
+   "claim": "systemd and launchd examples ship; no Windows unit",
+   "status": "NOT RUN",
+   "tests": [],
+   "evidence": []
+  },
+  {
+   "id": "Q09",
+   "kind": "claim",
+   "origin": "WO 1.4 supplemental",
+   "pages": [
+    "docs/platforms.md"
+   ],
+   "where": "platforms.md table: container image",
+   "claim": "On Windows the image runs through Docker Desktop (Linux containers)",
+   "status": "NOT RUN",
+   "tests": [],
+   "evidence": []
+  },
+  {
+   "id": "Q10",
+   "kind": "claim",
+   "origin": "WO 1.4 supplemental",
+   "pages": [
+    "docs/platforms.md"
+   ],
+   "where": "platforms.md table: isolated code execution",
+   "claim": "The macOS opt-in native backend and Docker-only isolation on Windows",
+   "status": "NOT RUN",
+   "tests": [],
+   "evidence": []
+  },
+  {
+   "id": "Q11",
+   "kind": "claim",
+   "origin": "WO 1.4 supplemental",
+   "pages": [
+    "docs/platforms.md"
+   ],
+   "where": "platforms.md: line endings",
+   "claim": "LF checkout via `.gitattributes`; evaluator files pinned by checksum; scripts under bash on Windows",
+   "status": "NOT RUN",
+   "tests": [],
+   "evidence": []
+  },
+  {
+   "id": "Q12",
+   "kind": "claim",
+   "origin": "WO 1.4 supplemental",
+   "pages": [
+    "docs/platforms.md"
+   ],
+   "where": "platforms.md \"What has not been checked\"",
+   "claim": "Other runtime and OS combinations, Windows ACLs and service operation, other platforms, Python 3.11",
+   "status": "NOT RUN",
+   "tests": [],
+   "evidence": []
+  },
+  {
+   "id": "Q13",
+   "kind": "claim",
+   "origin": "WO 1.4 supplemental",
+   "pages": [
+    "docs/platforms.md"
+   ],
+   "where": "platforms.md table: the Windows column",
+   "claim": "Windows behaviour of key-file access, port refusal timing, console code pages and the clock",
+   "status": "NOT RUN",
+   "tests": [],
+   "evidence": []
+  },
+  {
+   "id": "R02p",
+   "kind": "claim",
+   "origin": "WO 1.4 supplemental",
+   "pages": [
+    "/roadmap/"
+   ],
+   "where": "`/roadmap/` portable checks",
+   "claim": "Planned, not built: a portable check of chat, streaming and tool workflows after a model, engine or context change, and real inference coverage per OS published separately from installation checks",
+   "status": "NOT RUN",
+   "tests": [],
+   "evidence": []
+  },
+  {
+   "id": "E01",
+   "kind": "claim",
+   "origin": "WO 1.4 supplemental",
+   "pages": [
+    "docs/protocols.md",
+    "docs/clients/"
+   ],
+   "where": "docs/protocols.md \"What the translations do not establish\"",
+   "claim": "Beyond protocol acceptance (model behaviour, per-client compatibility) nothing is established",
+   "status": "NOT RUN",
+   "tests": [],
+   "evidence": []
+  },
+  {
+   "id": "E02",
+   "kind": "claim",
+   "origin": "WO 1.4 supplemental",
+   "pages": [
+    "docs/protocols.md",
+    "docs/clients/"
+   ],
+   "where": "docs/clients/hermes.md, openclaw.md, opencode.md",
+   "claim": "Responses or Messages through each agent client",
+   "status": "NOT RUN",
+   "tests": [],
+   "evidence": []
+  },
+  {
+   "id": "E03",
+   "kind": "claim",
+   "origin": "WO 1.4 supplemental",
+   "pages": [
+    "docs/protocols.md",
+    "docs/clients/"
+   ],
+   "where": "docs/clients/ guides",
+   "claim": "Client-side settings taken from each client's own documentation (transports, menus, config keys, URL handling)",
+   "status": "NOT RUN",
+   "tests": [],
+   "evidence": []
+  },
+  {
+   "id": "E04",
+   "kind": "claim",
+   "origin": "WO 1.4 supplemental",
+   "pages": [
+    "docs/protocols.md",
+    "docs/clients/"
+   ],
+   "where": "docs/clients/odysseus.md",
+   "claim": "Model discovery worked unchanged in Odysseus",
+   "status": "NOT RUN",
+   "tests": [],
+   "evidence": []
+  },
+  {
    "id": "P01",
    "kind": "platform",
+   "origin": "WO 1.1",
    "pages": [
     "/",
     "/integrations/",
@@ -4604,6 +5168,7 @@
   {
    "id": "P02",
    "kind": "platform",
+   "origin": "WO 1.1",
    "pages": [
     "/",
     "/integrations/",
@@ -4622,6 +5187,7 @@
   {
    "id": "P03",
    "kind": "platform",
+   "origin": "WO 1.1",
    "pages": [
     "/",
     "/integrations/",
@@ -4639,6 +5205,7 @@
   {
    "id": "P04",
    "kind": "platform",
+   "origin": "WO 1.1",
    "pages": [
     "/",
     "/integrations/",
@@ -4654,6 +5221,7 @@
   {
    "id": "P05",
    "kind": "platform",
+   "origin": "WO 1.1",
    "pages": [
     "/",
     "/integrations/",
@@ -4669,6 +5237,7 @@
   {
    "id": "P06",
    "kind": "platform",
+   "origin": "WO 1.1",
    "pages": [
     "/",
     "/integrations/",
@@ -4684,6 +5253,7 @@
   {
    "id": "P07",
    "kind": "platform",
+   "origin": "WO 1.1",
    "pages": [
     "/",
     "/integrations/",
@@ -4699,6 +5269,7 @@
   {
    "id": "P08",
    "kind": "platform",
+   "origin": "WO 1.1",
    "pages": [
     "/",
     "/integrations/",
@@ -4714,6 +5285,7 @@
   {
    "id": "P09",
    "kind": "platform",
+   "origin": "WO 1.1",
    "pages": [
     "/",
     "/integrations/",
@@ -4729,6 +5301,7 @@
   {
    "id": "P10",
    "kind": "platform",
+   "origin": "WO 1.1",
    "pages": [
     "/",
     "/integrations/",
@@ -4744,6 +5317,7 @@
   {
    "id": "P11",
    "kind": "platform",
+   "origin": "WO 1.1",
    "pages": [
     "/",
     "/integrations/",
@@ -4759,6 +5333,7 @@
   {
    "id": "P12",
    "kind": "platform",
+   "origin": "WO 1.1",
    "pages": [
     "/",
     "/integrations/",
@@ -4774,6 +5349,7 @@
   {
    "id": "P13",
    "kind": "platform",
+   "origin": "WO 1.1",
    "pages": [
     "/",
     "/integrations/",
@@ -4789,6 +5365,7 @@
   {
    "id": "P14",
    "kind": "platform",
+   "origin": "WO 1.1",
    "pages": [
     "/",
     "/integrations/",
@@ -4804,6 +5381,7 @@
   {
    "id": "P15",
    "kind": "platform",
+   "origin": "WO 1.1",
    "pages": [
     "/",
     "/integrations/",
@@ -4819,6 +5397,7 @@
   {
    "id": "P16",
    "kind": "platform",
+   "origin": "WO 1.1",
    "pages": [
     "/",
     "/integrations/",
@@ -4834,6 +5413,7 @@
   {
    "id": "P17",
    "kind": "platform",
+   "origin": "WO 1.1",
    "pages": [
     "/",
     "/integrations/",
@@ -4849,6 +5429,7 @@
   {
    "id": "A01",
    "kind": "api",
+   "origin": "WO 1.1",
    "pages": [
     "docs/protocols.md",
     "/how-it-works/"
@@ -4866,6 +5447,7 @@
   {
    "id": "A02",
    "kind": "api",
+   "origin": "WO 1.1",
    "pages": [
     "docs/protocols.md",
     "/how-it-works/"
@@ -4883,6 +5465,7 @@
   {
    "id": "A02f",
    "kind": "api",
+   "origin": "WO 1.1",
    "pages": [
     "docs/protocols.md",
     "/how-it-works/"
@@ -4898,6 +5481,7 @@
   {
    "id": "A03",
    "kind": "api",
+   "origin": "WO 1.1",
    "pages": [
     "docs/protocols.md",
     "/how-it-works/"
@@ -4913,6 +5497,7 @@
   {
    "id": "A03a",
    "kind": "api",
+   "origin": "WO 1.1",
    "pages": [
     "docs/protocols.md",
     "/how-it-works/"
@@ -4930,6 +5515,7 @@
   {
    "id": "A03r",
    "kind": "api",
+   "origin": "WO 1.1",
    "pages": [
     "docs/protocols.md",
     "/how-it-works/"
@@ -4945,6 +5531,7 @@
   {
    "id": "A04",
    "kind": "api",
+   "origin": "WO 1.1",
    "pages": [
     "docs/protocols.md",
     "/how-it-works/"
@@ -4962,6 +5549,7 @@
   {
    "id": "A04r",
    "kind": "api",
+   "origin": "WO 1.1",
    "pages": [
     "docs/protocols.md",
     "/how-it-works/"
@@ -4977,6 +5565,7 @@
   {
    "id": "A05",
    "kind": "api",
+   "origin": "WO 1.1",
    "pages": [
     "docs/protocols.md",
     "/how-it-works/"
@@ -4992,6 +5581,7 @@
   {
    "id": "A05n",
    "kind": "api",
+   "origin": "WO 1.1",
    "pages": [
     "docs/protocols.md",
     "/how-it-works/"
@@ -5005,6 +5595,7 @@
   {
    "id": "A06",
    "kind": "api",
+   "origin": "WO 1.1",
    "pages": [
     "docs/protocols.md",
     "/how-it-works/"
@@ -5024,6 +5615,7 @@
   {
    "id": "A07",
    "kind": "api",
+   "origin": "WO 1.1",
    "pages": [
     "docs/protocols.md",
     "/how-it-works/"
@@ -5039,6 +5631,7 @@
   {
    "id": "A07f",
    "kind": "api",
+   "origin": "WO 1.1",
    "pages": [
     "docs/protocols.md",
     "/how-it-works/"
@@ -5054,6 +5647,7 @@
   {
    "id": "A08",
    "kind": "api",
+   "origin": "WO 1.1",
    "pages": [
     "docs/protocols.md",
     "/how-it-works/"
@@ -5069,6 +5663,7 @@
   {
    "id": "A08s",
    "kind": "api",
+   "origin": "WO 1.1",
    "pages": [
     "docs/protocols.md",
     "/how-it-works/"
@@ -5086,6 +5681,7 @@
   {
    "id": "A08n",
    "kind": "api",
+   "origin": "WO 1.1",
    "pages": [
     "docs/protocols.md",
     "/how-it-works/"
@@ -5101,6 +5697,7 @@
   {
    "id": "A08p",
    "kind": "api",
+   "origin": "WO 1.1",
    "pages": [
     "docs/protocols.md",
     "/how-it-works/"
@@ -5114,6 +5711,7 @@
   {
    "id": "A09s",
    "kind": "api",
+   "origin": "WO 1.1",
    "pages": [
     "docs/protocols.md",
     "/how-it-works/"
@@ -5130,6 +5728,7 @@
   {
    "id": "A09p",
    "kind": "api",
+   "origin": "WO 1.1",
    "pages": [
     "docs/protocols.md",
     "/how-it-works/"
@@ -5146,6 +5745,7 @@
   {
    "id": "A10s",
    "kind": "api",
+   "origin": "WO 1.1",
    "pages": [
     "docs/protocols.md",
     "/how-it-works/"
@@ -5163,6 +5763,7 @@
   {
    "id": "A10t",
    "kind": "api",
+   "origin": "WO 1.1",
    "pages": [
     "docs/protocols.md",
     "/how-it-works/"
@@ -5178,6 +5779,7 @@
   {
    "id": "A10p",
    "kind": "api",
+   "origin": "WO 1.1",
    "pages": [
     "docs/protocols.md",
     "/how-it-works/"
@@ -5197,6 +5799,7 @@
   {
    "id": "A10c",
    "kind": "api",
+   "origin": "WO 1.1",
    "pages": [
     "docs/protocols.md",
     "/how-it-works/"
@@ -5212,6 +5815,7 @@
   {
    "id": "A11b",
    "kind": "api",
+   "origin": "WO 1.1",
    "pages": [
     "docs/protocols.md",
     "/how-it-works/"
@@ -5228,6 +5832,7 @@
   {
    "id": "A11p",
    "kind": "api",
+   "origin": "WO 1.1",
    "pages": [
     "docs/protocols.md",
     "/how-it-works/"
@@ -5243,6 +5848,7 @@
   {
    "id": "A11i",
    "kind": "api",
+   "origin": "WO 1.1",
    "pages": [
     "docs/protocols.md",
     "/how-it-works/"
@@ -5259,6 +5865,7 @@
   {
    "id": "A11e",
    "kind": "api",
+   "origin": "WO 1.1",
    "pages": [
     "docs/protocols.md",
     "/how-it-works/"
@@ -5274,6 +5881,7 @@
   {
    "id": "A11n",
    "kind": "api",
+   "origin": "WO 1.1",
    "pages": [
     "docs/protocols.md",
     "/how-it-works/"
@@ -5289,6 +5897,7 @@
   {
    "id": "A12g",
    "kind": "api",
+   "origin": "WO 1.1",
    "pages": [
     "docs/protocols.md",
     "/how-it-works/"
@@ -5305,6 +5914,7 @@
   {
    "id": "A12d",
    "kind": "api",
+   "origin": "WO 1.1",
    "pages": [
     "docs/protocols.md",
     "/how-it-works/"
@@ -5318,6 +5928,7 @@
   {
    "id": "A13g",
    "kind": "api",
+   "origin": "WO 1.1",
    "pages": [
     "docs/protocols.md",
     "/how-it-works/"
@@ -5336,6 +5947,7 @@
   {
    "id": "A13d",
    "kind": "api",
+   "origin": "WO 1.1",
    "pages": [
     "docs/protocols.md",
     "/how-it-works/"
@@ -5354,6 +5966,7 @@
   {
    "id": "A14c",
    "kind": "api",
+   "origin": "WO 1.1",
    "pages": [
     "docs/protocols.md",
     "/how-it-works/"
@@ -5369,6 +5982,7 @@
   {
    "id": "A14i",
    "kind": "api",
+   "origin": "WO 1.1",
    "pages": [
     "docs/protocols.md",
     "/how-it-works/"
@@ -5384,6 +5998,7 @@
   {
    "id": "A15",
    "kind": "api",
+   "origin": "WO 1.1",
    "pages": [
     "docs/protocols.md",
     "/how-it-works/"
@@ -5402,6 +6017,7 @@
   {
    "id": "A15b",
    "kind": "api",
+   "origin": "WO 1.1",
    "pages": [
     "docs/protocols.md",
     "/how-it-works/"
@@ -5417,6 +6033,7 @@
   {
    "id": "A16s",
    "kind": "api",
+   "origin": "WO 1.1",
    "pages": [
     "docs/protocols.md",
     "/how-it-works/"
@@ -5432,6 +6049,7 @@
   {
    "id": "A16u",
    "kind": "api",
+   "origin": "WO 1.1",
    "pages": [
     "docs/protocols.md",
     "/how-it-works/"
@@ -5449,6 +6067,7 @@
   {
    "id": "A16t",
    "kind": "api",
+   "origin": "WO 1.1",
    "pages": [
     "docs/protocols.md",
     "/how-it-works/"
@@ -5464,6 +6083,7 @@
   {
    "id": "A16i",
    "kind": "api",
+   "origin": "WO 1.1",
    "pages": [
     "docs/protocols.md",
     "/how-it-works/"
@@ -5479,6 +6099,7 @@
   {
    "id": "A16f",
    "kind": "api",
+   "origin": "WO 1.1",
    "pages": [
     "docs/protocols.md",
     "/how-it-works/"
@@ -5494,6 +6115,7 @@
   {
    "id": "A17",
    "kind": "api",
+   "origin": "WO 1.1",
    "pages": [
     "docs/protocols.md",
     "/how-it-works/"
@@ -5509,6 +6131,7 @@
   {
    "id": "A18",
    "kind": "api",
+   "origin": "WO 1.1",
    "pages": [
     "docs/protocols.md",
     "/how-it-works/"
@@ -5524,6 +6147,7 @@
   {
    "id": "A18g",
    "kind": "api",
+   "origin": "WO 1.1",
    "pages": [
     "docs/protocols.md",
     "/how-it-works/"
@@ -5537,6 +6161,7 @@
   {
    "id": "A19",
    "kind": "api",
+   "origin": "WO 1.1",
    "pages": [
     "docs/protocols.md",
     "/how-it-works/"
@@ -5550,6 +6175,7 @@
   {
    "id": "A20",
    "kind": "api",
+   "origin": "WO 1.1",
    "pages": [
     "docs/protocols.md",
     "/how-it-works/"
@@ -5565,6 +6191,7 @@
   {
    "id": "A21",
    "kind": "api",
+   "origin": "WO 1.1",
    "pages": [
     "docs/protocols.md",
     "/how-it-works/"
@@ -5573,6 +6200,208 @@
    "claim": "always: 501 `unsupported_protocol`",
    "status": "NOT RUN",
    "tests": [],
+   "evidence": []
+  },
+  {
+   "id": "C00",
+   "kind": "api",
+   "origin": "WO 1.4 supplemental",
+   "pages": [
+    "docs/protocols.md",
+    "/how-it-works/"
+   ],
+   "where": "/v1/conversations",
+   "claim": "Conversations off (default): 501 for `POST /v1/conversations` and `GET /v1/conversations/{id}`; `conversation` on `POST /v1/responses` is 400",
+   "status": "fixture",
+   "tests": [
+    "tests/test_conversations.py::test_off_by_default_and_needs_the_response_store"
+   ],
+   "evidence": []
+  },
+  {
+   "id": "C01",
+   "kind": "api",
+   "origin": "WO 1.4 supplemental",
+   "pages": [
+    "docs/protocols.md",
+    "/how-it-works/"
+   ],
+   "where": "POST /v1/conversations",
+   "claim": "opt-in: creates it; `{id: conv_…, object: conversation, metadata}`",
+   "status": "fixture",
+   "tests": [
+    "tests/test_conversations.py::test_create_append_respond_list_delete"
+   ],
+   "evidence": []
+  },
+  {
+   "id": "C02",
+   "kind": "api",
+   "origin": "WO 1.4 supplemental",
+   "pages": [
+    "docs/protocols.md",
+    "/how-it-works/"
+   ],
+   "where": "GET /v1/conversations/{id}",
+   "claim": "opt-in: retrieves it; 404 after deletion",
+   "status": "fixture",
+   "tests": [
+    "tests/test_conversations.py::test_create_append_respond_list_delete"
+   ],
+   "evidence": []
+  },
+  {
+   "id": "C02u",
+   "kind": "api",
+   "origin": "WO 1.4 supplemental",
+   "pages": [
+    "docs/protocols.md",
+    "/how-it-works/"
+   ],
+   "where": "POST /v1/conversations/{id}",
+   "claim": "opt-in, update `metadata`: updates metadata",
+   "status": "NOT RUN",
+   "tests": [],
+   "evidence": []
+  },
+  {
+   "id": "C02d",
+   "kind": "api",
+   "origin": "WO 1.4 supplemental",
+   "pages": [
+    "docs/protocols.md",
+    "/how-it-works/"
+   ],
+   "where": "DELETE /v1/conversations/{id}",
+   "claim": "opt-in: deletes it with all items",
+   "status": "fixture",
+   "tests": [
+    "tests/test_conversations.py::test_create_append_respond_list_delete"
+   ],
+   "evidence": []
+  },
+  {
+   "id": "C03",
+   "kind": "api",
+   "origin": "WO 1.4 supplemental",
+   "pages": [
+    "docs/protocols.md",
+    "/how-it-works/"
+   ],
+   "where": "POST /v1/conversations/{id}/items",
+   "claim": "opt-in: appends; items get gateway ids",
+   "status": "fixture",
+   "tests": [
+    "tests/test_conversations.py::test_create_append_respond_list_delete"
+   ],
+   "evidence": []
+  },
+  {
+   "id": "C03b",
+   "kind": "api",
+   "origin": "WO 1.4 supplemental",
+   "pages": [
+    "docs/protocols.md",
+    "/how-it-works/"
+   ],
+   "where": "POST /v1/conversations/{id}/items",
+   "claim": "more than 20 items in one call: refused",
+   "status": "NOT RUN",
+   "tests": [],
+   "evidence": []
+  },
+  {
+   "id": "C04",
+   "kind": "api",
+   "origin": "WO 1.4 supplemental",
+   "pages": [
+    "docs/protocols.md",
+    "/how-it-works/"
+   ],
+   "where": "GET /v1/conversations/{id}/items",
+   "claim": "opt-in, pagination: stable cursor pagination in both orders; `limit` outside 1–100 or a bad `order`/`after` is 400",
+   "status": "fixture",
+   "tests": [
+    "tests/test_conversations.py::test_pagination_is_stable_in_both_orders"
+   ],
+   "evidence": []
+  },
+  {
+   "id": "C04d",
+   "kind": "api",
+   "origin": "WO 1.4 supplemental",
+   "pages": [
+    "docs/protocols.md",
+    "/how-it-works/"
+   ],
+   "where": "GET /v1/conversations/{id}/items",
+   "claim": "no `limit` or `order`: defaults `limit` 20, `order` `desc`",
+   "status": "NOT RUN",
+   "tests": [],
+   "evidence": []
+  },
+  {
+   "id": "C05",
+   "kind": "api",
+   "origin": "WO 1.4 supplemental",
+   "pages": [
+    "docs/protocols.md",
+    "/how-it-works/"
+   ],
+   "where": "GET/DELETE /v1/conversations/{id}/items/{item_id}",
+   "claim": "opt-in: one item; 404 after deletion",
+   "status": "fixture",
+   "tests": [
+    "tests/test_conversations.py::test_create_append_respond_list_delete"
+   ],
+   "evidence": []
+  },
+  {
+   "id": "C06",
+   "kind": "api",
+   "origin": "WO 1.4 supplemental",
+   "pages": [
+    "docs/protocols.md",
+    "/how-it-works/"
+   ],
+   "where": "POST /v1/responses",
+   "claim": "`conversation` with the opt-in Conversations API: stored items replayed before `input`; the turn's input and output appended; `conversation: {id}` in the response",
+   "status": "fixture",
+   "tests": [
+    "tests/test_conversations.py::test_create_append_respond_list_delete"
+   ],
+   "evidence": []
+  },
+  {
+   "id": "C07",
+   "kind": "api",
+   "origin": "WO 1.4 supplemental",
+   "pages": [
+    "docs/protocols.md",
+    "/how-it-works/"
+   ],
+   "where": "POST /v1/conversations/{id}/items",
+   "claim": "items that cannot be replayed: 400 for `reasoning`, `item_reference`, hosted-tool items and `input_file`",
+   "status": "fixture",
+   "tests": [
+    "tests/test_conversations.py::test_bounds_and_storable_item_types"
+   ],
+   "evidence": []
+  },
+  {
+   "id": "C08",
+   "kind": "api",
+   "origin": "WO 1.4 supplemental",
+   "pages": [
+    "docs/protocols.md",
+    "/how-it-works/"
+   ],
+   "where": "POST /v1/responses in a conversation",
+   "claim": "an answer with a `refusal` part: 422 `conversation_output_not_replayable`; nothing stored",
+   "status": "fixture",
+   "tests": [
+    "tests/test_conversations.py::test_an_answer_that_cannot_be_replayed_is_not_stored"
+   ],
    "evidence": []
   }
  ]
