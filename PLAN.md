@@ -1,7 +1,8 @@
 # ModelSaar transformation plan (five phases)
 
-Status: **authored 2026-12-06 (Work Order 0.3); no phase started.** This file is the authoritative execution
-plan for the five-phase transformation. The atomic work orders live in [`docs/work-orders/`](docs/work-orders/).
+Status: **authored 2026-12-06 (Work Order 0.3); Phase 1 in progress: WO 1.1 complete (`4b4f6dc`), WO 1.2
+next.** This file is the authoritative execution plan for the five-phase transformation. The atomic work orders
+live in [`docs/work-orders/`](docs/work-orders/).
 A phase starts only when the orchestrator issues its first work order, and each work order runs only after
 the previous one passes independent validation.
 
@@ -279,7 +280,7 @@ Exit criteria:
 
 | phase | branch | state |
 |---|---|---|
-| 1 | `feat/phase-1-triage` | branch created at `b5fa190`; plan docs authored, uncommitted; awaiting review before WO 1.1 |
+| 1 | `feat/phase-1-triage` | in progress: plan committed as `a1cf9f6`; WO 1.1 passed independent review, committed locally as `4b4f6dc`; WO 1.2 next |
 | 2 | `feat/phase-2-eval` | not started |
 | 3 | `feat/phase-3-vram-clients` | not started |
 | 4 | `feat/phase-4-cloud-burst` | not started |

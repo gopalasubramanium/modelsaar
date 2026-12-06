@@ -2,6 +2,17 @@
 
 Compact state so another session can continue without repeating finished work.
 
+## State (2026-12-06, Phase 1 in progress)
+
+* Branch `feat/phase-1-triage`. Plan committed as `a1cf9f6`. Phase 1 is **not** complete.
+* **WO 1.1 complete.** It passed independent review and was committed locally as `4b4f6dc`
+  ("Map every website claim to its evidence"). Not pushed.
+  * `docs/site-claims.md` has 388 rows: 209 `fixture`, 43 `live`, 136 NOT RUN.
+  * Full baseline: `ruff check src tests` clean; `pytest -rs` **790 passed, 32 skipped, 0 failed**.
+  * Cited test selectors collect 319 items and match passing cases in the baseline JUnit.
+  * Required protocol subset (`tests/test_protocol_translations.py`, `tests/test_responses_store.py`): 44/44 passed.
+* **Next: WO 1.2** (roadmap release fact and version-consistency check).
+
 ## State (2026-12-06, baseline before the five-phase plan)
 
 * Base: `main` at `b5fa190`, no tracked diff. Released version 1.2.0. Tag `v1.2.0` and the site/installer pin are
