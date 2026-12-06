@@ -1,7 +1,7 @@
 # ModelSaar transformation plan (five phases)
 
 Status: **authored 2026-12-06 (Work Order 0.3); Phase 1 in progress: WO 1.1 complete (`4b4f6dc`); WO 1.2
-complete (`940a905`); WO 1.3 passed independent review, commit pending; WO 1.4 next.** This file is the
+complete (`940a905`); WO 1.3 complete (`f7b2a26`); WO 1.4 complete (`47a59cc`, `7d597a2`, `2a6a28a`, `c16b2ea`).** This file is the
 authoritative execution plan for the five-phase transformation. The atomic work orders live in
 [`docs/work-orders/`](docs/work-orders/).
 A phase starts only when the orchestrator issues its first work order, and each work order runs only after
@@ -281,7 +281,7 @@ Exit criteria:
 
 | phase | branch | state |
 |---|---|---|
-| 1 | `feat/phase-1-triage` | in progress: plan committed as `a1cf9f6`; WO 1.1 passed independent review, committed locally as `4b4f6dc`; WO 1.2 passed independent review, committed locally as `940a905`; WO 1.3 passed independent review, commit pending; WO 1.4 next |
+| 1 | `feat/phase-1-triage` | in progress: plan committed as `a1cf9f6`; WO 1.1 passed independent review, committed locally as `4b4f6dc`; WO 1.2 passed independent review, committed locally as `940a905`; WO 1.3 passed independent review, committed locally as `f7b2a26`; WO 1.4 passed independent review, committed locally as `47a59cc`, `7d597a2`, `2a6a28a`, `c16b2ea` (not pushed) |
 | 2 | `feat/phase-2-eval` | not started |
 | 3 | `feat/phase-3-vram-clients` | not started |
 | 4 | `feat/phase-4-cloud-burst` | not started |

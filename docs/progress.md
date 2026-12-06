@@ -22,7 +22,8 @@ Compact state so another session can continue without repeating finished work.
   * Pass after: 4 passed.
   * Claude's gate: `ruff check src tests` clean; `pytest -rs` **794 passed, 32 skipped, 0 failed**.
   * Independent validation: `ruff check src tests` clean; `pytest -rs` **794 passed, 32 skipped**.
-* **WO 1.3 passed independent review; commit pending** (not yet committed).
+* **WO 1.3 complete.** It passed independent review and was committed locally as `f7b2a26`
+  ("Validate site claims against a registry at build time"). Not pushed.
   * Implementation files:
     * `site/claims.json` (new): the machine-readable claim registry, 388 rows (209 `fixture`, 43 `live`,
       136 NOT RUN), one per row of `docs/site-claims.md`.
@@ -38,8 +39,38 @@ Compact state so another session can continue without repeating finished work.
     was not installed, so the integration output is unverified.
 * **Observed issue for WO 1.4 (site-copy review):** `site/facts.py` `TEST_COUNTS.total` is 822, while the current
   non-live collection is 839. `site/check_site.py` compares the two and is expected to fail; it was not run.
-  `site/facts.py` was not edited.
-* **Next: WO 1.4** (outcome-focused copy for the v1.2.0 site).
+  `site/facts.py` was not edited. Resolved in WO 1.4 (below).
+* **WO 1.4 complete.** Outcome-focused copy for the v1.2.0 site. It passed independent review and was
+  committed locally on `feat/phase-1-triage` in four commits. Not pushed; there are no remote writes.
+  * `47a59cc` Remove the stale development-preview banner and guard against it
+  * `7d597a2` Label native platform support by its recorded evidence
+  * `2a6a28a` Align API support statements with verified endpoint behaviour
+  * `c16b2ea` Rewrite the site around verified outcomes
+  * Scope:
+    * Rewritten openings for home, get-started, how-it-works and integrations, with registry tags.
+    * The status banner is removed from every site source; the launch drafts keep it only as dated history.
+    * Platform and API statements are status-honest and version-scoped.
+    * Windows is NOT RUN, with the CI note.
+    * A 501 is stated only for named sub-routes.
+    * `docs/site-claims.md` now has 418 rows: the 388-row WO 1.1 inventory and 30 supplemental WO 1.4 rows. The
+      supplemental rows sit in their own subsections, and `site/claims.json` records each row's origin.
+    * `TEST_COUNTS.total` is 874, enforced by a test.
+  * Independent validation:
+    * `ruff check src tests` clean.
+    * `pytest -rs` **842 passed, 32 skipped** (874 collected).
+    * Focused stale-phrase, claim, coverage and release tests: 52 passed.
+    * Protocol subset (translations, response store, conversations): 63 passed.
+    * `git diff --check` clean.
+    * The banner phrase grep exits 1 (no hits).
+    * The API 501 grep lists only mapped, route-specific statements.
+  * **NOT RUN:** `site/build.py` and `site/check_site.py`. `markdown` is not installed and was not installed, so
+    the built output is unverified.
+  * Open after WO 1.4:
+    * G-API-4: the stale 501 message in `src/modelsaar/server.py` needs a code order.
+    * Live badges with no version on unrelated rows: FL04, FL06–FL08, FL10, FL12–FL15, I09, I11, I13, M24L, M26,
+      M30L, M32L–M34L, M49 and M55L.
+    * Broader coverage of unchanged sentences: WO 1.4 tagged every factual sentence it changed and every API and
+      platform mention, but not every sentence on the site.
 
 ## State (2026-12-06, baseline before the five-phase plan)
 
