@@ -1,0 +1,286 @@
+# ModelSaar transformation plan (five phases)
+
+Status: **authored 2026-12-06 (Work Order 0.3); no phase started.** This file is the authoritative execution
+plan for the five-phase transformation. The atomic work orders live in [`docs/work-orders/`](docs/work-orders/).
+A phase starts only when the orchestrator issues its first work order, and each work order runs only after
+the previous one passes independent validation.
+
+This plan is separate from the product roadmap in [`docs/roadmap.md`](docs/roadmap.md) (milestones R1–R5:
+research receipts, replay, portable checks, session budgets, learning what to measure). That roadmap and its
+history are not overwritten here. Where a phase touches the same area, the work order says so. Phase numbers
+(1–5) and roadmap milestones (R1–R5) are different things and must not be confused in commits or docs.
+
+## 1. Starting point (validated baseline)
+
+| fact | value |
+|---|---|
+| Base commit | `main` at `b5fa190` ("Point the public installer and website to ModelSaar 1.2.0 (#70)"); no tracked diff |
+| Released version | **1.2.0**. Tag `v1.2.0` → `2dc41e7`; PyPI 1.2.0; `site/facts.py` `INSTALL_SHA`/`STABLE_COMMIT` = `2dc41e7`. The published tag pin intentionally differs from HEAD `b5fa190`, which only updated the site and installer pointers after the tag. |
+| Known doc defect | `docs/roadmap.md:3` says "Current release: 1.1.0". This is wrong: 1.2.0 is the package and site fact. Corrected in WO 1.2 without rewriting R1–R5. |
+| Lint | `ruff check src tests`: passed (ruff 0.17.6) |
+| Tests | `pytest -rs`: **790 passed, 32 skipped, 0 failed**, 354.71 s (independent validation; pytest 9.2.0, CPython 3.12.15) |
+| Local skips (NOT RUN on this Mac) | 19 Playwright (`tests/test_admin_console_browser.py`), 7 isolation backend (`tests/test_evaluation.py` ×6, `tests/test_operator_workflows.py` ×1), 6 `onnx` optional extra (`tests/test_layout_onnx.py`). CI covers all three on Linux. |
+| Frozen tests | `tests/independent_review_2026_10_11/` and `tests/independent_review_2026_10_12/` are kept byte-for-byte (checksums in their READMEs; excluded from ruff). **Never edit them.** |
+
+## 2. Execution environment
+
+* The checkout is in iCloud-synced `~/Documents`. macOS marks files in an in-repo `.venv` hidden, and CPython
+  3.12 then skips the editable-install `.pth` file. **Run every test from the external venv
+  `/private/tmp/modelsaar-venv-b5fa190`** (uv-managed CPython 3.12.15, `pip install -e '.[dev]'`). The in-repo
+  `.venv` is left in place and must not be used for evidence.
+* `/private/tmp` is cleared on reboot. If the venv is missing, recreate it with the same two commands, but only
+  under an order that authorises it:
+  `~/.local/share/uv/python/cpython-3.12-macos-aarch64-none/bin/python3.12 -m venv /private/tmp/modelsaar-venv-b5fa190`
+  and `/private/tmp/modelsaar-venv-b5fa190/bin/python -m pip install -e '.[dev]'`.
+* Standard gate, from the repo root:
+  ```bash
+  V=/private/tmp/modelsaar-venv-b5fa190
+  $V/bin/ruff check src tests
+  $V/bin/pytest -rs
+  git status --short --branch && git diff --stat
+  ```
+* Extra tools some orders need (`markdown` for `site/build.py`; `pyyaml` is already a core dependency) are
+  installed into the external venv only when the order explicitly authorises it. Otherwise the check is
+  reported **NOT RUN**.
+* The four untracked `.DS_Store` files (`./`, `docs/`, `src/`, `tests/`) belong to the user. Never stage, edit or delete
+  them. Stage paths explicitly; never use `git add -A` or `git add .`.
+
+## 3. Non-negotiable invariants (repeated in every atomic order)
+
+1. **No content in records.** Logs, decision records and exports contain no prompt or completion text by
+   default.
+2. **Tri-state capabilities.** Capability values are `supported` / `unsupported` / `unknown`, and `unknown`
+   never qualifies. An unserviceable request returns HTTP 422 naming its blockers and remedies. Images, tools
+   and schemas are never silently dropped.
+3. **Tool-turn affinity.** Tool follow-up turns stay pinned to the originating deployment with
+   `failover_allowed=false`.
+4. **Lean core.** Core dependencies stay lean (starlette, uvicorn, httpx, pydantic, pyyaml). Heavy PII, cloud
+   and tray dependencies are optional extras.
+5. **Evidence for claims.** Every site or docs claim is backed by passing fixture or live evidence, or is
+   labelled **NOT RUN**.
+6. **Tests are never weakened.** Never delete, skip or weaken tests or assertions to get green. Fix the code.
+7. **One branch per phase.** Each phase has one feature branch. Commits are small and imperative, and made only
+   after independent validation. No remote writes or pushes.
+
+## 4. Process rules
+
+* **Branch per phase:** `feat/phase-1-triage`, `feat/phase-2-eval`, `feat/phase-3-vram-clients`,
+  `feat/phase-4-cloud-burst`, `feat/phase-5-enterprise-tray`. Each later branch starts from the previous phase's
+  validated branch tip, or from `main` if the orchestrator merges first. That is the orchestrator's decision.
+* **One atomic order at a time.** Read the named files first, do only the stated objective, run the stated
+  commands, record the evidence, then stop and report. Do not commit until the orchestrator has validated the
+  order. The commit gate in each order names the commit subject.
+* **Commits:** imperative subject of 72 characters or fewer, reasoning in the body, and explicit paths only;
+  the repository instructions require no attribution trailer. Record each material decision in
+  `docs/progress.md` (CONTRIBUTING.md).
+* **Three-attempt limit:** if the same atomic order fails its acceptance criteria three consecutive times
+  (an attempt is one implementation followed by the gate), stop. Report the three failures with their exact
+  output, and pause for the orchestrator. No fourth attempt without a new instruction.
+* **Phase report:** after the last order of a phase, give a brief report: orders completed, commits, test
+  counts versus the baseline, new NOT RUN items, and open risks.
+* **Stop for the user's decision** before anything that needs credentials, real cloud API calls or egress to an
+  inference provider, any GX10 access or change, publication (PyPI, GHCR, `gh-pages`, Homebrew tap, winget-pkgs
+  pull request, GitHub Release), any push or remote write, or editing a frozen test suite.
+* **Evidence:** each order's evidence goes into its report: commands, exit codes, pass/skip/fail counts, and
+  relevant output excerpts without prompt text. Durable evidence that a docs or site claim depends on goes under
+  `docs/live-runs/<date>-<topic>/` with a README. Unrun checks are written **NOT RUN** with the reason.
+* **Claim status:** a site or docs claim has exactly one of three statuses.
+  * `fixture`: a test that passed in the validated local gate.
+  * `live`: a recorded run under `docs/live-runs/`.
+  * **NOT RUN**: everything else.
+  A claim backed only by a CI job is **NOT RUN**. "CI-only" may appear as a secondary note but never as a
+  passing status.
+
+## 5. Phases
+
+### Phase 1: triage, site sync and onboarding (`docs/work-orders/phase-1-triage.md`)
+Deliverables:
+* An evidence map for every v1.2.0 site claim, with statuses `fixture` / `live` / NOT RUN only.
+* Outcome-focused copy that only states mapped claims.
+* Removal of the stale banner in both known wordings: "Development preview — no stable release yet" and
+  "Development preview — open source, no stable release yet". Remove every present-tense "development preview"
+  status as well. A check fails the build if either wording, or any present-tense variant, appears in site
+  source or built output (WO 1.4).
+* The live public site is out of scope for this run. A stale external snapshot of https://modelsaar.com/,
+  crawled November 2026, still showed the "open source" wording. That is not a current check, and the current
+  public deployment is **NOT RUN / unverified**. Fixing the live site requires publishing a new build, which
+  needs the user's later publication approval.
+* A truthful native-platform support matrix (Windows, macOS, Linux) in `docs/site-claims.md` (WO 1.1). Site
+  copy and `site/facts.py` describe native OS support only where a row is `fixture` or `live` (WO 1.4).
+  * Each row names the OS, architecture, scope (install, gateway, tests, real inference), the ModelSaar version
+    or commit the evidence was recorded at, and its status.
+  * Evidence recorded at an older version is labelled with that version. It does not establish 1.2.0 support
+    unless the claim says so.
+  * CI-only rows are NOT RUN.
+  * Provisional matrix from the WO 0.6 survey, to be confirmed in WO 1.1:
+
+    | platform | scope | evidence found at `b5fa190` | provisional status |
+    |---|---|---|---|
+    | macOS arm64 | full non-live test suite | validated local gate today, 1.2.0 tree (790 passed / 32 skipped) | `fixture` |
+    | macOS arm64 | installer → gateway → real backend | `docs/live-runs/2026-10-11-installer/macos-arm64-uv.txt` (source of `91f9e6c`, pre-1.0) | `live` at that commit only; NOT RUN for 1.2.0 |
+    | Linux x86_64 | installer → gateway (fixture backend) | `docs/live-runs/2026-10-11-installer/linux-*.txt` (pre-1.0) | `live` at that commit only; NOT RUN for 1.2.0 |
+    | Linux arm64 (GX10) | gateway with real Ollama and clients | `docs/live-runs/2026-12-06-zimaos-clients/` says ModelSaar **1.1.0** | `live` for 1.1.0; 1.2.0 needs a version check (the v1.2.0 notes cite this run) |
+    | Linux (CI) | unit suite, wheel e2e, installer, container | `ci.yml` jobs only | NOT RUN (note: CI-only) |
+    | **native Windows** | wheel e2e, unit suite, llama.cpp inference | `ci.yml` `os-wheel`/`os-unit` and `native-inference.yml` only; no record under `docs/live-runs/`; the 2026-10-11 installer README says native Windows was not executed | **NOT RUN: an explicit gap** |
+    | Windows WSL2 | installer | none | NOT RUN |
+
+  * **Native Windows is a known gap.** `site/facts.py` currently labels its native-Windows row "fixture, live"
+    on the strength of CI. Under this plan that is an overclaim: WO 1.4 relabels it NOT RUN with the CI jobs
+    as a note. It stays NOT RUN until a passing local fixture run on Windows or a recorded live run exists.
+    Neither can be produced on this Mac, and producing one is the user's decision.
+* Removal of outdated 501 messaging for the Responses and Anthropic Messages APIs.
+  * WO 1.1 inventories Chat Completions, Responses and Messages support: route, method and feature, current
+    handler behaviour at `b5fa190`, fixture evidence, and live evidence with its version.
+  * WO 1.4 corrects every site-facing and README-facing API statement to match that inventory. Each sentence is
+    mapped to the registry. Support is never claimed without passing fixture or live evidence.
+  * A `501` statement survives only for a specific sub-route (for example `count_tokens`, batches, `cancel`,
+    `input_items`, stored Responses with the store off) whose 501 a passing fixture asserts.
+  * Known stale item: `docs/clients/sdk-protocols.md` says "there is no response store", although an opt-in
+    store exists.
+* Strict locality verified end to end.
+* Decision transparency in the admin console: blockers, remedies, failover pinning and locality.
+* Site build automation for tagged releases (build and check only, no publication).
+* Opt-in `--trust-loopback`, valid only for a 127.0.0.1 bind on a single-user desktop. `msk_` keys stay
+  mandatory for every non-loopback bind and every non-loopback peer.
+* Homebrew formula template, winget manifest scaffolding, and a GitHub Release workflow job. All three stay
+  unpublished.
+
+Exit criteria:
+* Every site claim is mapped as `fixture` or `live`, or is labelled NOT RUN. CI-only evidence counts as NOT RUN.
+* Both banner wordings are absent from site source, which a fixture test proves. They are also absent from
+  built output, which `check_site.py` proves if the build is authorised; otherwise the build-output half is
+  NOT RUN.
+* The live public site stays NOT RUN / unverified until the user approves publication (outside this run).
+* No site-facing or README-facing source describes Responses or Messages as returning 501, not implemented, or
+  lacking a response store. Every remaining `501` mention maps to a sub-route row backed by a passing fixture.
+* Every native-platform claim on the site, in `site/facts.py` and in `docs/platforms.md` matches a
+  platform-matrix row. Native Windows is shown as NOT RUN unless new evidence exists. No page claims native
+  support at a status higher than its row.
+* `check_site.py` passes, or is NOT RUN because `markdown` is not authorised.
+* New tests cover trust-loopback refusal and acceptance paths.
+* The full gate is green.
+
+### Phase 2: rigorous evaluation (`docs/work-orders/phase-2-eval.md`)
+Deliverables:
+* A stratified synthetic suite of at least 300 tasks across six strata: `general_chat`, `coding_with_tools`,
+  `vision`, `strict_json`, `long_context` and `research`. Each stratum has at least 50 tasks, with calibration
+  and test splits drawn from different template families.
+* Realistic per-stratum token budgets.
+* Seeded bootstrap 95% CIs, including a paired comparison against the strongest single-model baseline.
+* Median and p95 latency, and the capability-violation rate.
+* A reproducible Markdown and HTML report.
+
+The existing `evaluation/fixtures/tasks.jsonl` (47 tasks) and its published results stay unchanged.
+
+Exit criteria:
+* A simulated run produces byte-stable reports.
+* Statistics are unit-tested against known distributions.
+* Live runs are NOT RUN (they need GX10, so stop for the user).
+
+### Phase 3: VRAM awareness and agent clients (`docs/work-orders/phase-3-vram-clients.md`)
+Deliverables:
+* Configurable Ollama `keep_alive`, only where the inference path verifiably honours it.
+* A tunable cold-load penalty, visible in decision records.
+* `modelsaar client-config` targets for Claude Code (Anthropic Messages API), Cursor, Cline and OpenCode.
+* Protocol tests for each target.
+
+Exit criteria:
+* Fixture tests cover keep_alive forwarding and the cold penalty, and show that pinned tool turns are unaffected.
+* Every client config has a protocol test.
+* Real-client runs are labelled NOT RUN unless the user records them.
+
+### Phase 4: local-first with cloud burst (`docs/work-orders/phase-4-cloud-burst.md`)
+Deliverables:
+* `local_only` remains the default.
+* An explicit opt-in mode, `local_first_burst`.
+* Allow-listed cloud deployments, used only under this precise rule (ADR-002, WO 4.1 and WO 4.3).
+  * Each local candidate is classified as one of four kinds:
+    * **H (hard-ineligible):** a required capability is `unsupported` or `unknown`, or the context check fails.
+    * **B (cannot meet the budget):** the candidate cannot serve within the request's **remaining**
+      queue/latency budget, by a measured estimate or by an admission wait that actually reached the remaining
+      budget. An unknown or unmeasured estimate is **not** B.
+    * **O (otherwise excluded):** a health or circuit, memory-admission, operator-disable or non-cloud
+      locality exclusion. **O is neither H nor B.**
+    * **Q (qualifies):** none of the above.
+  * Cloud may be considered only when every local candidate is H or B: all H, all B, or a mix of H and B with no
+    Q and no O. The only other case is no local deployment at all (`no_local_candidate`).
+  * In every other case there is no cloud:
+    * one H plus another Q
+    * one B (for example a timeout) plus another Q, after the remaining local candidates are re-evaluated
+    * any O, including health, memory or disable-only exclusions
+    * a dispatched-then-failed local request
+  * Tool follow-ups, continuations and pinned sessions never escalate.
+* Optional pre-dispatch PII redaction, with heavy engines as an extra.
+* Hard daily and monthly spend caps and request caps.
+* A provenance field, `escalated_to_cloud`.
+
+Exit criteria:
+* Fixture-only cloud backend; no real API calls or credentials.
+* Tool follow-up turns, continuations and pinned sessions never escalate.
+* Fixture cases cover every row of the ADR-002 case table, each asserting the fake cloud's request count and
+  the per-candidate classification:
+  * one H plus another Q → no cloud
+  * one B (timeout) plus another Q → no cloud
+  * all local candidates H (capability, or context) → cloud may be considered
+  * all local candidates B → cloud may be considered
+  * mixed H and B with no Q → cloud may be considered
+  * health, memory or disable-only exclusions (O), alone or alongside H → no cloud
+  * an unknown latency estimate (not B) → no cloud
+  * a dispatched-then-failed local request → no cloud
+* Cap exhaustion returns 422 with blockers and remedies.
+
+### Phase 5: audit export and tray companion (`docs/work-orders/phase-5-enterprise-tray.md`)
+Deliverables:
+* Date-range audit export in JSON and CSV, with a SHA-256 hash chain and a `verify` command.
+* An allow-list projection that excludes prompt text.
+* A minimal cross-platform tray companion, behind an optional `tray` extra (tray and UI dependencies stay out
+  of core), with three features:
+  * **Gateway health:** healthy, degraded or down, polled from `/admin/status` on loopback.
+  * **A live "Why Model X answered" feed:** built only from the sanitised decision metadata of the audit
+    allow-list projection (chosen deployment, reasons, runner-up, blocker kinds, pin and failover status,
+    escalation, outcome, latency). Never prompt, completion, tool or reasoning content, even when
+    `log_prompts` is on.
+  * **One-click app setup:** pick an app, preview the target app, file path and a masked diff, then confirm
+    deliberately (Cancel is the default). It applies locally through the existing mode-preserving
+    `apply_patch` with a backup, and offers undo.
+  * Keys are never displayed or copied by the companion.
+* The audit export deliverable above is unchanged.
+
+Exit criteria:
+* Tamper tests detect edits, deletions and reordering.
+* Canary-string tests prove no content reaches the store, logs or exports.
+* Feed privacy fixtures prove no canary content reaches the feed or its rendering, and the feed's fields equal
+  the documented allow-list.
+* Setup fixtures cover golden preview output, no write without confirm, stale-preview abort, mode-preserving
+  apply and byte-exact undo. Tests never stat, read or write a real app configuration path: every path
+  resolves under `tmp_path`, and an autouse write guard fails any write outside it.
+* `import modelsaar` pulls in no tray, PII or cloud dependency.
+
+## 6. Dependencies between phases
+
+* Phase 1 WO 1.1 (claim map) feeds every later docs or site claim: each phase adds its claims to the same map.
+* Phase 2's report format is reused by Phase 3 (cold-penalty comparison) and Phase 4 (burst versus local),
+  in simulated mode.
+* Phase 4's decision fields (`escalated_to_cloud`, spend) are inputs to Phase 5's audit projection.
+* Phase 5's canary leak test covers the redaction path from Phase 4.
+
+## 7. Known risks
+
+| risk | mitigation |
+|---|---|
+| iCloud flags files hidden during long runs | external venv only; check `find $V -flags hidden \| wc -l` = 0 before evidence runs |
+| Site build needs `markdown`, which is not in the `dev` extra | ask for authorisation to install it into the external venv; otherwise NOT RUN |
+| Ollama's OpenAI-compatible layer may ignore `keep_alive` | WO 3.1 verifies against current Ollama docs and a fixture; if unverified, apply `keep_alive` via the native lifecycle call and label the claim |
+| Cursor sends custom-model traffic through its own servers, so a 127.0.0.1 gateway may be unreachable | WO 3.6 documents this honestly and labels real use NOT RUN |
+| Trust-loopback weakens authentication on shared machines | refuse unless host is exactly `127.0.0.1`, `allow_lan` is false and the peer is 127.0.0.1; admin endpoints still need the admin key; the decision record shows `caller=loopback-trusted` |
+| Retention (`observability.retention_days`, default 7) limits the audit range | the export reports the retained window and flags requests outside it; it never fabricates history |
+
+## 8. Status
+
+| phase | branch | state |
+|---|---|---|
+| 1 | `feat/phase-1-triage` | branch created at `b5fa190`; plan docs authored, uncommitted; awaiting review before WO 1.1 |
+| 2 | `feat/phase-2-eval` | not started |
+| 3 | `feat/phase-3-vram-clients` | not started |
+| 4 | `feat/phase-4-cloud-burst` | not started |
+| 5 | `feat/phase-5-enterprise-tray` | not started |

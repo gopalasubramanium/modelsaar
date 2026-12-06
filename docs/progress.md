@@ -2,6 +2,26 @@
 
 Compact state so another session can continue without repeating finished work.
 
+## State (2026-12-06, baseline before the five-phase plan)
+
+* Base: `main` at `b5fa190`, no tracked diff. Released version 1.2.0. Tag `v1.2.0` and the site/installer pin are
+  at `2dc41e7`; that pin differs from HEAD on purpose (HEAD only re-pointed the site and installer after the tag).
+  `docs/roadmap.md` still says "Current release: 1.1.0"; this is a known error, to be fixed in Phase 1 WO 1.2.
+* Independently validated baseline:
+  * from an external venv `/private/tmp/modelsaar-venv-b5fa190` (CPython 3.12.15, `pip install -e '.[dev]'`)
+  * `ruff check src tests`: passed (ruff 0.17.6)
+  * `pytest -rs`: **790 passed, 32 skipped, 0 failed** in 354.71 s (pytest 9.2.0)
+* Local skips are **NOT RUN** on this Mac. CI covers them on Linux.
+  * 19 Playwright (`tests/test_admin_console_browser.py`)
+  * 7 isolation backend (`tests/test_evaluation.py` ×6, `tests/test_operator_workflows.py` ×1)
+  * 6 `onnx` optional extra (`tests/test_layout_onnx.py`)
+* Environment finding: the checkout is in iCloud-synced `~/Documents`. macOS flags files in an in-repo `.venv`
+  hidden, and CPython 3.12 then skips the editable-install `.pth`. That caused 14 subprocess
+  `ModuleNotFoundError: modelsaar` failures in a first in-repo run; none are code defects. Use the external
+  venv for evidence.
+* Plan: [`PLAN.md`](../PLAN.md) with atomic orders in [`docs/work-orders/`](work-orders/). This is separate from
+  the R1–R5 product roadmap in `docs/roadmap.md`.
+
 ## State (2026-10-11, hardening pass)
 
 * Branch `hardening/review-2026-10-11` (base `main` = `1122e1f`, the reviewed commit). Eleven commits;
