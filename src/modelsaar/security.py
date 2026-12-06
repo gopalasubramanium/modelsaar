@@ -19,6 +19,30 @@ def redact(text: str) -> str:
     return _SECRET_RX.sub("[REDACTED]", text)
 
 
+# security.trust_loopback (opt-in, single-user desktop): the caller id of an API request accepted without a key.
+# It cannot collide with a key's caller id, which is hexadecimal. Every such request shares this one identity.
+LOOPBACK_CALLER = "loopback-trusted"
+LOOPBACK_PEER = "127.0.0.1"
+_CREDENTIAL_HEADERS = ("authorization", "x-api-key")
+
+
+def loopback_trusted(cfg: Config, headers: dict[str, str], peer: str | None) -> bool:
+    """Whether an API request that carried no valid key may still be served as ``LOOPBACK_CALLER``: only
+    with ``security.trust_loopback`` on, only when the TCP peer is exactly ``127.0.0.1``, and only when the
+    request supplied no credential at all (a wrong key stays a refusal). ``peer`` is the connection's own
+    address; forwarding headers (X-Forwarded-For, X-Real-IP, Forwarded) are never consulted. Admin access is
+    not affected: it always needs the admin key (``Auth.is_admin``)."""
+    if not cfg.security.trust_loopback or peer != LOOPBACK_PEER:
+        return False
+    return not any(k.lower() in _CREDENTIAL_HEADERS for k in headers)
+
+
+def recorded_caller(caller_id: str) -> str:
+    """The caller a decision record names: ``LOOPBACK_CALLER`` for a request accepted without a key, and
+    nothing otherwise (records of keyed requests carry no caller field)."""
+    return caller_id if caller_id == LOOPBACK_CALLER else ""
+
+
 class Auth:
     def __init__(self, cfg: Config) -> None:
         self.cfg = cfg

@@ -295,11 +295,11 @@ def _probe_offline(cfg: Config, args: argparse.Namespace) -> None:
         _out(reps, True)
 
 
-# One line, printed by `serve` when security.trust_loopback is on. It describes this build: the request path
-# does not use the setting yet (WO 1.9 changes this line together with the behaviour).
+# One line, printed by `serve` when security.trust_loopback is on.
 TRUST_LOOPBACK_WARNING = (
-    "warning: security.trust_loopback is on (limited to 127.0.0.1, for a single-user desktop); this build still "
-    "requires an API key on every request, and the admin key is always required"
+    "warning: security.trust_loopback is on: API requests from 127.0.0.1 without a key are accepted as one shared "
+    "caller (single-user desktop only, with no local tunnel or reverse proxy); a wrong key is still refused, and "
+    "the admin key is always required"
 )
 
 
@@ -326,7 +326,9 @@ def cmd_serve(args: argparse.Namespace) -> None:
     print(f"API key file:   {cfg.resolve(cfg.server.api_keys_file)}")
     print(f"admin key file: {cfg.resolve(cfg.server.admin_key_file)}")
     print(f"admin console:  {url}/admin/ui   (enter the admin key)")
-    uvicorn.run(app, host=cfg.server.host, port=cfg.server.port, log_level="warning")
+    # With trust_loopback on, request.client must be the TCP peer: uvicorn's proxy-header rewriting is turned off.
+    proxy = {"proxy_headers": False} if cfg.security.trust_loopback else {}
+    uvicorn.run(app, host=cfg.server.host, port=cfg.server.port, log_level="warning", **proxy)
 
 
 def cmd_status(args: argparse.Namespace) -> None:

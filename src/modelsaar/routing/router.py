@@ -18,6 +18,7 @@ from ..catalogue import apply_catalogue, load_catalogue
 from ..config import BudgetConfig, Config
 from ..protocol.openai import active_fields, request_budget
 from ..registry import Deployment, Measurement, Registry, merge_capabilities
+from ..security import recorded_caller
 from ..store import Store
 from .admission import Admission, AdmissionRejected
 from .affinity import AffinityStore
@@ -502,7 +503,7 @@ class Router:
         estimates here — it neither moves the job nor names deployments it could spill to — and time
         budgets, which describe a caller waiting on a connection, are not applied (and are recorded as such)."""
         t0 = time.monotonic()
-        dec = Decision(config_hash=self.cfg.config_hash, registry_version=self.registry.version)
+        dec = Decision(config_hash=self.cfg.config_hash, registry_version=self.registry.version, caller=recorded_caller(caller_id))
         dec.requested_model = str(body.get("model", ""))
         dec.stream = bool(body.get("stream"))
         if dry:
@@ -1258,7 +1259,7 @@ class Router:
     # ------------------------------------------------------------------ #
     async def route_embeddings(self, body: dict[str, Any], caller_id: str) -> Decision:
         t0 = time.monotonic()
-        dec = Decision(config_hash=self.cfg.config_hash, registry_version=self.registry.version, endpoint="embeddings")
+        dec = Decision(config_hash=self.cfg.config_hash, registry_version=self.registry.version, endpoint="embeddings", caller=recorded_caller(caller_id))
         dec.requested_model = str(body.get("model", ""))
         req = Requirements(role="embedding")
         contract = next((c for c in self.cfg.embeddings if c.alias == dec.requested_model), None)
@@ -1343,14 +1344,14 @@ class Router:
         return dec
 
     # ------------------------------------------------------------------ #
-    def route_role(self, role: str, endpoint: str, requested: str, chat_body: dict[str, Any], needs_vision: bool, signal: str) -> Decision:
+    def route_role(self, role: str, endpoint: str, requested: str, chat_body: dict[str, Any], needs_vision: bool, signal: str, caller_id: str = "") -> Decision:
         """Choose a special-purpose deployment (``guardrail`` / ``ocr``) for a pipeline endpoint: an explicit
         deployment id with that role, or ``auto`` -> every deployment of the role that passes the hard
         filters (enabled, healthy, locality, memory feasibility, effective context for ``chat_body``, vision
         when images are sent), resident first, then by id. Chat aliases are not valid here and a chat
         deployment is never substituted: role mismatch is a hard exclusion."""
         t0 = time.monotonic()
-        dec = Decision(config_hash=self.cfg.config_hash, registry_version=self.registry.version, endpoint=endpoint)
+        dec = Decision(config_hash=self.cfg.config_hash, registry_version=self.registry.version, endpoint=endpoint, caller=recorded_caller(caller_id))
         dec.requested_model = requested
         req = Requirements(role=role, needs_vision=needs_vision)
         req.tokens = estimate_chat_tokens(chat_body, self.cfg.routing.token_estimate, False)
@@ -1421,7 +1422,7 @@ class Router:
         resident ones first, then by id. No quality scoring applies: decision models are not measured by
         the evaluation harness, so the choice is deterministic and fully explained in the record."""
         t0 = time.monotonic()
-        dec = Decision(config_hash=self.cfg.config_hash, registry_version=self.registry.version, endpoint="decisions")
+        dec = Decision(config_hash=self.cfg.config_hash, registry_version=self.registry.version, endpoint="decisions", caller=recorded_caller(caller_id))
         dec.requested_model = str(body.get("model", ""))
         req = Requirements(role="decision", needs_vision=needs_vision)
         nq = len(body.get("questions") or {}) if isinstance(body.get("questions"), dict) else 0

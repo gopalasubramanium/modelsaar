@@ -622,7 +622,8 @@ credential step.
   * `src/modelsaar/server.py` (`_require_caller` near line 199, admin guard near line 207, every
     `_require_caller` call site)
   * `src/modelsaar/security.py`, `src/modelsaar/admin_console.py` (`_admin`, `_guard_mutation`)
-  * `tests/test_hardening_2026_10_11.py` (auth tests)
+  * auth tests: `tests/test_acceptance.py`, `tests/test_decisions_endpoint.py`, `tests/test_review_regressions.py`,
+    `tests/test_admin_console.py`
 * **Objective:**
   * When `trust_loopback` is true and the TCP peer (`request.client.host`) is `127.0.0.1`, an API request
     without an `msk_` key is accepted as caller `loopback-trusted`.

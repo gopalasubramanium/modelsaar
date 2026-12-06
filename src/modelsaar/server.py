@@ -87,7 +87,7 @@ from .routing.admission import AdmissionRejected
 from .routing.cascade import acceptance_problem
 from .routing.decision import Decision
 from .routing.router import NoEligibleDeployment, Router
-from .security import Auth, redact
+from .security import LOOPBACK_CALLER, Auth, loopback_trusted, recorded_caller, redact
 from .store import Store
 from .video_frames import sample_request
 
@@ -197,10 +197,15 @@ async def _read_json(request: Request, limit: int) -> dict[str, Any]:
 
 
 def _require_caller(state: GatewayState, request: Request) -> str:
-    caller = state.auth.caller(dict(request.headers))
-    if not caller:
-        raise ProtocolError("missing or invalid API key", status=401, code="authentication_error")
-    return caller
+    headers = dict(request.headers)
+    caller = state.auth.caller(headers)
+    if caller:
+        return caller
+    # security.trust_loopback: a keyless request from the TCP peer 127.0.0.1 (request.client is the connection's
+    # own address; uvicorn's proxy-header rewriting is off while the setting is on). Admin routes never get here.
+    if loopback_trusted(state.cfg, headers, request.client.host if request.client else None):
+        return LOOPBACK_CALLER
+    raise ProtocolError("missing or invalid API key", status=401, code="authentication_error")
 
 
 def _require_admin(state: GatewayState, request: Request) -> None:
@@ -340,7 +345,7 @@ async def _chat_core(
 
     def _late(dec: Decision | None, code: str, why: str, headers: dict[str, str] | None = None) -> Response:
         if dec is None:
-            dec = Decision(config_hash=state.cfg.config_hash, registry_version=router.registry.version, requested_model=str(body.get("model", "")), endpoint=protocol)
+            dec = Decision(config_hash=state.cfg.config_hash, registry_version=router.registry.version, requested_model=str(body.get("model", "")), endpoint=protocol, caller=recorded_caller(caller))
         dec.outcome, dec.outcome_detail = "deadline", why
         router.record(dec)
         return _json(504, error_body(why, code=code, modelsaar={"request_id": dec.request_id}), {"X-ModelSaar-Request-Id": dec.request_id, **(headers or {})})
@@ -1184,7 +1189,7 @@ async def guardrails_endpoint(request: Request) -> Response:
     state.requests_total += 1
     gcfg = state.cfg.pipelines.guardrail
     try:
-        _require_caller(state, request)
+        caller = _require_caller(state, request)
         body = await _read_json(request, state.cfg.server.max_request_bytes)
         req = parse_guardrail_request(body, gcfg)
     except ProtocolError as e:
@@ -1192,7 +1197,7 @@ async def guardrails_endpoint(request: Request) -> Response:
         return _json(e.status, e.body())
     bodies = [(name, guardrail_chat_body(req, text, gcfg)) for name, text in req["criteria"]]
     try:
-        dec = router.route_role("guardrail", "guardrails", req["model"], max(bodies, key=lambda b: len(b[1]["messages"][-1]["content"]))[1], False, f"guardrails:{len(bodies)} criteria, target={req['target']}")
+        dec = router.route_role("guardrail", "guardrails", req["model"], max(bodies, key=lambda b: len(b[1]["messages"][-1]["content"]))[1], False, f"guardrails:{len(bodies)} criteria, target={req['target']}", caller_id=caller)
     except NoEligibleDeployment as e:
         state.requests_failed += 1
         return _no_eligible_response(e.decision)
@@ -1381,7 +1386,7 @@ async def ensemble_endpoint(request: Request) -> Response:
         return _no_eligible_response(e.decision)
     except _EnsembleDeadline:
         state.requests_failed += 1
-        dec = Decision(config_hash=state.cfg.config_hash, registry_version=router.registry.version, requested_model=req["model"], endpoint="ensemble", outcome="ensemble_deadline", outcome_detail=late + " while routing; nothing was dispatched")
+        dec = Decision(config_hash=state.cfg.config_hash, registry_version=router.registry.version, requested_model=req["model"], endpoint="ensemble", outcome="ensemble_deadline", outcome_detail=late + " while routing; nothing was dispatched", caller=recorded_caller(caller))
         router.record(dec)
         return _json(424, error_body(dec.outcome_detail, code="ensemble_deadline", modelsaar={"request_id": dec.request_id}), {"X-ModelSaar-Request-Id": dec.request_id})
     dec.endpoint = "ensemble"
@@ -1510,7 +1515,7 @@ async def ocr_endpoint(request: Request) -> Response:
     state.requests_total += 1
     ocfg = state.cfg.pipelines.ocr
     try:
-        _require_caller(state, request)
+        caller = _require_caller(state, request)
         body = await _read_json(request, state.cfg.server.max_request_bytes)
         req = parse_ocr_request(body, ocfg)
     except ProtocolError as e:
@@ -1589,7 +1594,7 @@ async def ocr_endpoint(request: Request) -> Response:
             why = f"{source} no recognisable region" if not req["regions"] else f"{source} {len(req['regions'])} regions; the limit is pipelines.ocr.max_regions={ocfg.max_regions}"
             return _json(422 if not req["regions"] else 413, error_body(why, code="layout_regions", modelsaar={"layout": layout_info}))
     try:
-        dec = router.route_role("ocr", "ocr", req["model"], ocr_chat_body(req["model"], req["regions"][0], ocfg), True, f"ocr:{len(req['regions'])} region(s){' after layout' if layout_info else ''}")
+        dec = router.route_role("ocr", "ocr", req["model"], ocr_chat_body(req["model"], req["regions"][0], ocfg), True, f"ocr:{len(req['regions'])} region(s){' after layout' if layout_info else ''}", caller_id=caller)
     except NoEligibleDeployment as e:
         state.requests_failed += 1
         return _no_eligible_response(e.decision)

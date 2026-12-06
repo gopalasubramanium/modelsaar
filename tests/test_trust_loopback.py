@@ -1,8 +1,9 @@
 """WO 1.8: `security.trust_loopback` and `modelsaar serve --trust-loopback`: the setting, its refusal rules,
 the run-only override, the startup warning, and the admin console keeping the run-only flag.
 
-The request path does not use the setting yet (WO 1.9): every test here is about configuration and startup.
-Every test name contains ``trust_loopback`` so that ``pytest -k trust_loopback`` selects them all."""
+The request path (WO 1.9) is tested in tests/test_trust_loopback_authentication.py; every test here is about
+configuration and startup. Every test name contains ``trust_loopback`` so that ``pytest -k trust_loopback``
+selects them all."""
 
 from __future__ import annotations
 
@@ -280,21 +281,29 @@ def test_trust_loopback_serve_warns_once_and_binds_127_0_0_1(no_container, no_se
         out
     )
     assert len(cli.TRUST_LOOPBACK_WARNING.splitlines()) == 1
-    assert no_server == [{"host": "127.0.0.1", "port": port, "log_level": "warning"}]
+    # With the setting on, uvicorn's proxy-header rewriting is off (request.client is the TCP peer).
+    assert no_server == [{"host": "127.0.0.1", "port": port, "log_level": "warning", "proxy_headers": False}]
     assert path.read_bytes() == before, "the file is not written"
-    # Accurate for this build: keys are still required on every request, the admin key always.
+    # Accurate for this build: keyless requests from 127.0.0.1 are accepted as one shared caller, only on a
+    # single-user desktop without a local tunnel or reverse proxy; a wrong key is refused; the admin key always.
     assert (
-        "still requires an API key on every request" in cli.TRUST_LOOPBACK_WARNING
+        "requests from 127.0.0.1 without a key are accepted as one shared caller"
+        in cli.TRUST_LOOPBACK_WARNING
+        and "single-user desktop only, with no local tunnel or reverse proxy" in cli.TRUST_LOOPBACK_WARNING
+        and "a wrong key is still refused" in cli.TRUST_LOOPBACK_WARNING
         and "admin key is always required" in cli.TRUST_LOOPBACK_WARNING
     )
     # Without the flag: no warning.
     assert serve(path) is None
     assert cli.TRUST_LOOPBACK_WARNING not in capsys.readouterr().out
+    assert no_server[1] == {"host": "127.0.0.1", "port": port, "log_level": "warning"}, (
+        "unchanged with the setting off"
+    )
     # Set in the file instead: the same warning.
     write_yaml(path, {"host": "127.0.0.1", "port": port}, {"trust_loopback": True})
     assert serve(path) is None
     assert capsys.readouterr().out.count(cli.TRUST_LOOPBACK_WARNING) == 1
-    assert len(no_server) == 3
+    assert len(no_server) == 3 and no_server[2]["proxy_headers"] is False
 
 
 @pytest.mark.parametrize(

@@ -109,9 +109,24 @@ blocker and the remedy, unless all of these hold:
   `container` variable (systemd-nspawn, LXC, Podman). No single signal is reliable everywhere: a runtime that
   sets none of these is not detected, so do not turn the setting on inside a container.
 
-In this release the setting changes nothing on the request path: every inference request still needs an API
-key, and `serve` still requires both key files and prints a one-line warning saying so. The admin key is
-always required for the admin API and the console.
+With the setting on, an API request whose TCP peer is `127.0.0.1` and that carries no credential at all (no
+`Authorization` and no `x-api-key` header) is accepted as the caller `loopback-trusted`; its decision record
+says `"caller": "loopback-trusted"`. Everything else is unchanged:
+
+* A wrong or malformed key is still refused (401), from 127.0.0.1 too.
+* Any other peer, `::1` included, still needs a valid key.
+* `X-Forwarded-For`, `X-Real-IP` and `Forwarded` are ignored: while the setting is on, `serve` turns off
+  uvicorn's proxy-header rewriting, so the peer is the connection's own address.
+* The admin API and the admin console always require the admin key.
+* `serve` still requires both key files, and prints a one-line warning while the setting is on.
+* Cluster jobs (`/v1/cluster/jobs`) still need a key.
+
+Use it only on a single-user desktop with no local tunnel or reverse proxy:
+
+* Every keyless local client is the same caller. Any local process can read or delete stored responses and
+  conversations that another keyless process created, and shares its session affinity and feedback.
+* A tunnel or reverse proxy on the same machine (an SSH remote forward, a tunnelling agent, nginx and the
+  like) connects from 127.0.0.1, so the remote clients it forwards would be accepted without a key.
 
 ## Run the published container image
 

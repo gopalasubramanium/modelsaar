@@ -380,6 +380,85 @@ Compact state so another session can continue without repeating finished work.
   * No GX10, no network beyond loopback, no remote writes, no install, no push, no publication. The six
     untracked user `.DS_Store` files (root, `.github/`, `docs/`, `site/`, `src/`, `tests/`) were left untouched
     and are not part of the change.
+* **WO 1.9 implemented; independent review completed; local, uncommitted on feat/phase-1-triage; not pushed, no
+  remote writes.** Attempt 1 of 3.
+  * The user approved these decisions after the read-only audit:
+    1. A wrong credential always stays 401. The keyless path applies only when neither `Authorization` nor
+       `x-api-key` was supplied.
+    2. uvicorn's proxy-header rewriting is off only while `trust_loopback` is on, in both `cli.cmd_serve` and
+       `GatewayThread`.
+    3. Every decision a loopback-trusted request produces carries `caller: "loopback-trusted"`. Keyed records
+       are unchanged and older records stay readable.
+    4. Only assertions and docs whose wording became false are updated, with equally strict checks.
+    5. The focused test names match both `-k` terms.
+  * `src/modelsaar/security.py`:
+    * `LOOPBACK_CALLER = "loopback-trusted"`.
+    * `loopback_trusted(cfg, headers, peer)` is true only with the setting on, the TCP peer exactly
+      `127.0.0.1`, and no credential header in any letter case.
+    * `recorded_caller()` gives `"loopback-trusted"` for that caller and nothing for any other.
+  * `src/modelsaar/server.py`:
+    * `_require_caller` keeps the key path first, then the loopback rule on `request.client.host`, otherwise
+      401. Admin guards are unchanged.
+    * Guardrails and OCR pass the caller to `route_role`.
+    * The `_late` fallback and the ensemble-deadline record carry the caller.
+  * `src/modelsaar/routing/router.py`: `route_chat`, `route_embeddings`, `route_decisions` and `route_role` set
+    the caller when the decision is created, so refusal records carry it too.
+  * `src/modelsaar/routing/decision.py`: a `caller` field, emitted only when set.
+  * `src/modelsaar/cli.py`, `runtime.py`: `proxy_headers=False` only with the setting on. The one-line warning
+    now describes the request-path behaviour.
+  * Wording corrected:
+    * The `config.py` `SecurityConfig` comment.
+    * The `config.py` `ToolAccess` docstring and error, and `docs/hosted-tools.md`: the 12-character id is the
+      hosted-tool audit id; decision records carry no keyed caller id, only `"loopback-trusted"`.
+    * The WO 1.9 "Read first" auth-test pointer, which now names `tests/test_acceptance.py`,
+      `tests/test_decisions_endpoint.py`, `tests/test_review_regressions.py` and `tests/test_admin_console.py`.
+  * Docs (`docs/installation.md`, `SECURITY.md`): the request-path behaviour, the one shared local identity,
+    and that a local tunnel or reverse proxy makes remote clients appear as 127.0.0.1, so the setting is only
+    for a single-user desktop with no such proxy.
+  * `tests/test_trust_loopback.py`: only what became false. The docstring; the warning assertion, now four
+    exact phrases; the uvicorn arguments, now `proxy_headers: False` with the setting on and the unchanged
+    arguments with it off.
+  * New `tests/test_trust_loopback_authentication.py`: 14 functions, 31 cases.
+    * The rule over peers, credential headers and both settings.
+    * Keyless chat from 127.0.0.1 with the setting on → 200; off → 401.
+    * Five wrong or empty credentials from loopback → 401.
+    * Valid keys keep their own identity, with no `caller` in their records.
+    * 11 admin routes → 403 without the admin key.
+    * Cluster jobs need a key.
+    * Forged `X-Forwarded-For`, `X-Real-IP` and `Forwarded` from four non-loopback ASGI peers → 401.
+    * A real loopback peer claiming 10.0.0.9 stays the TCP peer, with a uvicorn proxy-middleware control.
+    * The caller is recorded, without prompt text, on chat, responses, messages, embeddings, decisions,
+      guardrails, OCR, a no-eligible refusal, the `_late` fallback and the ensemble deadline.
+    * Older records stay readable.
+    * Keyless clients share stored responses and conversations; a keyed client does not see them.
+  * `site/facts.py` `TEST_COUNTS.total` 979 → 1010, from collection.
+  * Decision-record evidence (scratch script, keyless chat over real loopback, 200): `"caller":
+    "loopback-trusted"`, `"outcome": "ok"`. Neither the prompt nor the answer text is in the record.
+  * Validation:
+    * `pytest -rs -k "trust_loopback or authentication"`: **70 passed**, all on the first run. One existing
+      case is included, `tests/test_native_video_probe.py::test_probe_checks_native_video_order[401-authentication
+      required-unknown]`, whose id contains "authentication".
+    * After `ruff format` of the two test files (line wrapping only) and the count update: 71 passed with
+      `test_the_site_test_count_is_what_pytest_collects`.
+    * `ruff check src tests`: clean.
+    * Collection: 1010.
+    * `pytest -rs`: **978 passed, 32 skipped** (1010 collected) in 386.78s. The 32 skips are the baseline: 19
+      Playwright cases, 7 sandbox/isolation cases and 6 ONNX cases.
+    * `git diff --check`: clean.
+    * These counts were confirmed independently in the user's review.
+  * Follow-up wording corrections (WO 1.9 pointer, `ToolAccess`, `docs/hosted-tools.md`, this entry) were made
+    after the gate. Independent post-follow-up validation (user's run):
+    * `pytest -q tests/test_hosted_tools.py tests/test_trust_loopback.py tests/test_trust_loopback_authentication.py`:
+      passed (exit 0). This includes the hosted-tools tests that match the `ToolAccess` error.
+    * `ruff check` on every modified Python file: passed.
+    * `git diff --check`: clean.
+    * A repository-wide `ruff check` reports three issues, all in the unchanged `site/build.py`: its Python 3.10
+      lint target rejects existing escaped quotes in an f-string, plus one B023. The required standard
+      `ruff check src tests` passed in Claude's earlier gate.
+  * **NOT RUN:** `site/build.py` and `site/check_site.py`: `markdown` is not installed and was not installed.
+  * No GX10 or remote activity; network only on loopback; no install, push or publication. The six untracked
+    user `.DS_Store` files (root, `.github/`, `docs/`, `site/`, `src/`, `tests/`) were left untouched and are not
+    part of the change.
 
 ## State (2026-12-06, baseline before the five-phase plan)
 

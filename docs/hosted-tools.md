@@ -111,9 +111,11 @@ API key #1: caller 9f2c41d0…(64 hex)…77ab  (audit id 9f2c41d0a1b2)  tools: h
 API key #2: caller 03be9a55…(64 hex)…c410  (audit id 03be9a55d6e7)  tools: (none)
 ```
 
-The 12-character *audit id* is the caller id that decision records and the audit show. It is a display
-prefix of the digest and **authorizes nothing**: an `access` entry must carry the whole digest, the
-comparison is over the whole digest, and a prefix in the configuration is a load error.
+The 12-character *audit id* is the caller id that the hosted-tool call audit shows. It is a display prefix
+of the digest and **authorizes nothing**: an `access` entry must carry the whole digest, the comparison is
+over the whole digest, and a prefix in the configuration is a load error. Decision records do not carry a
+keyed caller id; their only caller field is `"caller": "loopback-trusted"`, on keyless requests accepted
+under `security.trust_loopback` ([installation guide](installation.md#trust-loopback-opt-in-single-user-desktop)).
 
 Tool connections discard cookies from responses and request uncompressed data. A server must return
 identity encoding. These rules keep the byte limit meaningful before decoding.

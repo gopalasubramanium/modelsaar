@@ -85,10 +85,11 @@ def container_signals() -> list[str]:
 class SecurityConfig(StrictModel):
     # LAN exposure is opt-in and must be paired with a non-loopback bind.
     allow_lan: bool = False
-    # Opt-in for a single-user desktop: requests from the TCP peer 127.0.0.1 may be served without an API key
-    # (the request path is a later change; this build still requires the key). Refused unless server.host is
-    # exactly 127.0.0.1, allow_lan is false and no container marker is present (Config._check). The admin key
-    # is always required. `modelsaar serve --trust-loopback` sets it for one run without writing the file.
+    # Opt-in for a single-user desktop: API requests from the TCP peer 127.0.0.1 that carry no credential are
+    # served as the one shared caller "loopback-trusted" (security.loopback_trusted); a wrong key is still
+    # refused. Refused unless server.host is exactly 127.0.0.1, allow_lan is false and no container marker is
+    # present (Config._check). The admin key is always required. `modelsaar serve --trust-loopback` sets it for
+    # one run without writing the file.
     trust_loopback: bool = False
     # local_only: only deployments with locality=local are eligible.
     locality_mode: Literal["local_only", "allow_remote"] = "local_only"
@@ -915,8 +916,10 @@ class McpTool(StrictModel):
 class ToolAccess(StrictModel):
     """Which catalogue tools one API key may use. ``caller`` is the key's full identity: the SHA-256 of
     the key, 64 hex characters (`modelsaar tools callers` prints it), so no key appears in the config.
-    Authorization compares the whole digest. The 12-character caller id shown in decision records and
-    in the audit is a display prefix of it and is never used to authorize anything."""
+    Authorization compares the whole digest. The 12-character audit id shown in the hosted-tool call audit is
+    a display prefix of it and is never used to authorize anything. Decision records carry no keyed caller id:
+    their only caller field is ``"loopback-trusted"``, on keyless requests served under
+    ``security.trust_loopback``."""
 
     caller: str
     tools: tuple[str, ...]
@@ -926,7 +929,7 @@ class ToolAccess(StrictModel):
         if not re.fullmatch(r"[0-9a-f]{64}", self.caller):
             raise ValueError(
                 "hosted_tools.access[].caller must be the full SHA-256 of the API key (64 lower-case hex characters; "
-                "`modelsaar tools callers` prints it). The 12-character caller id of decision records is a display prefix and is not accepted"
+                "`modelsaar tools callers` prints it). The 12-character audit id of the hosted-tool call audit is a display prefix and is not accepted"
             )
         return self
 

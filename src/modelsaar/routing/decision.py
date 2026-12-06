@@ -25,6 +25,9 @@ class Decision:
     chosen: str | None = None
     served_fingerprint: str = ""
     feedback_binding: str = ""
+    # "loopback-trusted" for a request served without an API key under security.trust_loopback (WO 1.9);
+    # empty, and absent from the record, for a keyed request and in records written before this field existed.
+    caller: str = ""
     evidence: str = ""
     classifier: dict[str, Any] = field(default_factory=dict)
     affinity: dict[str, Any] = field(default_factory=dict)
@@ -100,6 +103,7 @@ class Decision:
             "candidates": self.candidates,
             "chosen": self.chosen,
             **({"served_fingerprint": self.served_fingerprint, "feedback_binding": self.feedback_binding} if self.feedback_binding else {}),
+            **({"caller": self.caller} if self.caller else {}),
             "evidence": self.evidence,
             "classifier": self.classifier,
             "affinity": self.affinity,

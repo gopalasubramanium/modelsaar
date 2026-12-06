@@ -54,7 +54,9 @@ class GatewayThread:
         return local_url(self.cfg)
 
     def start(self) -> str:
-        config = uvicorn.Config(self.app, host=self.cfg.server.host, port=self.cfg.server.port, log_level="error")
+        # As `serve`: with trust_loopback on, request.client is the TCP peer (no proxy-header rewriting).
+        proxy = {"proxy_headers": False} if self.cfg.security.trust_loopback else {}
+        config = uvicorn.Config(self.app, host=self.cfg.server.host, port=self.cfg.server.port, log_level="error", **proxy)
         self._server = uvicorn.Server(config)
         self._thread = threading.Thread(target=self._server.run, daemon=True)
         self._thread.start()
