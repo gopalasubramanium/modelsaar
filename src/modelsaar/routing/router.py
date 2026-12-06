@@ -146,7 +146,45 @@ class Router:
         }
         self.admission.reconcile_residency(self.registry.all(), observed)
 
+    def not_contacted(self, adapter: BaseAdapter) -> bool:
+        """Under local_only a backend declared remote is never contacted: no discovery, health or residency
+        request, so neither metadata requests nor the backend's configured key leave the host."""
+        return self.cfg.security.locality_mode == "local_only" and adapter.cfg.locality != "local"
+
+    NOT_CONTACTED = "not contacted: the backend is declared remote and security.locality_mode is local_only"
+
+    def _configured_only(self, adapter: BaseAdapter) -> list[Deployment]:
+        """The deployments the configuration names for a backend that is not contacted (``backends[].models`` and
+        ``deployments[]``), registered unhealthy so that a request naming one is refused with its locality reason
+        instead of being reported as an unknown model. Overrides are applied by ``refresh`` as for any deployment."""
+        cfg = adapter.cfg
+        declared = {m.name: m for m in cfg.models}
+        names = list(dict.fromkeys([*declared, *(o.model for o in self.cfg.deployments if o.backend == cfg.id)]))
+        out: list[Deployment] = []
+        for name in names:
+            dep = Deployment(
+                id=f"{cfg.id}/{name}", backend_id=cfg.id, backend_type=cfg.type, model=name, runtime=cfg.type,
+                endpoint=adapter.endpoint, resource_pool=cfg.resource_pool, discovered=False, available_on_disk=False,
+                discovered_at=time.time(), healthy=False, locality=cfg.locality,
+                locality_evidence=f"operator declared backend locality={cfg.locality}; {self.NOT_CONTACTED}",
+            )
+            dep.last_error = self.NOT_CONTACTED
+            d = declared.get(name)
+            if d:
+                dep.configured = True
+                dep.role = d.role
+                dep.context_length = d.context_length
+                dep.max_output_tokens = d.max_output_tokens
+                dep.tags = list(d.tags)
+                dep.enabled = d.enabled
+                dep.embedding_dimensions = d.embedding_dimensions
+                merge_capabilities(dep, {k: v for k, v in d.capabilities.model_dump().items() if v != "unknown"}, "operator", note="backends[].models declaration")
+            out.append(dep)
+        return out
+
     async def _discover_backend(self, bid: str, adapter: BaseAdapter) -> list[Deployment]:
+        if self.not_contacted(adapter):
+            return self._configured_only(adapter)
         return await adapter.discover()
 
     def _apply_overrides(self, d: Deployment) -> None:
@@ -307,6 +345,8 @@ class Router:
     async def refresh_residency(self) -> None:
         """Cheap update of loaded/healthy flags without full discovery."""
         for bid, a in self.adapters.items():
+            if self.not_contacted(a):
+                continue
             ok, msg = await a.health()
             loaded = await a.loaded_models() if ok else None
             for d in self.registry.by_backend(bid):
@@ -1003,6 +1043,11 @@ class Router:
         d = self.registry.get(f"{c.backend}/{c.model}")
         if d is None:
             return None, "configured classifier deployment not found"
+        if d.locality != "local" and not (c.allow_remote and self.cfg.security.locality_mode == "allow_remote"):
+            return None, (
+                f"classifier deployment {d.id} is not local ({d.locality_evidence[:60]}); message excerpts stay on the host"
+                " unless routing.classifier.allow_remote and security.locality_mode=allow_remote are both set"
+            )
         if not (d.healthy and d.enabled):
             return None, "configured classifier deployment is disabled or unhealthy"
         if c.mode == "decision" and d.role != "decision":
@@ -1013,11 +1058,6 @@ class Router:
             return None, (
                 f"classifier mode 'chat' needs a generative deployment; {d.id} has role {d.role}"
                 + (" (set routing.classifier.mode: decision for a decision model)" if d.role == "decision" else "")
-            )
-        if d.locality != "local" and not (c.allow_remote and self.cfg.security.locality_mode == "allow_remote"):
-            return None, (
-                f"classifier deployment {d.id} is not local ({d.locality_evidence[:60]}); message excerpts stay on the host"
-                " unless routing.classifier.allow_remote and security.locality_mode=allow_remote are both set"
             )
         return d, ""
 
