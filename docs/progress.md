@@ -11,7 +11,17 @@ Compact state so another session can continue without repeating finished work.
   * Full baseline: `ruff check src tests` clean; `pytest -rs` **790 passed, 32 skipped, 0 failed**.
   * Cited test selectors collect 319 items and match passing cases in the baseline JUnit.
   * Required protocol subset (`tests/test_protocol_translations.py`, `tests/test_responses_store.py`): 44/44 passed.
-* **Next: WO 1.2** (roadmap release fact and version-consistency check).
+* **WO 1.2 passed independent review; commit pending** (not yet committed).
+  * `docs/roadmap.md`: only the "Current release" line changed, from 1.1.0 to
+    [1.2.0](releases/v1.2.0.md). R1–R5 are unchanged.
+  * New `tests/test_release_facts.py`, a four-test version-consistency guard: `pyproject.toml` version ==
+    `__version__`; `site/facts.py` `PYPI_VERSION` == the roadmap's current release; `docs/releases/v<PYPI_VERSION>.md`
+    exists; `STABLE_TAG == "v" + PYPI_VERSION`.
+  * Fail before, on a temp copy of the `b5fa190` tree: 1 failed, 3 passed (stale roadmap 1.1.0 vs `PYPI_VERSION` 1.2.0).
+  * Pass after: 4 passed.
+  * Claude's gate: `ruff check src tests` clean; `pytest -rs` **794 passed, 32 skipped, 0 failed**.
+  * Independent validation: `ruff check src tests` clean; `pytest -rs` **794 passed, 32 skipped**.
+* **Next: WO 1.3** (make site claims checkable at build time).
 
 ## State (2026-12-06, baseline before the five-phase plan)
 
