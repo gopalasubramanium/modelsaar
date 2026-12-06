@@ -11,9 +11,9 @@ OpenCode 2.3.0 on macOS completed a file-read tool round trip through ModelSaar 
 
 File: `~/.config/opencode/opencode.json` (global) or `./opencode.json` (project); JSON or JSONC.
 Top-level **`provider`** (singular). Use `npm: "@ai-sdk/openai-compatible"` → Chat Completions
-(`@ai-sdk/openai` defaults to the Responses API; from 0.2 ModelSaar implements a stateless subset of it —
-`docs/protocols.md` — which has not been run with OpenCode, so this guide stays on Chat Completions). Include `/v1`.
-Models are declared manually.
+(`@ai-sdk/openai` defaults to the Responses API; from 0.2 ModelSaar implements a subset of it —
+`docs/protocols.md` — which has not been run with OpenCode (NOT RUN), so this guide stays on Chat Completions). Include `/v1`.
+Models are declared manually. <!-- claim: E03 --> <!-- claim: I02 --> <!-- claim: A06 --> <!-- claim: E02 -->
 
 ```jsonc
 {

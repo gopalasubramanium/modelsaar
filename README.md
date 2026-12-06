@@ -52,7 +52,7 @@ llama.cpp, other OpenAI-compatible servers). It does not replace them, ship mode
    the model that asked for them; a pinned conversation stays on its model.
 5. **Record why.** Every response carries a request id, and the admin console and the CLI explain the
    decision in sentences. The routing record is metadata only: no prompt, no answer. (Storing responses for
-   the Responses API is a separate feature, off unless you turn it on.)
+   the Responses API is a separate feature, off unless you turn it on.) <!-- claim: M05 -->
 
 ## One real request
 
@@ -130,7 +130,7 @@ prints its exact settings: `modelsaar client-config open-webui`, `modelsaar clie
 | Avoid slow or saturated deployments | `routing.load.mode: prefer`, per-alias and per-request time budgets — [routing](docs/routing.md#slow-and-saturated-deployments-routingload-time-budgets) |
 | Change routing settings without a restart | the console's Settings view: preview, apply, undo — [admin console](docs/admin-console.md) |
 | Inspect a decision from a script | `X-ModelSaar-Request-Id`, `modelsaar decisions`, `modelsaar explain -m "…"`, `GET /admin/decisions/<id>` |
-| Use the Responses or Anthropic Messages API | [protocols](docs/protocols.md) |
+| Use the Responses or Anthropic Messages API | [protocols](docs/protocols.md) <!-- claim: A06 --> <!-- claim: A15 --> |
 | Know what will keep working | [stable contract](docs/stable-contract.md) · [platforms](docs/platforms.md) · [privacy and security](docs/privacy.md) |
 
 Container (gateway only; your models stay with the inference server on the host):
@@ -236,7 +236,7 @@ against real models (owner's GX10 via Tailscale, 2026-10-11); **D** documented f
 
 | area | status |
 |---|---|
-| `GET /v1/models`, `POST /v1/chat/completions` (non-stream + SSE), `POST /v1/embeddings`, `/healthz`, `/readyz` | F |
+| `GET /v1/models`, `POST /v1/chat/completions` (non-stream + SSE), `POST /v1/embeddings`, `/healthz`, `/readyz` | F <!-- claim: M21 --> |
 | `POST /v1/decisions` — typed questions answered by a decision model (Ollama `/v1/systemone`); contract in `docs/routing.md` | F and L: two real decision models answered the [decision preview smoke test](docs/live-runs/2026-10-28-decision-preview-smoke/) |
 | Ollama adapter: `/api/tags`, `/api/show`, `/api/ps`, `/api/version`, OpenAI-compat forwarding, cloud-alias detection | F + **L** (Ollama 0.32.13 on an ASUS GX10, 8 models, 2026-10-11) |
 | Generic OpenAI-compatible adapter (`/models`, `/chat/completions`, `/embeddings`, vLLM `/tokenize`) | F; L for llama.cpp and vLLM discovery, tokenization and chat |
@@ -248,9 +248,9 @@ against real models (owner's GX10 via Tailscale, 2026-10-11); **D** documented f
 | Open WebUI / OpenClaw / OpenCode V1+V2 / Hermes configuration | L for a recorded tool turn in Open WebUI, OpenCode V2, OpenClaw and Hermes. OpenCode V1 is documented. |
 | Several real deployments routed by `auto` (chat → qwen3.6, code/tools → qwen3-coder, vision → qwen3.6, agent → gemma4) | **L** — see [docs/verification-report.md](docs/verification-report.md) |
 | Live evaluation vs fixed/rules/random/oracle baselines (3-deployment subset) | **L** (2026-10-11, pre-hardening evaluator: auto 0.875 vs fixed-strong 0.906, overlapping CIs, 0 capability violations — historical; a rerun with the repaired evaluator is recorded in docs/verification-report.md when complete) |
-| `POST /v1/responses` (stateless subset) and `POST /v1/messages` (Anthropic Messages), fail-closed translations onto the chat path — `docs/protocols.md` | F; **S**: official `openai` and `anthropic` Python SDKs against the installed `modelsaar serve` with simulated models (`scripts/protocol_sdk_check.py`); L: official SDKs and local real-model requests during the 0.2.0 release checks |
+| `POST /v1/responses` (stateless subset) and `POST /v1/messages` (Anthropic Messages), fail-closed translations onto the chat path — `docs/protocols.md` | F; **S**: official `openai` and `anthropic` Python SDKs against the installed `modelsaar serve` with simulated models (`scripts/protocol_sdk_check.py`); L at v0.2.0: official SDKs and real-model requests during the 0.2.0 release checks; no live run is recorded for 1.2.0 <!-- claim: M29 --> <!-- claim: M29S --> <!-- claim: M29L --> |
 | Opt-in MP4 frame sampling for vision models, with the actual frame count in the response and decision ([guide](docs/pipelines.md#sample-a-short-video-as-still-images)) | Two real MP4 clips with reversed frame order returned the corresponding colors on a GX10 vision model. |
-| Stateful Responses via the opt-in local response store; `POST /v1/vote` and guardrail ensembles (closed choices); optional OCR layout stage; inline video input; replica scheduling across hosts — `docs/protocols.md`, `docs/pipelines.md`, `docs/cascades-and-learning.md` | F; L for the Responses store, a closed-choice vote and two physical replicas. Native vLLM video returned the first and last colors of a short clip. The page segmentation and pinned ONNX layout trials are recorded in the hardware checks. |
+| Stateful Responses via the opt-in local response store; `POST /v1/vote` and guardrail ensembles (closed choices); optional OCR layout stage; inline video input; replica scheduling across hosts — `docs/protocols.md`, `docs/pipelines.md`, `docs/cascades-and-learning.md` | F; L for the Responses store on the 0.2.0 application source. NOT RUN as release evidence: a closed-choice vote, two physical replicas, native vLLM video (the first and last colors of a short clip) and the page segmentation and pinned ONNX layout trials ran on builds this row does not name (hardware checks). No live run is recorded for 1.2.0. <!-- claim: M31 --> <!-- claim: FL03v --> <!-- claim: M31L --> |
 | `POST /v1/guardrails`, `POST /v1/ocr`, audio input (`audio_in` probe), multimodal embedding items — `docs/pipelines.md` | F; L for GLM-OCR recognition and a gemma4:e2b chat identifying a number from a spoken WAV. Two image inputs and two audio inputs also produced distinct vectors on the native Ollama API. The 0.2.0 gateway restricts that path to text. A separate vLLM video embedding check returned a unit-norm 2,048-D vector. The 0.3.0 gateway also passed real image, audio and mixed-batch embedding tests and four Granite Guardian criterion controls across user and assistant turns. |
 | Exact chat-template token counts and served context for vLLM / llama.cpp; Ollama served-context options — `docs/routing.md` | F; L for llama.cpp per-slot context and exact token counts. L for vLLM: discovered 2,048 tokens and matched completion usage on three English and Chinese prompts. |
 | Managed lifecycle (opt-in), llama-swap composition — `docs/lifecycle.md` | F; L for managed Ollama load, protected unload and release. L for llama-swap v279 startup on the first chat and confirmed per-model unload. |
@@ -341,7 +341,7 @@ read all four lines of a synthetic two-column page. Granite Guardian passed four
 scoring controls. These checks cover the specified models and inputs. Representative-document accuracy,
 retrieval quality and performance on user traffic remain unmeasured.
 [Video and embeddings](docs/live-runs/2026-12-05-gateway-capabilities/README.md#native-video-inference-and-video-embeddings-on-vllm)
-· [Layout and recognition](docs/live-runs/2026-12-05-gateway-capabilities/README.md#reading-a-two-column-document-with-an-external-detector).
+· [Layout and recognition](docs/live-runs/2026-12-05-gateway-capabilities/README.md#reading-a-two-column-document-with-an-external-detector). <!-- claim: M51 -->
 
 **Code evaluation.** The harness executes model-written code inside bubblewrap, Docker or the opt-in
 macOS `sandbox-exec` backend. It reports code tasks as skipped when no verified isolation backend is
@@ -363,7 +363,7 @@ which of them the owner has also run on real models.
 Also available in 0.3.0, off by default: [hosted tools](docs/hosted-tools.md) on the Responses API — a
 catalogue the operator declares (document search over registered text, fixed HTTP calls on allow-listed
 hosts, tools of MCP servers on loopback addresses) with per-key allowlists, hard limits and an audit.
-[Live checks](docs/live-runs/2026-12-05-gateway-capabilities/README.md#hosted-tools-through-the-responses-api) cover a real model using all three tool types and a streamed file search through the OpenAI SDK.
+[Live checks](docs/live-runs/2026-12-05-gateway-capabilities/README.md#hosted-tools-through-the-responses-api) on a build this line does not name (NOT RUN as release evidence) cover a real model using all three tool types and a streamed file search through the OpenAI SDK. <!-- claim: M55 --> <!-- claim: M55L -->
 
 **Not built, and not planned as such:** a code interpreter, a shell, computer use, image generation and
 open web search. [docs/roadmap-expanded.md](docs/roadmap-expanded.md) records what each expanded-roadmap
@@ -386,7 +386,7 @@ multimodal embedding items ([pipelines](docs/pipelines.md)); exact token counts 
 per runtime ([routing](docs/routing.md)); `modelsaar lifecycle` ([lifecycle](docs/lifecycle.md)); cascades,
 replica scheduling and `modelsaar learn` ([cascades and learning](docs/cascades-and-learning.md));
 `modelsaar judge` ([evaluation](docs/evaluation.md)). All of it is additive or opt-in: a 0.1 configuration
-runs unchanged. One table gives the evidence level of every item: [docs/roadmap-matrix.md](docs/roadmap-matrix.md).
+runs unchanged. One table gives the evidence level of every item: [docs/roadmap-matrix.md](docs/roadmap-matrix.md). <!-- claim: A06 --> <!-- claim: A15 --> <!-- claim: A10s -->
 
 ### Decision models
 
@@ -398,7 +398,7 @@ The stable installer includes the decisions API and opt-in classifier. See the [
 * [Release notes 1.2](docs/releases/v1.2.0.md) · [Stable contract and upgrading](docs/stable-contract.md) · [Linux, macOS and Windows](docs/platforms.md) · [Changelog](CHANGELOG.md)
 * [Architecture](docs/architecture.md) · [Routing](docs/routing.md) · [ADR-001 build vs adapt](docs/decisions/ADR-001-build-vs-adapt.md)
 * [Model catalogue evidence](docs/catalogue.md) · [Adding a deployment or adapter](docs/extending.md)
-* Client guides: [Open WebUI](docs/clients/open-webui.md) · [OpenClaw](docs/clients/openclaw.md) · [OpenCode](docs/clients/opencode.md) · [Hermes Agent](docs/clients/hermes.md) · [SDKs and Responses/Messages clients](docs/clients/sdk-protocols.md)
+* Client guides: [Open WebUI](docs/clients/open-webui.md) · [OpenClaw](docs/clients/openclaw.md) · [OpenCode](docs/clients/opencode.md) · [Hermes Agent](docs/clients/hermes.md) · [SDKs and Responses/Messages clients](docs/clients/sdk-protocols.md) <!-- claim: I02 --> <!-- claim: A06 --> <!-- claim: A15 -->
 * [Protocols](docs/protocols.md) · [Pipelines](docs/pipelines.md) · [Lifecycle](docs/lifecycle.md) · [Cascades and learning](docs/cascades-and-learning.md) · [Acceptance and roadmap matrix](docs/roadmap-matrix.md)
 * [Evaluation](docs/evaluation.md) · [Verification report](docs/verification-report.md) · [Release process](docs/release.md) · [Roadmap](docs/roadmap.md)
 * [Progress & decision log](docs/progress.md)

@@ -2,14 +2,14 @@
 
 > ModelSaar is an open-source gateway that connects the AI apps you already use to the models you already run. Each request goes to a suitable available model, chosen from the task, verified model capabilities and the limits you set — with a decision you can inspect.
 
-ModelSaar is Apache-2.0-licensed open source (https://github.com/gopalasubramanium/modelsaar). Status: stable; current release v1.2.0 (https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.2.0), available through the pinned installer, PyPI and the public container registry (`pip install modelsaar==1.2.0` in a virtual environment; tagged commit 2dc41e7eb9463ea6c2f94567de28bb10ab0a8f62). It is an OpenAI-compatible HTTP gateway (Chat Completions incl. streaming, /v1/models, /v1/embeddings; from 0.2 also a stateless /v1/responses subset and Anthropic-style /v1/messages) that routes each request to one of the model deployments you run (Ollama first; any OpenAI-compatible server with declared models) using the request's requirements, verified capability evidence, locality/privacy policy, health and capacity, and records a decision you can inspect. By default it never downloads models, and it never executes a client's tools.
+ModelSaar is Apache-2.0-licensed open source (https://github.com/gopalasubramanium/modelsaar). Status: stable; current release v1.2.0 (https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.2.0), tagged commit 2dc41e7eb9463ea6c2f94567de28bb10ab0a8f62, to be installed with the pinned installer, PyPI (`pip install modelsaar==1.2.0` in a virtual environment) or the public container registry; publication of this release to PyPI and the registry is NOT RUN in this repository's evidence. It is an OpenAI-compatible HTTP gateway (Chat Completions incl. streaming, /v1/models, /v1/embeddings; from 0.2 also a /v1/responses subset, stateless unless the opt-in local response store is enabled, and Anthropic-style /v1/messages) that routes each request to one of the model deployments you run (Ollama first; any OpenAI-compatible server with declared models) using the request's requirements, verified capability evidence, locality/privacy policy, health and capacity, and records a decision you can inspect. By default it never downloads models, and it never executes a client's tools. [claims: H01s, L01, L02, L03, A01, A02, A06, A10s, A15]
 
 The source tree this site is built from is version 1.2.0, the current release. Version 1.2 adds named video frame-sampling aliases and a native video capability probe. Short MP4s can be sampled into still frames on a vision deployment when enabled. The gateway also includes the admin console at /admin/ui and research requests recognised from the current user message and ranked on trial counts the operator imports. ModelSaar does not judge the quality of individual answers and does not check citations.
 
 ## Pages
 
 - [ModelSaar — one address for your local AI](https://modelsaar.com/): ModelSaar is an open-source gateway that connects the AI apps you already use to the models you already run. Each request goes to a suitable available model, chosen from the task, verified model capabilities and the limits you set — with a decision you can inspect.
-- [Get started](https://modelsaar.com/get-started/): Install ModelSaar on Linux, macOS or Windows and connect your first app.
+- [Get started](https://modelsaar.com/get-started/): Install ModelSaar and connect your first app; which platforms have a recorded run for this release, and which are NOT RUN. [claims: P01, P03, P13]
 - [How it works](https://modelsaar.com/how-it-works/): How ModelSaar turns a chat request into a routing decision: requirements, hard filters, evidence-based ranking, continuity and the decision record.
 - [Integrations](https://modelsaar.com/integrations/): Which clients and inference backends ModelSaar supports, and what kind of evidence backs each claim.
 - [Benchmarks and evidence](https://modelsaar.com/benchmarks/): Methodology, actual results and limitations of the ModelSaar evaluation, with links to the raw per-request records.
@@ -21,7 +21,7 @@ The source tree this site is built from is version 1.2.0, the current release. V
 - [Installation, upgrade, rollback, uninstall](https://modelsaar.com/docs/installation/): Install ModelSaar from source, configure it, run it under Docker Compose, upgrade, roll back and uninstall.
 - [Routing: requirements, eligibility, ranking](https://modelsaar.com/docs/routing/): How ModelSaar analyses a request, which hard filters apply, how candidates are ranked and how embeddings, memory budgets and failover behave.
 - [Stable contract, upgrading, evidence](https://modelsaar.com/docs/stable-contract/): What keeps working within a major version, what changes when upgrading from 0.3.x, and what each kind of evidence does and does not establish.
-- [Linux, macOS and Windows](https://modelsaar.com/docs/platforms/): What is checked on each operating system on every push, where the systems behave differently, and what has not been checked.
+- [Linux, macOS and Windows](https://modelsaar.com/docs/platforms/): What CI defines for each operating system, what has actually been run (macOS arm64 only for this release), where the systems behave differently, and what is NOT RUN. [claims: Q01, Q02, P03]
 - [Admin console](https://modelsaar.com/docs/admin-console/): The console at /admin/ui: dashboard, request explanations, and the routing settings that can be previewed, applied and undone.
 - [Architecture](https://modelsaar.com/docs/architecture/): Components of the ModelSaar gateway and how a request flows through them.
 - [Privacy and security of the gateway](https://modelsaar.com/docs/privacy/): Defaults and guarantees of the gateway: binding, keys, locality, payload handling, logging, code execution.
@@ -31,9 +31,9 @@ The source tree this site is built from is version 1.2.0, the current release. V
 - [Post-alpha backlog](https://modelsaar.com/docs/backlog-post-alpha/): What the public alpha deliberately leaves unverified or disabled, and the evidence that would close each item.
 - [Troubleshooting](https://modelsaar.com/docs/troubleshooting/): Common failures when installing or running ModelSaar and what to do about them.
 - [Extending ModelSaar](https://modelsaar.com/docs/extending/): Adding backends, probes and clients.
-- [Responses and Messages APIs](https://modelsaar.com/docs/protocols/): Supported request and response fields for the OpenAI and Anthropic clients, including the optional local response store.
+- [Responses and Messages APIs](https://modelsaar.com/docs/protocols/): Supported request and response fields for the OpenAI and Anthropic clients, including the optional local response store. [claims: A06, A15, A10s]
 - [Guardrails, OCR and multimodal inputs](https://modelsaar.com/docs/pipelines/): Set up guardrail checks, document recognition and multimodal requests on compatible backends.
-- [Hosted tools (opt-in)](https://modelsaar.com/docs/hosted-tools/): The operator-declared tool catalogue on the Responses API: document search, fixed HTTP calls and local MCP servers, with per-key allowlists, limits and an audit.
+- [Hosted tools (opt-in)](https://modelsaar.com/docs/hosted-tools/): The operator-declared tool catalogue on the Responses API: document search, fixed HTTP calls and local MCP servers, with per-key allowlists, limits and an audit. [claims: M55]
 - [Managed model lifecycle](https://modelsaar.com/docs/lifecycle/): Load and unload models under leases and inspect which deployment is resident.
 - [Cascades and adaptive learning](https://modelsaar.com/docs/cascades-and-learning/): Configure optional routing policies and review their activation and rollback rules.
 - [Roadmap acceptance and live coverage](https://modelsaar.com/docs/roadmap-matrix/): Implementation and verification status for the gateway, client protocols, release artifacts and production rollout.
@@ -50,7 +50,7 @@ The source tree this site is built from is version 1.2.0, the current release. V
 - [OpenClaw](https://modelsaar.com/docs/clients/openclaw/): Connecting OpenClaw to ModelSaar.
 - [OpenCode](https://modelsaar.com/docs/clients/opencode/): Connecting OpenCode (V1 and V2 config schemas) to ModelSaar.
 - [Hermes Agent](https://modelsaar.com/docs/clients/hermes/): Connecting NousResearch Hermes Agent to ModelSaar.
-- [OpenAI and Anthropic SDKs](https://modelsaar.com/docs/clients/sdk-protocols/): Using the official OpenAI (Chat Completions or Responses) and Anthropic SDKs against ModelSaar 0.2, and what has been run.
+- [OpenAI and Anthropic SDKs](https://modelsaar.com/docs/clients/sdk-protocols/): Using the official OpenAI (Chat Completions or Responses) and Anthropic SDKs against ModelSaar 0.2, and what has been run. [claims: A01, A06, A15, FL02]
 - [Odysseus](https://modelsaar.com/docs/clients/odysseus/): Connecting Odysseus to ModelSaar: the session_id / cache_prompt compatibility contract.
 - [Changelog](https://modelsaar.com/docs/changelog/): What changed in each ModelSaar revision.
 - [Contributing](https://modelsaar.com/docs/contributing/): How to report problems, propose changes and run the test suite.

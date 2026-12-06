@@ -8,7 +8,7 @@ record is on file, and tool, vision, streaming and agent workflows through Odyss
 
 Odysseus talks plain OpenAI Chat Completions, so it needs no generator: point it at the gateway
 (`http://<gateway-host>:8484/v1`, API key = the line printed by `head -1 ~/.modelsaar/keys/api_keys`,
-model `auto`). Model discovery (`/v1/models`) worked unchanged.
+model `auto`). Model discovery (`/v1/models`) worked unchanged in the owner's run, which has no record (NOT RUN). <!-- claim: F11 --> <!-- claim: E04 -->
 
 ## What was failing
 

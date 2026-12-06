@@ -8,10 +8,10 @@ Generate the current snippet: `modelsaar client-config open-webui [--docker]`.
 
 ## Protocol and URL
 
-Open WebUI sends **Chat Completions** and string-concatenates paths onto the connection URL
+According to its documentation (NOT RUN here), Open WebUI sends **Chat Completions** and string-concatenates paths onto the connection URL
 (`{url}/chat/completions`, `{url}/models`). Therefore the URL **must include `/v1`** and must not end
 with a slash: `http://127.0.0.1:8484/v1`. Models are **auto-listed** from `GET /v1/models`, which
-ModelSaar serves truthfully (aliases only when backed by a usable deployment).
+ModelSaar serves truthfully (aliases only when backed by a usable deployment). <!-- claim: E03 --> <!-- claim: I02 --> <!-- claim: M18 -->
 
 ## Steps (UI)
 

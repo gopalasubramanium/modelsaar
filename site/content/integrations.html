@@ -1,13 +1,13 @@
 <section aria-labelledby="int-title">
   <h1 id="int-title">Integrations</h1>
-  <p class="lede">What connects to ModelSaar, what ModelSaar connects to, and the evidence behind each line. Product names identify compatible software; no partnership or endorsement is implied.</p>
+  <p class="lede"><span data-claim="I02">Point Open WebUI, OpenCode, OpenClaw or Hermes Agent at one address: ModelSaar generates and documents the configuration for each.</span> <span data-claim="H31">Ollama is discovered; other OpenAI-compatible servers work with the models you declare.</span> Product names identify compatible software; no partnership or endorsement is implied.</p>
   {{ c.support_matrix(site) }}
   <p><span class="evidence live">live</span> exercised against a real backend or on real hardware, with artefacts in the repository; <span class="evidence fixture">fixture tests</span> automated tests in CI against a controlled fake backend that implements the Ollama and OpenAI-compatible protocols; <span class="evidence docs">documented</span> configuration documented for the client. A separate live label identifies configurations exercised with a real client; <span class="evidence owner">owner-reported</span> the project owner reported it working in use, outside the project's own recorded runs (no transcript, version or workflow coverage is claimed beyond what the note says). The <a href="{{ href('/docs/roadmap-matrix/') }}">acceptance matrix</a> links the tested configurations and records remaining gaps.</p>
 </section>
 
 <section aria-labelledby="clients-title">
   <h2 id="clients-title">Apps (clients)</h2>
-  <p>Any application that speaks the OpenAI Chat Completions API can use ModelSaar: set the base URL to the gateway, the API key to your generated key, and the model to <code>auto</code> (or another alias). The clients below have generated, documented configuration; each page says exactly what was verified.</p>
+  <p><span data-claim="A01">An application that speaks the OpenAI Chat Completions API connects to ModelSaar with three settings: the base URL of the gateway, your generated API key, and the model <code>auto</code> (or another alias).</span> <span data-claim="I02">The clients below have generated, documented configuration.</span></p>
   <div class="two">
     <div>
       <h3><a href="{{ href('/docs/clients/open-webui/') }}">Open WebUI</a></h3>
@@ -39,7 +39,7 @@
 <section aria-labelledby="new02-title">
   <h2 id="new02-title">Protocol and hardware coverage</h2>
   <ul>
-    <li><strong>Exercised live (2026-12-05 on the GX10, plain requests, protocol behaviour only):</strong> the stateless <code>/v1/responses</code> subset and <code>/v1/messages</code>, through the official OpenAI and Anthropic Python SDKs; the <code>continuation</code> probe followed by a turn that replays reasoning.</li>
+    <li data-claim="I12"><strong>Run live at v0.2.0 (2026-12-05 on the GX10, plain requests, protocol behaviour only):</strong> the stateless <code>/v1/responses</code> subset and <code>/v1/messages</code>, through the official OpenAI and Anthropic Python SDKs; the <code>continuation</code> probe followed by a turn that replays reasoning.</li>
     <li>Hardware checks cover selected OCR, audio, embeddings, guardrail, voting and lifecycle paths. The matrix lists each tested model and every remaining fixture-only case.</li>
     <li>The per-item table with tests and what has not been run is <a href="{{ href('/docs/roadmap-matrix/') }}">the roadmap matrix</a>; the protocol subsets are specified in <a href="{{ href('/docs/protocols/') }}">Protocols</a> and <a href="{{ href('/docs/pipelines/') }}">Pipelines</a>.</li>
   </ul>
@@ -48,7 +48,7 @@
 <section aria-labelledby="notyet-title">
   <h2 id="notyet-title">Not supported</h2>
   <ul>
-    <li>Legacy <code>/v1/completions</code> and background Responses (explicit <code>501</code> / <code>400</code>).</li>
+    <li><span data-claim="A20">Legacy <code>/v1/completions</code> answers <code>501</code>.</span> <span data-claim="A11b">A background Responses request is refused with <code>400</code>.</span></li>
     <li>Ollama video input and remote media fetching are unsupported. Recent Ollama versions support local image and audio embeddings through the native API.</li>
   </ul>
   <p>See the <a href="{{ href('/roadmap/') }}">roadmap</a> for status and <a href="{{ href('/docs/extending/') }}">Extending</a> for how to add a backend or client with its own tests.</p>

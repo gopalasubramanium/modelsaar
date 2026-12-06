@@ -282,7 +282,7 @@ DOC_PAGES = [
     ("docs/installation.md", "/docs/installation/", "Installation, upgrade, rollback, uninstall", "Install ModelSaar from source, configure it, run it under Docker Compose, upgrade, roll back and uninstall."),
     ("docs/routing.md", "/docs/routing/", "Routing: requirements, eligibility, ranking", "How ModelSaar analyses a request, which hard filters apply, how candidates are ranked and how embeddings, memory budgets and failover behave."),
     ("docs/stable-contract.md", "/docs/stable-contract/", "Stable contract, upgrading, evidence", "What keeps working within a major version, what changes when upgrading from 0.3.x, and what each kind of evidence does and does not establish."),
-    ("docs/platforms.md", "/docs/platforms/", "Linux, macOS and Windows", "What is checked on each operating system on every push, where the systems behave differently, and what has not been checked."),
+    ("docs/platforms.md", "/docs/platforms/", "Linux, macOS and Windows", "What CI defines for each operating system, what has actually been run (macOS arm64 only for this release), where the systems behave differently, and what is NOT RUN."),
     ("docs/admin-console.md", "/docs/admin-console/", "Admin console", "The console at /admin/ui: dashboard, request explanations, and the routing settings that can be previewed, applied and undone."),
     ("docs/architecture.md", "/docs/architecture/", "Architecture", "Components of the ModelSaar gateway and how a request flows through them."),
     ("docs/privacy.md", "/docs/privacy/", "Privacy and security of the gateway", "Defaults and guarantees of the gateway: binding, keys, locality, payload handling, logging, code execution."),
@@ -343,7 +343,7 @@ def build(site: Site) -> None:
     # ---- top-level pages (hand-written fragments) -------------------------------
     site.add("/", "ModelSaar — one address for your local AI", facts.TAGLINE_LONG, render_fragment(site, "home.html"), is_home=True, main_class="home", jsonld=facts.jsonld_home(site.url, site.commit), lastmod=git_lastmod(SITE / "content/home.html"))
     pages = [
-        ("/get-started/", "Get started", "Install ModelSaar on Linux, macOS or Windows and connect your first app.", "get-started.html"),
+        ("/get-started/", "Get started", "Install ModelSaar and connect your first app; which platforms have a recorded run for this release, and which are NOT RUN.", "get-started.html"),
         ("/how-it-works/", "How it works", "How ModelSaar turns a chat request into a routing decision: requirements, hard filters, evidence-based ranking, continuity and the decision record.", "how-it-works.html"),
         ("/integrations/", "Integrations", "Which clients and inference backends ModelSaar supports, and what kind of evidence backs each claim.", "integrations.html"),
         ("/benchmarks/", "Benchmarks and evidence", "Methodology, actual results and limitations of the ModelSaar evaluation, with links to the raw per-request records.", "benchmarks.html"),
