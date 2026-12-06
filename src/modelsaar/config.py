@@ -55,9 +55,41 @@ class ServerConfig(StrictModel):
         return v
 
 
+# Files a container runtime places in the container's root: Docker (/.dockerenv) and Podman (/run/.containerenv).
+CONTAINER_FILES: tuple[str, ...] = ("/.dockerenv", "/run/.containerenv")
+
+
+def container_signals() -> list[str]:
+    """The container markers present for this process, by name (no values). No single signal is reliable
+    everywhere, so any one of these counts:
+
+    * ``MODELSAAR_IN_CONTAINER=1`` — set by this project's Dockerfile
+    * ``/.dockerenv`` — created by Docker Engine
+    * ``/run/.containerenv`` — created by Podman and Buildah
+    * ``KUBERNETES_SERVICE_HOST`` — set by the kubelet in every Kubernetes pod (whose containers share loopback)
+    * a non-empty ``container`` variable — set by systemd-nspawn, LXC and Podman, when it is inherited
+
+    A runtime that sets none of these is not detected. A marker that is present without a container only
+    refuses ``security.trust_loopback``, with its remedy."""
+    found = []
+    if os.environ.get("MODELSAAR_IN_CONTAINER") == "1":
+        found.append("MODELSAAR_IN_CONTAINER=1")
+    found += [f for f in CONTAINER_FILES if Path(f).exists()]
+    if os.environ.get("KUBERNETES_SERVICE_HOST"):
+        found.append("KUBERNETES_SERVICE_HOST")
+    if os.environ.get("container"):
+        found.append("the container environment variable")
+    return found
+
+
 class SecurityConfig(StrictModel):
     # LAN exposure is opt-in and must be paired with a non-loopback bind.
     allow_lan: bool = False
+    # Opt-in for a single-user desktop: requests from the TCP peer 127.0.0.1 may be served without an API key
+    # (the request path is a later change; this build still requires the key). Refused unless server.host is
+    # exactly 127.0.0.1, allow_lan is false and no container marker is present (Config._check). The admin key
+    # is always required. `modelsaar serve --trust-loopback` sets it for one run without writing the file.
+    trust_loopback: bool = False
     # local_only: only deployments with locality=local are eligible.
     locality_mode: Literal["local_only", "allow_remote"] = "local_only"
     # Backends may only be contacted at these hosts (exact host or host:port).
@@ -1010,6 +1042,25 @@ class Config(StrictModel):
         for b in self.backends:
             if b.resource_pool and b.resource_pool not in pools:
                 raise ValueError(f"backend {b.id} references unknown resource_pool {b.resource_pool}")
+        if self.security.trust_loopback:
+            # Checked before the LAN rule so that each refusal names trust_loopback as the blocker.
+            if self.server.host != "127.0.0.1":
+                raise ValueError(
+                    f"security.trust_loopback requires server.host to be exactly 127.0.0.1, not {self.server.host!r} "
+                    "(localhost and ::1 are refused too: only the IPv4 loopback peer 127.0.0.1 is trusted); "
+                    "set server.host: 127.0.0.1 or turn trust_loopback off"
+                )
+            if self.security.allow_lan:
+                raise ValueError(
+                    "security.trust_loopback cannot be combined with security.allow_lan: true; "
+                    "set security.allow_lan: false or turn trust_loopback off"
+                )
+            signals = container_signals()
+            if signals:
+                raise ValueError(
+                    f"security.trust_loopback is refused inside a container (found: {', '.join(signals)}): processes that "
+                    "share the container's network can reach it as 127.0.0.1; turn trust_loopback off and use the API key"
+                )
         if self.security.allow_lan is False and self.server.host not in ("127.0.0.1", "localhost", "::1"):
             raise ValueError(
                 "server.host is not loopback but security.allow_lan is false; "
@@ -1070,6 +1121,33 @@ def load_config(path: Path | None = None) -> Config:
 
     h = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
     return cfg.model_copy(update={"config_path": str(path), "config_hash": h})
+
+
+def with_trust_loopback(cfg: Config) -> Config:
+    """``cfg`` with ``security.trust_loopback`` on, for one run (``modelsaar serve --trust-loopback``). The whole
+    configuration is validated again (``model_copy`` would skip the validators, and with them the refusals);
+    ``config_path`` and ``config_hash`` stay those of the file, which is not written."""
+    data = cfg.model_dump(mode="json", exclude={"config_path", "config_hash"})
+    data["security"]["trust_loopback"] = True
+    return Config.model_validate(data).model_copy(update={"config_path": cfg.config_path, "config_hash": cfg.config_hash})
+
+
+def validation_messages(e: Exception) -> list[str]:
+    """The messages of a pydantic configuration error, each prefixed by its location when it has one, without
+    the input pydantic's own text quotes beside them (which can be any part of the file, inline API keys
+    included). Anything else is returned as its own text."""
+    errors = getattr(e, "errors", None)
+    if callable(errors):
+        try:
+            out = []
+            for err in errors(include_input=False, include_url=False):
+                msg = str(err.get("msg", "")).removeprefix("Value error, ")
+                loc = ".".join(str(x) for x in err.get("loc", ()))
+                out.append(f"{loc}: {msg}" if loc else msg)
+            return out
+        except Exception:  # noqa: BLE001 - not a pydantic error after all
+            pass
+    return [str(e)]
 
 
 def config_to_yaml(cfg: Config) -> str:

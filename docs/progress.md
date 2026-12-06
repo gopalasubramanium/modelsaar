@@ -299,6 +299,87 @@ Compact state so another session can continue without repeating finished work.
     * The workflow on GitHub: no push, no publication.
   * No GX10, no network beyond loopback, no remote writes. The six untracked `.DS_Store` files (root,
     `.github/`, `docs/`, `site/`, `src/`, `tests/`) were left untouched and are not part of the change.
+* **WO 1.8 complete; Claude's gate and independent gate passed; committed locally on feat/phase-1-triage;
+  not pushed, no remote writes.** Attempt 1 of 3.
+  * Process note: after the user accepted the three design recommendations, `src/modelsaar/config.py` was
+    edited (+72 lines) before the read-only audit report had been delivered. The edit was disclosed. Work
+    was paused and the full audit report delivered. The user explicitly approved keeping the edit before
+    implementation continued.
+  * Reviewed scope: the user approved the three design resolutions after the audit:
+    1. The admin console keeps the run-only flag.
+    2. The warning stays accurate for this build until WO 1.9.
+    3. The container detector is a function that configuration validation calls and tests replace.
+  * `src/modelsaar/config.py`:
+    * `security.trust_loopback: bool = False`.
+    * `Config._check`, only when the setting is on, and before the existing LAN rule, refuses with the blocker
+      and the remedy:
+      * a `server.host` other than exactly `127.0.0.1`;
+      * `allow_lan: true`;
+      * any container marker.
+    * `container_signals()` reports markers by name, never by value: `MODELSAAR_IN_CONTAINER=1`,
+      `/.dockerenv`, `/run/.containerenv`, `KUBERNETES_SERVICE_HOST`, and a non-empty `container` variable.
+      A runtime that sets none of these is not detected; the docs say so.
+    * `with_trust_loopback()` applies the setting for one run and validates the whole configuration again.
+      `config_path` and `config_hash` stay those of the file, which is not written.
+    * `validation_messages()` returns locations and messages, never pydantic's quoted input.
+  * `src/modelsaar/cli.py`:
+    * `serve --trust-loopback` applies the run-only override before the gateway is built. A refusal exits
+      with `--trust-loopback refused: <message>`.
+    * Both key files are still required.
+    * When the setting is on, from the flag or the file, `serve` prints the one-line
+      `TRUST_LOOPBACK_WARNING`, which is accurate for this build: an API key is still required on every
+      request, and the admin key is always required. WO 1.9 changes the wording together with the
+      behaviour.
+    * Configuration diagnostics in `_load`, `doctor` and `config validate` give locations and messages only.
+      `config validate` used to raise a traceback on an invalid file; it now exits 1 with the message.
+  * `src/modelsaar/admin_console.py`: `_patched` keeps the run-only flag in the configuration a settings
+    change produces, validated again. It is never written to the file and is not an editable setting.
+  * Docs:
+    * `docs/installation.md`: a "Trust loopback" section.
+    * `SECURITY.md`: one paragraph.
+    * `docs/work-orders/phase-1-triage.md`: the WO 1.8 objective and acceptance now state the run-only
+      override, the loader, the container markers and their limits, the diagnostics that never quote values,
+      and the warning for this build. The seven invariants are unchanged.
+  * New `tests/test_trust_loopback.py`: 17 test functions, 38 cases. Every name contains `trust_loopback`.
+    * The default is false everywhere.
+    * Each host refusal (`0.0.0.0`, `::`, two LAN IPs, `localhost`, `::1`, `127.0.0.2`, `127.1`) is tested
+      with `allow_lan` both false and true.
+    * The `allow_lan` refusal.
+    * Each of the five container markers, through the real detector, and the injected detector.
+    * Acceptance at `127.0.0.1`.
+    * No change while the setting is off.
+    * The run-only override: file bytes and hash unchanged; validated again.
+    * `serve` still requires both key files.
+    * The warning: once, one line, binds `127.0.0.1`.
+    * `serve` refusals on the command line.
+    * Refused-config diagnostics do not echo an inline API key (`serve`, `serve --trust-loopback`,
+      `config validate`, `doctor`).
+    * The console keeps the run-only flag across a settings apply.
+  * `site/facts.py` `TEST_COUNTS.total` 941 → 979, from collection (`--collect-only -m "not live"`: 979).
+    `test_the_site_test_count_is_what_pytest_collects` passes at 979.
+  * Refusal messages (evidence):
+    * `0.0.0.0`, LAN IP, `localhost` and `::1`: `security.trust_loopback requires server.host to be exactly
+      127.0.0.1, not '<host>' (…); set server.host: 127.0.0.1 or turn trust_loopback off`.
+    * `allow_lan=true`: `security.trust_loopback cannot be combined with security.allow_lan: true; set
+      security.allow_lan: false or turn trust_loopback off`.
+    * Container: `security.trust_loopback is refused inside a container (found: <markers>): processes that
+      share the container's network can reach it as 127.0.0.1; turn trust_loopback off and use the API key`.
+  * Claude's gate:
+    * `pytest -rs -k trust_loopback`: 38 passed, all on the first run.
+    * `ruff format tests/test_trust_loopback.py`: line wrapping only; no assertion changed.
+    * `ruff check src tests`: All checks passed!
+    * `pytest -rs`: **947 passed, 32 skipped** (979 collected) in 373.44s. The 32 skips are the baseline: 19
+      Playwright cases, 7 sandbox/isolation cases and 6 ONNX cases.
+    * `git diff --check`: clean.
+  * Independent gate (reviewer's run):
+    * `ruff check src tests`: clean.
+    * `pytest -rs -k trust_loopback`: 38 passed.
+    * `pytest -rs`: **947 passed, 32 skipped** (979 total).
+    * `git diff --check`: clean.
+  * **NOT RUN:** `site/build.py` and `site/check_site.py`: `markdown` is not installed and was not installed.
+  * No GX10, no network beyond loopback, no remote writes, no install, no push, no publication. The six
+    untracked user `.DS_Store` files (root, `.github/`, `docs/`, `site/`, `src/`, `tests/`) were left untouched
+    and are not part of the change.
 
 ## State (2026-12-06, baseline before the five-phase plan)
 

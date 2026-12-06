@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+from pydantic import ValidationError
 
 from . import __version__
 from .config import (
@@ -23,6 +24,8 @@ from .config import (
     generate_key,
     load_config,
     read_keys,
+    validation_messages,
+    with_trust_loopback,
     write_config_atomic,
     write_key_file,
 )
@@ -42,6 +45,8 @@ def _load(args: argparse.Namespace) -> Config:
         return load_config(path)
     except FileNotFoundError:
         sys.exit(f"config not found at {path}; run `modelsaar init` first (or pass --config)")
+    except ValidationError as e:  # locations and messages only: pydantic's own text quotes the file's values
+        sys.exit(f"invalid config {path}: {'; '.join(validation_messages(e))}")
     except Exception as e:
         sys.exit(f"invalid config {path}: {e}")
 
@@ -290,8 +295,22 @@ def _probe_offline(cfg: Config, args: argparse.Namespace) -> None:
         _out(reps, True)
 
 
+# One line, printed by `serve` when security.trust_loopback is on. It describes this build: the request path
+# does not use the setting yet (WO 1.9 changes this line together with the behaviour).
+TRUST_LOOPBACK_WARNING = (
+    "warning: security.trust_loopback is on (limited to 127.0.0.1, for a single-user desktop); this build still "
+    "requires an API key on every request, and the admin key is always required"
+)
+
+
 def cmd_serve(args: argparse.Namespace) -> None:
     cfg = _load(args)
+    if getattr(args, "trust_loopback", False):
+        # For this run only: the file is not written and config_hash stays the file's own.
+        try:
+            cfg = with_trust_loopback(cfg)
+        except ValueError as e:  # pydantic's ValidationError is a ValueError
+            sys.exit(f"--trust-loopback refused: {'; '.join(validation_messages(e))}")
     import uvicorn
 
     from .runtime import build, configure_logging
@@ -300,6 +319,8 @@ def cmd_serve(args: argparse.Namespace) -> None:
     app, router, auth, store = build(cfg)
     if not auth.configured:
         sys.exit("API/admin key files are missing; run `modelsaar keys ensure` (or `modelsaar init`)")
+    if cfg.security.trust_loopback:
+        print(TRUST_LOOPBACK_WARNING)
     url = local_url(cfg)
     print(f"ModelSaar {__version__} on {url}/v1  (config {cfg.config_path}, hash {cfg.config_hash})")
     print(f"API key file:   {cfg.resolve(cfg.server.api_keys_file)}")
@@ -421,6 +442,8 @@ def cmd_doctor(args: argparse.Namespace) -> None:
     err: str | None = None
     try:
         cfg = load_config(path)
+    except ValidationError as e:  # locations and messages only, as in _load
+        err = "; ".join(validation_messages(e))
     except Exception as e:
         err = str(e)
     from .doctor import run_doctor_sync
@@ -707,7 +730,7 @@ def cmd_keys(args: argparse.Namespace) -> None:
 def cmd_config(args: argparse.Namespace) -> None:
     path = Path(args.config) if args.config else default_config_path()
     if args.config_cmd == "validate":
-        cfg = load_config(path)
+        cfg = _load(args)  # a missing or invalid file exits with the reason, without the file's values
         print(f"ok: {path} (version {cfg.version}, {len(cfg.backends)} backend(s))")
     elif args.config_cmd == "show":
         print(config_to_yaml(load_config(path)))
@@ -1069,6 +1092,11 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(fn=cmd_probe)
 
     s = sub.add_parser("serve", help="start the gateway")
+    s.add_argument(
+        "--trust-loopback", action="store_true",
+        help="set security.trust_loopback for this run (not written to the file); refused unless server.host is "
+        "exactly 127.0.0.1, security.allow_lan is false and no container marker is present",
+    )  # fmt: skip
     s.set_defaults(fn=cmd_serve)
 
     s = sub.add_parser("status", help="status of a running gateway")

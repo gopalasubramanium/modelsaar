@@ -562,11 +562,34 @@ credential step.
 * **Objective:**
   * Add `security.trust_loopback: bool = False` and `modelsaar serve --trust-loopback`, which sets it for that
     run.
-  * The configuration loader refuses to start, naming the blocker and the remedy, unless all of these hold:
+    * The flag is applied to the loaded configuration, which is then validated again as a whole, so the
+      refusals below apply to it too.
+    * The file is not written, and `config_hash` stays the file's own.
+    * An admin console settings change applied during that run keeps the flag live and does not write it to
+      the file. `trust_loopback` is not an editable console setting.
+  * Configuration validation (`Config._check`, which `load_config` and the run-only override both use) refuses
+    the setting, naming the blocker and the remedy, unless all of these hold:
     * `server.host` is exactly `127.0.0.1`. `localhost`, `::1` and `0.0.0.0` are refused.
     * `allow_lan` is false.
-    * The container marker is absent. If the order finds no reliable signal, document that.
-  * `serve` prints a one-line warning that key checks are relaxed for 127.0.0.1 peers on a single-user desktop.
+    * No container marker is present. No single signal is reliable everywhere, so any one of these refuses:
+      * `MODELSAAR_IN_CONTAINER=1` (the project's Dockerfile)
+      * `/.dockerenv` (Docker)
+      * `/run/.containerenv` (Podman)
+      * `KUBERNETES_SERVICE_HOST` (every Kubernetes pod)
+      * a non-empty `container` variable (systemd-nspawn, LXC, Podman)
+
+      The detector is a module function that tests replace. A runtime that sets none of these is not
+      detected; the documentation says so.
+    * Refusal diagnostics give locations and messages only. They never quote the configuration's values;
+      pydantic's own error text would quote them.
+  * When the setting is on, `serve` prints a one-line warning that is accurate for this build:
+    * the setting is on and limited to 127.0.0.1;
+    * an API key is still required on every request, because the request path does not use the setting
+      yet;
+    * the admin key is always required.
+
+    WO 1.9 changes the wording together with the behaviour: key checks relaxed for 127.0.0.1 peers on a
+    single-user desktop.
 * **Non-goals:**
   * the request-path behaviour (WO 1.9)
   * changing key generation
@@ -577,6 +600,8 @@ credential step.
   * The default remains false.
   * `serve` still requires the key files to exist. Trust-loopback relaxes checks per request; it does not
     remove the keys.
+  * Unit tests cover each container marker, the run-only override (file and hash unchanged), the warning,
+    the console keeping the run-only flag, and refusal diagnostics that do not echo an inline secret.
 * **Commands:**
   * `$V/bin/pytest -rs -k trust_loopback`
   * the standard gate

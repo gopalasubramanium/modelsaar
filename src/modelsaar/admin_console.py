@@ -46,7 +46,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
 from . import __version__
-from .config import Config, RoutingConfig
+from .config import Config, RoutingConfig, with_trust_loopback
 from .protocol.openai import ProtocolError, error_body
 from .routing.scoring import research_evidence
 
@@ -1185,6 +1185,10 @@ def _patched(text: str, plan: list[dict[str, Any]], cfg: Config) -> tuple[str, C
     for c in plan:
         _set(data, c["path"], c["to"])
     new_cfg = Config.model_validate(data)  # the whole configuration, not just the changed keys
+    if cfg.security.trust_loopback and not new_cfg.security.trust_loopback:
+        # Set for this run by `serve --trust-loopback`: kept for the running gateway, never written to the file
+        # (and not an editable setting). Validated again, so its refusals still apply.
+        new_cfg = with_trust_loopback(new_cfg)
     if new_cfg.model_dump(mode="json", exclude=_UNSAVED) != proposed_config(cfg, plan).model_dump(mode="json", exclude=_UNSAVED):
         raise _SettingsProblem("writing this change to config.yaml would alter other settings as well (the file leaves a default unstated above the changed key); make this change in config.yaml by hand")
     return yaml.safe_dump(data, sort_keys=False, allow_unicode=True), new_cfg

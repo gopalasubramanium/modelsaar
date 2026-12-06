@@ -95,6 +95,24 @@ embeddings:
 `modelsaar config validate|show|example`. Reload by restarting `serve` (in-flight requests keep
 their snapshot).
 
+### Trust loopback (opt-in, single-user desktop)
+
+`security.trust_loopback` is off by default. Set it in `config.yaml`, or for one run with
+`modelsaar serve --trust-loopback`, which leaves the file untouched (a settings change applied from the admin
+console keeps it for that run and does not write it either). The configuration loader refuses it, naming the
+blocker and the remedy, unless all of these hold:
+
+* `server.host` is exactly `127.0.0.1`. `localhost`, `::1`, `0.0.0.0`, `::` and LAN addresses are refused.
+* `security.allow_lan` is false.
+* No container marker is present: `MODELSAAR_IN_CONTAINER=1` (set by the ModelSaar image), `/.dockerenv`
+  (Docker), `/run/.containerenv` (Podman), `KUBERNETES_SERVICE_HOST` (every Kubernetes pod) or a non-empty
+  `container` variable (systemd-nspawn, LXC, Podman). No single signal is reliable everywhere: a runtime that
+  sets none of these is not detected, so do not turn the setting on inside a container.
+
+In this release the setting changes nothing on the request path: every inference request still needs an API
+key, and `serve` still requires both key files and prints a one-line warning saying so. The admin key is
+always required for the admin API and the console.
+
 ## Run the published container image
 
 The image contains the gateway only; your models stay with the inference server on the host. It needs a
