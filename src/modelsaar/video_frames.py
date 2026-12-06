@@ -9,22 +9,25 @@ import os
 import sys
 from pathlib import Path
 
-from .config import VideoFramesConfig
+from .config import AliasConfig, VideoFramesConfig
 from .protocol.openai import ProtocolError
 
 
-async def sample_request(body: dict, cfg: VideoFramesConfig, lock: asyncio.Lock) -> int:
+async def sample_request(body: dict, cfg: VideoFramesConfig, lock: asyncio.Lock, *, alias: AliasConfig | None = None) -> int:
     """Replace one video part with ordered stills, keeping all other input in place."""
     mode = (body.get("modelsaar") or {}).get("video")
-    if mode is None:
+    alias_sampling = mode is None and alias is not None and alias.sample_video_frames
+    if mode is None and not alias_sampling:
         return 0
-    if mode != "frames" or not cfg.enabled:
-        raise ProtocolError("frame sampling requires modelsaar.video='frames' and pipelines.video_frames.enabled", param="modelsaar.video")
     clips = [
         (content, index, part)
         for message in body["messages"] if isinstance(content := message.get("content"), list)
         for index, part in enumerate(content) if part.get("type") == "video_url"
     ]
+    if not clips and alias_sampling:
+        return 0
+    if (mode != "frames" and not alias_sampling) or not cfg.enabled:
+        raise ProtocolError("frame sampling requires an explicit frame request or alias and pipelines.video_frames.enabled", param="modelsaar.video")
     if len(clips) != 1:
         raise ProtocolError("frame sampling accepts exactly one inline MP4", param="messages")
     content, index, part = clips[0]
@@ -69,4 +72,6 @@ async def sample_request(body: dict, cfg: VideoFramesConfig, lock: asyncio.Lock)
     content[index:index + 1] = [
         {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + frame}} for frame in frames
     ]
+    if alias_sampling:
+        content.insert(index, {"type": "text", "text": "The following ordered stills were sampled from the video. Audio was not supplied."})
     return len(frames)

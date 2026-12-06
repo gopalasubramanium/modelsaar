@@ -115,7 +115,7 @@ class ToolCall(BaseModel):
     function: dict[str, Any]
 
 
-# Content part types the gateway understands. Everything else (audio_url, video_url, input_video,
+# Content part types the gateway understands. Everything else (audio_url, input_video,
 # file, input_file, refusal, ...) is rejected before any backend is contacted: a part the gateway
 # cannot classify could carry media or fetch instructions for a backend that is not allowed to
 # receive them.
@@ -141,8 +141,7 @@ def validate_content_parts(content: Any, where: str) -> None:
         t = part.get("type")
         if t not in SUPPORTED_PART_TYPES:
             raise ProtocolError(
-                f"{loc}: unsupported content part type {t!r}; ModelSaar 0.1 accepts "
-                f"{sorted(SUPPORTED_PART_TYPES)} only (audio/video/file parts are not forwarded to any backend)",
+                f"{loc}: unsupported content part type {t!r}; accepted types: {sorted(SUPPORTED_PART_TYPES)}",
                 param=loc,
                 code="unsupported_content_type",
             )

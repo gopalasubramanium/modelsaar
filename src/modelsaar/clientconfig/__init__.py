@@ -231,6 +231,12 @@ def hermes(t: ClientTarget) -> dict[str, Any]:
 
 
 def hermes_text(t: ClientTarget) -> str:
+    vision_note = ""
+    if any(a.name == "auto-vision" and a.vision for a in t.alias_list()):
+        vision_note = (
+            "\nOptional Telegram photo support: in auxiliary.vision select provider: main and model: auto-vision. "
+            "The gateway currently reports this alias supports images. See docs/clients/hermes.md.\n"
+        )
     return f"""# NousResearch Hermes Agent -> ModelSaar  (checked against hermes-agent.nousresearch.com docs 2026-10-11)
 
 File: ~/.hermes/config.yaml (single source of truth); secrets in ~/.hermes/.env.
@@ -244,7 +250,7 @@ Interactive alternative: `hermes model` -> "Custom endpoint" -> URL {t.base_v1}.
 {t.api_key_env}=<your ModelSaar API key>
 
 ~/.hermes/config.yaml (merge; `modelsaar client-config hermes --apply` merges with a backup):
-{yaml.safe_dump(hermes(t), sort_keys=False)}
+{yaml.safe_dump(hermes(t), sort_keys=False)}{vision_note}
 """
 
 

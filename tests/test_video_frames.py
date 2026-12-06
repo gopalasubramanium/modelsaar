@@ -7,7 +7,7 @@ import pytest
 from conftest import build_gateway
 from PIL import Image
 
-from modelsaar.config import PipelinesConfig, VideoFramesConfig
+from modelsaar.config import AliasConfig, PipelinesConfig, VideoFramesConfig
 from modelsaar.protocol.openai import ProtocolError
 from modelsaar.video_frames import sample_request
 
@@ -75,3 +75,22 @@ def test_disabled_duration_bytes_and_malformed_video_refused():
         with pytest.raises(ProtocolError) as exc:
             asyncio.run(sample_request(request(url), config, asyncio.Lock()))
         assert exc.value.status == status
+
+def test_named_alias_samples_only_video_and_reports_frames(fake):
+    g = build_gateway(
+        f"http://127.0.0.1:{fake.port}",
+        aliases={"auto-video-as-stills": AliasConfig(sample_video_frames=True, require_vision=True)},
+        pipelines=PipelinesConfig(video_frames=VideoFramesConfig(enabled=True, frames=2)),
+    )
+    try:
+        body = request(clip())
+        del body["modelsaar"]
+        body["model"] = "auto-video-as-stills"
+        r = g.client.post("/v1/chat/completions", json=body)
+        assert r.status_code == 200 and r.headers["x-modelsaar-video-frames"] == "2"
+        assert g.decision(r.headers["x-modelsaar-request-id"])["compat"]["video_frames"] == "2"
+        body["messages"][0]["content"] = "Hello"
+        plain = g.client.post("/v1/chat/completions", json=body)
+        assert plain.status_code == 200 and "x-modelsaar-video-frames" not in plain.headers
+    finally:
+        g.gw.stop()

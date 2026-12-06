@@ -58,7 +58,7 @@ Creator = "https://me.sgopala.com"
 where = ["src"]
 
 [tool.setuptools.package-data]
-modelsaar = ["catalogue/*.yaml", "evaluation/fixtures/*.jsonl", "static/*.html", "static/*.css", "static/*.js"]
+modelsaar = ["probe_media/*.mp4", "catalogue/*.yaml", "evaluation/fixtures/*.jsonl", "static/*.html", "static/*.css", "static/*.js"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

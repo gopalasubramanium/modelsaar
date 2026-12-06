@@ -7,9 +7,12 @@ quantization or runtime invalidates them automatically.
 
 from __future__ import annotations
 
+import base64
 import json
+import re
 import time
 from dataclasses import dataclass, field
+from importlib.resources import files
 from typing import Any
 
 from .adapters.base import AdapterError, BaseAdapter, UpstreamResponse, UpstreamStream
@@ -22,7 +25,7 @@ from .store import Store
 # A 1x1 red PNG (generated with Pillow once; embedded to avoid a dependency).
 # Thinking models spend output tokens on reasoning before the answer; keep probe budgets generous.
 PROBE_MAX_TOKENS = 1024
-PROBE_NAMES = frozenset({"streaming", "tools", "parallel_tools", "json_object", "json_schema", "vision", "continuation", "audio_in", "token_estimate", "latency"})
+PROBE_NAMES = frozenset({"streaming", "tools", "parallel_tools", "json_object", "json_schema", "vision", "continuation", "audio_in", "video_in", "token_estimate", "latency"})
 STREAM_PROBE_MAX_TOKENS = 400
 
 _RED_PNG_B64 = (
@@ -232,6 +235,40 @@ async def probe_json_object(adapter: BaseAdapter, dep: Deployment, timeout: floa
         return ProbeResult("json_object", "supported" if isinstance(obj, dict) else "unsupported", "", ms)
     except json.JSONDecodeError:
         return ProbeResult("json_object", "unsupported", "content is not valid JSON", ms)
+
+
+async def probe_video_in(adapter: BaseAdapter, dep: Deployment, timeout: float) -> ProbeResult:
+    """Verify that the native chat endpoint distinguishes the ordered scenes of a small clip."""
+    if dep.backend_type == "ollama":
+        return ProbeResult("video_in", "unsupported", "Ollama chat accepts still images; native video_url is unavailable")
+    payload = files("modelsaar").joinpath("probe_media", "sequence.mp4").read_bytes()
+    url = "data:video/mp4;base64," + base64.b64encode(payload).decode("ascii")
+    parts = [
+        {"type": "text", "text": "List the three successive background colours in this video, in order. Reply with the three colour names only."},
+        {"type": "video_url", "video_url": {"url": url}},
+    ]
+    start = time.monotonic()
+    try:
+        resp = await _chat(adapter, dep, {"messages": [{"role": "user", "content": parts}]}, timeout)
+    except AdapterError as exc:
+        return _error_result("video_in", exc)
+    ms = (time.monotonic() - start) * 1000
+    if resp.status != 200:
+        error = resp.body.get("error") if isinstance(resp.body, dict) else None
+        message = error.get("message") if isinstance(error, dict) else error
+        rejected = resp.status in (400, 415, 422) and isinstance(message, str) and re.search(
+            r"(?:unsupported|not supported|does not support|unknown (?:type|modality)).*video|video.*(?:unsupported|not supported|not allowed)",
+            message, re.I,
+        )
+        return ProbeResult("video_in", "unsupported" if rejected else "unknown", f"native video request returned HTTP {resp.status}", ms)
+    choices = resp.body.get("choices") if isinstance(resp.body, dict) else None
+    choice = choices[0] if isinstance(choices, list) and len(choices) == 1 else None
+    message = choice.get("message") if isinstance(choice, dict) and choice.get("finish_reason") == "stop" else None
+    content = message.get("content") if isinstance(message, dict) and message.get("role") == "assistant" and not message.get("tool_calls") else None
+    words = re.findall(r"[a-z]+", content.lower()) if isinstance(content, str) else []
+    if words == ["blue", "red", "yellow"]:
+        return ProbeResult("video_in", "supported", "correctly identified three successive colours from a native inline MP4", ms)
+    return ProbeResult("video_in", "unknown", "response did not establish the three colours in the requested order", ms)
 
 
 async def probe_vision(adapter: BaseAdapter, dep: Deployment, timeout: float) -> ProbeResult:
@@ -568,7 +605,7 @@ async def run_probes(
             "not run and the slot is held as uncertain (re-run `modelsaar probe` later)"
         )
 
-    order = ["streaming", "tools", "parallel_tools", "json_object", "json_schema", "vision", "continuation", "audio_in", "latency", "token_estimate"]
+    order = ["streaming", "tools", "parallel_tools", "json_object", "json_schema", "vision", "continuation", "audio_in", "video_in", "latency", "token_estimate"]
     ttft: float | None = None
     for name in order:
         if name not in which:
@@ -600,6 +637,8 @@ async def run_probes(
             await _save(await probe_continuation(adapter, dep, timeout))
         elif name == "audio_in":
             await _save(await probe_audio_in(adapter, dep, timeout))
+        elif name == "video_in":
+            await _save(await probe_video_in(adapter, dep, timeout))
         elif name == "token_estimate":
             tm, tr = await measure_token_estimate(adapter, dep, timeout, token_cfg)
             rep.results.append(tr)  # a measurement, not a capability: never merged into the tri-state table
