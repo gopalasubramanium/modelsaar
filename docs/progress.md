@@ -71,6 +71,50 @@ Compact state so another session can continue without repeating finished work.
       M30L, M32L–M34L, M49 and M55L.
     * Broader coverage of unchanged sentences: WO 1.4 tagged every factual sentence it changed and every API and
       platform mention, but not every sentence on the site.
+* **WO 1.5 attempt 1: independently validated, not yet committed.** Strict locality, audited end to end. The
+  path → enforcing code → test table is in `docs/privacy.md` ("Outbound paths under `local_only`").
+  * New tests: `tests/test_locality_paths.py`, 19 test functions (25 with parameters). The control-plane tests
+    observe every outbound HTTP request of the gateway process and refuse non-loopback destinations, so nothing
+    reached a real network. Fixture evidence only.
+  * Leaks the new tests exposed, and the fixes (`local_only` only; `allow_remote` behaviour and all defaults
+    unchanged):
+    * An `http` hosted tool could target an allow-listed non-loopback host. Configuration is now refused under
+      `local_only` (`config.py`). Still accepted under `allow_remote`.
+    * A model pull could be sent to a backend declared remote. Now `422 locality` before anything is sent
+      (`pulls.py`).
+    * Discovery, health and residency requests reached a backend declared remote, carrying metadata requests
+      and its configured key. Such a backend is now never contacted (`routing/router.py` `not_contacted`). Its
+      configured deployments stay listed, unhealthy and remote, so a request naming one is still refused with
+      its locality blocker and remedy. The classifier check now reports locality before health.
+  * Existing tests: none edited. The three that depend on a remote-declared backend under `local_only`
+    (free-text ensemble synthesiser, classifier, load-aware privacy case) pass unchanged.
+  * Mutation check (M1–M10). Each guard was disabled by a temporary local patch (`if False and …`, or the
+    locality condition removed from a filter). The affected tests were run with `pytest -rA -k …`, and the file
+    was then restored from a copy taken just before the patch. Every restore was checked with `git diff --stat`:
+    M1–M5, M9 and M10 show no diff against `HEAD`, and M6–M8 show only the intended fix. No mutation is in the
+    tree. M1–M8 ran when the file held 17 tests and M9–M10 when it held 19, hence the different deselected
+    counts.
+
+    | mutation | guard disabled | failing test node(s) | pytest summary |
+    |---|---|---|---|
+    | M1 | `routing/eligibility.py:101` locality exclusion | `tests/test_locality_paths.py::test_local_only_refuses_a_remote_deployment_on_every_routed_endpoint[decisions]`, `[embeddings]`, `[guardrails]`, `[messages]`, `[ocr]`, `[responses]`, `[vote]`; `tests/test_locality_paths.py::test_local_only_hosted_tool_loop_never_runs_on_a_remote_deployment`; `tests/test_locality_paths.py::test_local_only_judge_run_cannot_use_a_remote_judge` | `9 failed, 8 deselected in 5.81s` |
+    | M2 | `server.py:2461` `admin_probe` locality check | `tests/test_locality_paths.py::test_local_only_admin_probe_refuses_a_remote_deployment` | `1 failed, 16 deselected in 0.64s` |
+    | M3 | `cli.py:261` offline probe filter | `tests/test_locality_paths.py::test_local_only_offline_cli_probe_skips_a_remote_deployment` | `1 failed, 16 deselected in 0.74s` |
+    | M4 | `evaluation/harness.py:194` `EvalRun.deployments` filter | `tests/test_locality_paths.py::test_local_only_evaluation_lists_only_local_deployments` | `1 failed, 16 deselected in 0.63s` |
+    | M5 | `routing/eligibility.py:125` remote image URL exclusion | `tests/test_locality_paths.py::test_local_only_remote_image_url_is_neither_fetched_nor_forwarded` | `1 failed, 16 deselected in 0.63s` |
+    | M6 | `config.py:1018` loopback rule for `http` tools (new) | `tests/test_locality_paths.py::test_local_only_hosted_http_tool_targets_stay_on_loopback` | `1 failed, 16 deselected in 0.23s` |
+    | M7 | `pulls.py:174` remote-backend pull refusal (new) | `tests/test_locality_paths.py::test_local_only_refuses_a_model_pull_on_a_remote_backend` | `1 failed, 16 deselected in 0.63s` |
+    | M8 | `routing/router.py:152` `not_contacted` (new) | `tests/test_locality_paths.py::test_local_only_never_contacts_a_backend_declared_remote` | `1 failed, 16 deselected in 1.84s` |
+    | M9 | `cli.py:234` probe-via-gateway filter | `tests/test_locality_paths.py::test_local_only_cli_probe_through_the_gateway_never_asks_for_a_remote_deployment` | `1 failed, 18 deselected in 0.73s` |
+    | M10 | `evaluation/harness.py:414` `probe_all` filter | `tests/test_locality_paths.py::test_local_only_evaluation_probe_pass_skips_remote_deployments` | `1 failed, 18 deselected in 0.63s` |
+  * `site/facts.py` `TEST_COUNTS.total` is 893 (the non-live collection), as its test requires.
+  * Independent validation (reviewer's run):
+    * `pytest -rs -k "local_only or locality"`: 25 passed, 868 deselected.
+    * `ruff check src tests`: clean.
+    * `pytest -rs`: **861 passed, 32 skipped** (893 collected). The 32 skips are the baseline: 19 Playwright cases,
+      7 sandbox/isolation cases and 6 ONNX cases.
+    * `git diff --check`: clean.
+  * **NOT RUN:** `site/build.py` and `site/check_site.py` (`markdown` is not installed and was not installed).
 
 ## State (2026-12-06, baseline before the five-phase plan)
 

@@ -15,7 +15,7 @@ Three kinds of tool exist. Nothing else does.
 | kind | what it is | what it can reach |
 |---|---|---|
 | `file_search` | similarity search over UTF-8 text the administrator registered, embedded through an existing `embeddings[]` alias | the gateway's own state database and the embedding alias; nothing is fetched |
-| `http` | one **fixed** method (`GET` or `POST`) and URL template with declared scalar parameters | the template's host, which must be on `hosted_tools.allowed_hosts`; redirects are never followed |
+| `http` | one **fixed** method (`GET` or `POST`) and URL template with declared scalar parameters | the template's host, which must be on `hosted_tools.allowed_hosts`, and under `security.locality_mode: local_only` (the default) a loopback address; redirects are never followed |
 | `mcp` | tools of an MCP server (Streamable HTTP transport, MCP 2025-06-18), restricted to an allowlist of tool names | a **loopback** address (`127.0.0.0/8`, `::1`, `localhost`) on `allowed_hosts`; no stdio servers — the gateway starts no processes |
 
 **Not offered, by design:** a code interpreter, a shell or command runner, computer use, image generation,
@@ -85,7 +85,8 @@ Rules the loader enforces (a violation is a configuration error, not a runtime s
 
 * Tool names are unique across the three kinds; `file_search` is reserved.
 * An `http` or `mcp` URL must be `http(s)://host[:port]/…` without credentials or fragment, on
-  `allowed_hosts`. An `mcp` URL must be a loopback address.
+  `allowed_hosts`. An `mcp` URL must be a loopback address. Under `security.locality_mode: local_only` (the
+  default) an `http` URL must be a loopback address too; a non-loopback tool host needs `allow_remote`.
 * `http` URL placeholders (`{name}`) may appear in the **path** and in **query values** only — never in
   the scheme, host, port or a query name. Every placeholder is a declared parameter; a path placeholder is
   a required one.
@@ -278,7 +279,7 @@ cut in flight keeps an uncertain slot hold, and nothing is stored.
 | no arbitrary destination | the scheme, host and port of an `http` call are the template's. Argument values are validated against the declared schema, then percent-encoded into a single path segment (`.` and `..` are refused) or sent as query values / JSON body fields. The built URL is checked against the template's host again before it is used |
 | no redirects | the HTTP client never follows one; a `3xx` is a failed call (`redirect_refused`) — for `http` tools and for MCP endpoints |
 | a direct connection | proxy variables in the gateway's environment (`HTTP_PROXY`, `HTTPS_PROXY`, …) are ignored for tool calls, so "loopback" and "this allow-listed host" mean a connection there and not a hop through something else. A tool behind a proxy needs an endpoint the gateway can reach directly |
-| no off-list network access | every tool URL must be on `allowed_hosts` at load; a request cannot supply addresses; MCP is loopback only |
+| no off-list network access | every tool URL must be on `allowed_hosts` at load; a request cannot supply addresses; MCP is loopback only, and so is `http` under `local_only` (`tests/test_locality_paths.py::test_local_only_hosted_http_tool_targets_stay_on_loopback`) |
 | no code or command execution | there is no tool kind that runs anything; MCP stdio (which starts a process) is not implemented |
 | tool text is data | a tool's output goes to the model as a `tool` message and into the response item. The gateway never parses it for addresses, commands or instructions and takes no action because of it. An MCP server's requests to the client (sampling, elicitation) are not answered: the gateway declares no client capabilities |
 | credentials stay where they are | `header_env` values are read from the environment at call time, sent only to that tool's endpoint, and appear in no response, audit row, decision record, status page or log. The caller's API key is never sent to a tool |
