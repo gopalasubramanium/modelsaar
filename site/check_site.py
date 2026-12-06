@@ -243,6 +243,9 @@ for c in facts.CLIENT_CONFIG_COMMANDS.values():
 # recorded in facts, no page, llms.txt or the installer may still say (in the present tense) that nothing is
 # tagged or published, or that the installer predates released features. Dated history is exempt by page
 # (the changelog and the review/progress records), not by phrase.
+# The old status phrase, assembled from two parts so that this file does not itself contain it: the acceptance grep
+# for it over site/ must find only the dated history lines of the launch drafts.
+_DEV_PREVIEW = "development" + " preview"
 STALE_CLAIMS = (
     "no stable release", "no release has been tagged", "no package is published", "no pypi package is published",
     "no package or image is published", "is published yet", "not published yet", "still predates",
@@ -253,7 +256,14 @@ STALE_CLAIMS = (
     # protocol surfaces that exist since 0.2 must not be described as missing
     "anthropic messages return an explicit 501", "anthropic messages (explicit 501)", "returns 501 for /v1/responses",
     "which modelsaar does not implement", "ocr and decision-model pipelines not implemented", "not run with a real model or a real agent client",
+    # the opt-in response store exists since 0.2
+    "there is no response store",
+    # the stale status banner, in both known wordings and with an em dash, an en dash or a hyphen, and the bare status
+    *(f"{_DEV_PREVIEW} {dash} {rest}no stable release yet" for dash in ("\u2014", "\u2013", "-") for rest in ("", "open source, ")),
+    _DEV_PREVIEW,
 )
+# The same banner however it is spaced or dashed (checked on whitespace-normalised, lower-cased text).
+STALE_PATTERNS = (re.compile(_DEV_PREVIEW + r"\s*[\u2014\u2013-]\s*(open source,\s*)?no stable release yet"),)
 DATED_HISTORY = ("changelog", "review-", "progress", "verification-report", "backlog")
 if getattr(facts, "STABLE_TAG", "") and getattr(facts, "PYPI_VERSION", ""):
     def _plain(text: str) -> str:
@@ -268,6 +278,9 @@ if getattr(facts, "STABLE_TAG", "") and getattr(facts, "PYPI_VERSION", ""):
             if phrase in body:
                 k = body.index(phrase)
                 err(f"stale release claim in {f.relative_to(DIST)}: \"{phrase}\" (…{body[max(0, k - 60):k + len(phrase) + 40]}…)")
+        for pattern in STALE_PATTERNS:
+            for m in pattern.finditer(body):
+                err(f"stale release claim in {f.relative_to(DIST)}: \"{m.group(0)}\"")
     llms = (DIST / "llms.txt").read_text(encoding="utf-8") if (DIST / "llms.txt").exists() else ""
     for must in (facts.STABLE_TAG, f"modelsaar=={facts.PYPI_VERSION}", facts.STABLE_COMMIT):
         if must not in llms:

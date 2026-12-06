@@ -8,6 +8,6 @@
 
 4/ Measured, not promised: one recorded run, 3 models, 32 held-out tasks — auto and the best single model each scored 30/32; auto completed 32 vs 31 requests, 0 vs 1 capability violations, p95 latency 7.96 s vs 4.76 s. n=32, CIs overlap. Raw records in the repo.
 
-5/ An independent review found 18 real defects in the first public revision. All fixed with regression tests, in a draft PR anyone can read. Status: development preview, no release yet.
+5/ An independent review found 18 real defects in the first public revision. All fixed with regression tests, in a draft PR anyone can read. At the time of writing (October 2026) the status was development preview, with no release yet.
 
 6/ Try it on the models you already have (Python 3.10+, Ollama or any OpenAI-compatible server): curl -fsSL https://modelsaar.com/install.sh | sh — read it first at https://modelsaar.com/get-started/ Feedback on vLLM/llama.cpp and Open WebUI setups especially welcome.

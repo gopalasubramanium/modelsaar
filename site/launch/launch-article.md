@@ -1,6 +1,6 @@
 # One address for your local AI — introducing ModelSaar
 
-*Draft launch article for modelsaar.com and cross-posting. ~900 words. Status at the time of writing: development preview, no release tagged. Every claim below links to evidence in the repository; replace nothing with a stronger adjective.*
+*Draft launch article for modelsaar.com and cross-posting. ~900 words. At the time of writing (October 2026) the status was development preview, with no release tagged; this draft is dated history, and the current release is 1.2.0 (stable). Every claim below links to evidence in the repository; replace nothing with a stronger adjective.* <!-- claim: H01s -->
 
 ## The problem: several good models, one app at a time
 
@@ -48,7 +48,7 @@ The installer pins a reviewed commit, installs with `uv`, `pipx` or `pip --user`
 
 ## What is not there yet
 
-No tagged release, PyPI package or container image. Real client workflows (Open WebUI, OpenCode, OpenClaw, Hermes) are configured from their documentation but not yet recorded end to end. No run against vLLM or llama.cpp server. Audio/video, Responses API and Anthropic Messages are explicit non-features. The roadmap is on the site; the verification report lists everything still marked NOT RUN with the command that would run it.
+At the time of writing (October 2026), and no longer current: no tagged release, PyPI package or container image. Real client workflows (Open WebUI, OpenCode, OpenClaw, Hermes) are configured from their documentation but not yet recorded end to end. No run against vLLM or llama.cpp server. Audio/video, Responses API and Anthropic Messages are explicit non-features. The roadmap is on the site; the verification report lists everything still marked NOT RUN with the command that would run it.
 
 If you try it on your own models, the most useful thing you can send is a decision record that surprised you: `modelsaar decisions --limit 10` and the `doctor` output are what the issue templates ask for.
 
