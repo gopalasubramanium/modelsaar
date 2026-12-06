@@ -294,6 +294,7 @@ DOC_PAGES = [
     ("docs/lifecycle.md", "/docs/lifecycle/", "Managed model lifecycle", "Load and unload models under leases and inspect which deployment is resident."),
     ("docs/cascades-and-learning.md", "/docs/cascades-and-learning/", "Cascades and adaptive learning", "Configure optional routing policies and review their activation and rollback rules."),
     ("docs/roadmap-matrix.md", "/docs/roadmap-matrix/", "Roadmap acceptance and live coverage", "Implementation and verification status for the gateway, client protocols, release artifacts and production rollout."),
+    ("docs/releases/v1.2.0.md", "/docs/releases/v1.2.0/", "ModelSaar 1.2", "Use a short MP4 with a vision model, check native video support and see verified client results."),
     ("docs/releases/v1.1.0.md", "/docs/releases/v1.1.0/", "ModelSaar 1.1", "The admin console, research routing on imported evidence, what changes on upgrade from 1.0 and how to roll back."),
     ("docs/releases/v1.0.0.md", "/docs/releases/v1.0.0/", "ModelSaar 1.0", "Supported platforms, routing changes, compatibility and upgrade instructions."),
     ("docs/releases/v0.3.0.md", "/docs/releases/v0.3.0/", "Release notes: 0.3.0", "ModelSaar 0.3.0 features, hardware checks, upgrade behaviour and rollback."),

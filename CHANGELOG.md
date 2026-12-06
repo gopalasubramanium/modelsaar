@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.0
 
 * Clients that can upload an MP4 can select a configured `auto-video-as-stills` alias to sample it
   with a vision model. A new `video_in` probe checks whether a deployment can identify three

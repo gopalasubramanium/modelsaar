@@ -8,16 +8,16 @@ actually do the job — and you can read the reason.
 **Try it now, without models or a GPU:**
 
 ```bash
-pip install modelsaar==1.1.0      # inside a virtual environment
+pip install modelsaar==1.2.0      # inside a virtual environment
 modelsaar demo                    # simulated models, clearly labelled; prints an address, keys and the console URL
 ```
 
 [Run it on your own models in five minutes](#try-it-on-your-own-models) ·
-[one real routing decision](#one-real-request) · [what's new in 1.1](docs/releases/v1.1.0.md) ·
+[one real routing decision](#one-real-request) · [what's new in 1.2](docs/releases/v1.2.0.md) ·
 [product roadmap](https://modelsaar.com/roadmap/) · [website](https://modelsaar.com) · [documentation](#documentation)
 
 [![ci](https://github.com/gopalasubramanium/modelsaar/actions/workflows/ci.yml/badge.svg)](https://github.com/gopalasubramanium/modelsaar/actions/workflows/ci.yml)
-[ModelSaar 1.1.0](https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.1.0) · Apache-2.0 · Linux, macOS, Windows
+[ModelSaar 1.2.0](https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.2.0) · Apache-2.0 · Linux, macOS, Windows
 
 ```
 your apps ──/v1/chat/completions (model: auto)──▶ ModelSaar ──▶ ollama/qwen3.8:27b
@@ -83,7 +83,7 @@ switch on downloads of allow-listed models; that is off by default).
 
 ```bash
 python3 -m venv .venv && . .venv/bin/activate
-pip install modelsaar==1.1.0
+pip install modelsaar==1.2.0
 modelsaar init        # finds Ollama on 127.0.0.1:11434, writes a private config and keys
 modelsaar serve       # http://127.0.0.1:8484/v1 — leave it running
 ```
@@ -92,7 +92,7 @@ modelsaar serve       # http://127.0.0.1:8484/v1 — leave it running
 
 ```powershell
 py -3.12 -m venv .venv          # any installed Python from 3.10: adjust the number
-.\.venv\Scripts\python.exe -m pip install modelsaar==1.1.0
+.\.venv\Scripts\python.exe -m pip install modelsaar==1.2.0
 .\.venv\Scripts\modelsaar.exe init
 .\.venv\Scripts\modelsaar.exe serve
 ```
@@ -122,7 +122,7 @@ prints its exact settings: `modelsaar client-config open-webui`, `modelsaar clie
 
 | You want to | Use |
 |---|---|
-| Pin an exact build | `pip install modelsaar==1.1.0` · `git checkout v1.1.0 && pip install .` · the container below — [installation](docs/installation.md) |
+| Pin an exact build | `pip install modelsaar==1.2.0` · `git checkout v1.2.0 && pip install .` · the container below — [installation](docs/installation.md) |
 | Run it as a service | `examples/` has a systemd unit and a launchd plist — [installation](docs/installation.md#service-management-optional) |
 | Use a server other than Ollama | declare its models in `config.yaml` — [extending](docs/extending.md) |
 | Verify what each model can really do | `modelsaar doctor`, `modelsaar probe --all` (tools, JSON schema, vision, continuation, latency) |
@@ -136,11 +136,11 @@ prints its exact settings: `modelsaar client-config open-webui`, `modelsaar clie
 Container (gateway only; your models stay with the inference server on the host):
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/gopalasubramanium/modelsaar/v1.1.0/examples/config.docker.yaml
+curl -fsSLO https://raw.githubusercontent.com/gopalasubramanium/modelsaar/v1.2.0/examples/config.docker.yaml
 docker run -d --name modelsaar -p 127.0.0.1:8484:8484 \
   -v modelsaar-data:/data -v "$(pwd)/config.docker.yaml:/data/config.yaml:ro" \
   --add-host host.docker.internal:host-gateway \
-  ghcr.io/gopalasubramanium/modelsaar:v1.1.0
+  ghcr.io/gopalasubramanium/modelsaar:v1.2.0
 docker exec modelsaar modelsaar keys show --reveal
 ```
 
@@ -262,7 +262,7 @@ against real models (owner's GX10 via Tailscale, 2026-10-11); **D** documented f
 
 ## Limitations
 
-These operating limits apply to 1.1. The [1.0 support contract](docs/releases/v1.0.0.md) lists the tested platforms and backends; the [1.1 notes](docs/releases/v1.1.0.md) say what was added and how to roll back.
+These operating limits apply to 1.2. The [1.0 support contract](docs/releases/v1.0.0.md) lists the tested platforms and backends; the [1.2 notes](docs/releases/v1.2.0.md) say what was added and how to roll back.
 
 **Latency estimates.** The gateway learns from completed requests on each deployment. Cold models and sparse or old observations increase uncertainty. An admission wait budget bounds time spent waiting for a slot. Generation and network time add to the end-to-end latency.
 
@@ -395,7 +395,7 @@ The stable installer includes the decisions API and opt-in classifier. See the [
 ## Documentation
 
 * [Installation](docs/installation.md) · [Admin console](docs/admin-console.md) · [Troubleshooting](docs/troubleshooting.md) · [Privacy & security](docs/privacy.md) · [Hosted tools](docs/hosted-tools.md)
-* [Release notes 1.1](docs/releases/v1.1.0.md) · [Stable contract and upgrading](docs/stable-contract.md) · [Linux, macOS and Windows](docs/platforms.md) · [Changelog](CHANGELOG.md)
+* [Release notes 1.2](docs/releases/v1.2.0.md) · [Stable contract and upgrading](docs/stable-contract.md) · [Linux, macOS and Windows](docs/platforms.md) · [Changelog](CHANGELOG.md)
 * [Architecture](docs/architecture.md) · [Routing](docs/routing.md) · [ADR-001 build vs adapt](docs/decisions/ADR-001-build-vs-adapt.md)
 * [Model catalogue evidence](docs/catalogue.md) · [Adding a deployment or adapter](docs/extending.md)
 * Client guides: [Open WebUI](docs/clients/open-webui.md) · [OpenClaw](docs/clients/openclaw.md) · [OpenCode](docs/clients/opencode.md) · [Hermes Agent](docs/clients/hermes.md) · [SDKs and Responses/Messages clients](docs/clients/sdk-protocols.md)

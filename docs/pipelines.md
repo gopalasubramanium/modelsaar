@@ -183,7 +183,7 @@ before any backend is contacted.
 vLLM documents `video_url` content parts on its OpenAI-compatible chat API. The gateway accepts such a
 part only **inline** (`data:video/…;base64,…`; a remote URL would be fetched by the backend and is
 refused) and routes the request only to a deployment whose `video_in` capability is `supported`. To check an OpenAI-compatible deployment, run
-`modelsaar probe <deployment> --which video_in` (development). This sends one bundled 4.5-second MP4
+`modelsaar probe <deployment> --which video_in` (1.2+). This sends one bundled 4.5-second MP4
 and checks the order of three colours. A correct answer records support for the deployment fingerprint.
 An inconclusive answer or a transient failure leaves existing evidence untouched. You can also declare
 a model you independently verified under `backends[].models[].capabilities.video_in`.
@@ -412,7 +412,7 @@ last. The response header `X-ModelSaar-Video-Frames` and the decision's `compat.
 the actual count. This mode discards audio and can miss motion between frames. Requests without the
 explicit frame mode use native video routing unless the selected alias opts in.
 
-In development, clients that can send an inline MP4 but have no custom request-body setting can select
+In 1.2, clients that can send an inline MP4 but have no custom request-body setting can select
 a named model instead. Add this entry to your existing `aliases` mapping, alongside your other aliases:
 
 ```yaml
