@@ -1,0 +1,15 @@
+# ModelSaar winget default-locale manifest: TEMPLATE, UNPUBLISHED (packaging/winget/README.md).
+# Rendered by scripts/render_winget.py for ModelSaar @VERSION@.
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
+
+PackageIdentifier: GopalaSubramanium.ModelSaar
+PackageVersion: "@VERSION@"
+PackageLocale: en-US
+Publisher: Gopala Subramanium
+PackageName: ModelSaar
+PackageUrl: https://modelsaar.com
+License: Apache-2.0
+LicenseUrl: https://github.com/gopalasubramanium/modelsaar/blob/main/LICENSE
+ShortDescription: Routing gateway that picks a local AI model for each request
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0

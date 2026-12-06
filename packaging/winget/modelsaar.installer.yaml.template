@@ -1,0 +1,16 @@
+# ModelSaar winget installer manifest: TEMPLATE, UNPUBLISHED (packaging/winget/README.md).
+# Rendered by scripts/render_winget.py for ModelSaar @VERSION@. ModelSaar produces no Windows installer today:
+# the installer URL and checksum must name an artifact that does not exist yet.
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.6.0.schema.json
+
+PackageIdentifier: GopalaSubramanium.ModelSaar
+PackageVersion: "@VERSION@"
+Commands:
+  - modelsaar
+Installers:
+  - Architecture: x64
+    InstallerType: "@INSTALLER_TYPE@"
+    InstallerUrl: "@INSTALLER_URL@"
+    InstallerSha256: "@INSTALLER_SHA256@"
+ManifestType: installer
+ManifestVersion: 1.6.0

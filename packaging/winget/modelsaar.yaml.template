@@ -1,0 +1,10 @@
+# ModelSaar winget version manifest: TEMPLATE, UNPUBLISHED (packaging/winget/README.md).
+# Rendered by scripts/render_winget.py for ModelSaar @VERSION@. Not submitted to winget-pkgs; `winget validate`
+# has not been run against it.
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.version.1.6.0.schema.json
+
+PackageIdentifier: GopalaSubramanium.ModelSaar
+PackageVersion: "@VERSION@"
+DefaultLocale: en-US
+ManifestType: version
+ManifestVersion: 1.6.0

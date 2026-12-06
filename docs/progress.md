@@ -513,6 +513,76 @@ Compact state so another session can continue without repeating finished work.
     install method.
   * No dependency changes; no GX10, remote, tap or publication activity. The six untracked user `.DS_Store` files
     were left untouched.
+* **WO 1.11 implemented; committed locally on feat/phase-1-triage; unpublished; not pushed, no remote writes.**
+  Attempt 1 of 3.
+  * New files:
+    * `packaging/winget/modelsaar.yaml.template`
+    * `packaging/winget/modelsaar.installer.yaml.template`
+    * `packaging/winget/modelsaar.locale.en-US.yaml.template`
+    * `packaging/winget/README.md`
+    * `scripts/render_winget.py`
+  * Changed:
+    * `tests/test_packaging_templates.py`: a new WO 1.11 section, `import yaml`, and the module docstring
+      widened to name WO 1.11. No WO 1.10 test, assertion or helper changed.
+    * `site/facts.py` `TEST_COUNTS.total` 1047 → 1082, from collection.
+  * Manifests:
+    * Multi-file: version, installer and defaultLocale.
+    * Schema version **1.6.0** (`ManifestVersion: 1.6.0` in all three; recorded in the README and in each
+      file's schema comment, never fetched).
+    * `PackageIdentifier: GopalaSubramanium.ModelSaar`; `Publisher: Gopala Subramanium`; no email or support
+      contact.
+    * One installer, `Architecture: x64` only, with the command `modelsaar`.
+  * Open question: ModelSaar does not produce an MSI, an MSIX or a portable EXE today. The README states this
+    explicitly, leaves the choice of installer open, and labels the templates unpublished and not a supported
+    install method.
+  * Renderer, `scripts/render_winget.py`:
+    * Standard library only; no network.
+    * Requires `--version`, `--installer-type`, `--installer-url`, `--installer-sha256` and `--out-dir`.
+    * `--version` must be `MAJOR.MINOR.PATCH` and equal the `[project]` version.
+    * The installer type must be `msi`, `msix` or `portable`.
+    * The installer URL must be https, contain no `@` (the refusal does not echo it), and end in the type's
+      extension: `.msi`, `.msix`/`.msixbundle` or `.exe`. Wheel, sdist and zip URLs are refused.
+    * The checksum must be 64 lowercase hex characters; it is written in upper case.
+    * The output directory must exist. The renderer refuses before writing anything if any of the three
+      manifests already exists there, and writes each file in exclusive-create mode.
+    * Fails closed on a placeholder missing from the templates, a leftover placeholder, and a template without
+      its identifier, version, `ManifestType` or `ManifestVersion: 1.6.0` line.
+    * Its version, URL and checksum helpers are copies of `scripts/render_homebrew.py`'s, which is unchanged.
+  * Tests (35 new cases, 72 in the file; fixture-only, no network or winget):
+    * All three manifests are rendered and parsed with `yaml.safe_load`.
+    * Each has the required keys as strings, the identifier, `PackageVersion` equal to
+      `modelsaar.__version__`, its `ManifestType`, and `ManifestVersion` 1.6.0 with the schema comment.
+    * The exact file names, the installer entry, `Commands`, the locale fields, and no email.
+    * Each type with its extension; the printed paths.
+    * Refusals: bad input; user-info in the URL; overwriting, with one existing file or all three; a missing
+      output directory; each missing option; template drift.
+    * The README's open-question text and NOT RUN labels.
+    * The copied helpers agree with the Homebrew renderer's.
+    * The renderer imports only the standard library.
+  * Validation:
+    * `pytest -rs tests/test_packaging_templates.py`: **72 passed**.
+    * `ruff check src tests`, `ruff check scripts/render_winget.py` and `ruff check scripts/render_homebrew.py`:
+      passed.
+    * `ruff format --check`: passed.
+    * Collection: 1082. `test_the_site_test_count_is_what_pytest_collects`: passed.
+    * First full `pytest -rs`: **1 failed, 1049 passed, 32 skipped** in 385.68s.
+      * The failure: `tests/test_portability.py::test_a_free_port_is_recognised_without_waiting_for_a_refusal`.
+        `localaddr.port_state("0.0.0.0", port)` returned `'unknown'` instead of `'free'`.
+      * The failing case then passed 5 of 5 isolated reruns, and the 18-test `tests/test_portability.py` file
+        passed.
+      * That it was a transient race for the free port, not caused by this change, is an **inference**: the
+        failure was not reproduced. The test was not changed.
+    * Second full `pytest -rs`: **1050 passed, 32 skipped** in 381.28s. The 32 skips are the baseline.
+    * `git diff --check`: clean; no trailing whitespace in the new files.
+  * Independent validation (user's run): full `pytest` **1050 passed, 32 skipped**.
+  * **NOT RUN:**
+    * `winget validate`, `winget install` and a `winget-pkgs` submission: macOS host, `winget` not installed,
+      and no installer exists.
+    * Windows on ARM.
+    * `site/build.py` and `site/check_site.py`: `markdown` is not installed.
+  * No dependency, installation-doc, site or workflow changes; no GX10, remote or publication activity. The seven
+    untracked user `.DS_Store` files (root, `.github/`, `docs/`, `packaging/`, `site/`, `src/`, `tests/`) were
+    left untouched.
 
 ## State (2026-12-06, baseline before the five-phase plan)
 
