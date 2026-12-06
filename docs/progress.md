@@ -2,6 +2,66 @@
 
 Compact state so another session can continue without repeating finished work.
 
+## State (2026-12-06, Phase 2 in progress)
+
+* Branch `feat/phase-2-eval`, created from the Phase 1 tip `2c7c15e` ("Document Phase 1 onboarding changes and
+  record the phase"). No other branch was created or changed. Not pushed.
+* **WO 2.1 complete.** It passed independent review and is committed locally on feat/phase-2-eval as "Define the
+  stratified evaluation suite and its schema" (its own hash cannot be recorded inside it; see `git log`). Not
+  pushed, no remote writes. Attempt 1 of 3. Suite 2 schema, strata and split design.
+  * Approved decisions (from the read-only audit):
+    * splits stay `calib`/`test`;
+    * required fields: `id`, `stratum`, `template_family`, `split`, `category`, `messages`, `budget`, `expected`;
+      `category` must be an existing routing label (`TASKS`);
+    * exactly six strata: `general_chat`, `coding_with_tools`, `vision`, `strict_json`, `long_context`,
+      `research`;
+    * `budget` is an object: `max_output_tokens` (required) and `max_input_tokens` (optional), both positive
+      integers, no other keys;
+    * only the seven existing scorer types;
+    * a template family stays in one split across all suite 2 files, and ids are unique across files;
+    * the count rule (>= 50 per stratum, >= 300 in total) is unit-tested and applies to the real files once all
+      six exist;
+    * the validator lives only in the test file, standard library only;
+    * provenance is documented, not a record field.
+  * New `docs/evaluation-suite2.md`: the strata and the scorers each is expected to use, the record schema, the
+    budget (declared per task; the harness does not read it yet), disjoint template families, provenance (original
+    synthetic content, Apache-2.0, no third-party data) and the validator's refusals.
+  * New `tests/test_suite2_schema.py` (79 tests):
+    * the validator, plus fixtures that accept a valid two-task suite and a valid two-file suite;
+    * a refusal test for each rule: every missing required field (including stratum and budget), an unknown or
+      mismatched stratum, a family in both splits (within a stratum and across strata), an unknown scorer or a
+      missing scorer type, an unknown split or category, empty or mistyped values, ten malformed budgets, an id
+      repeated across files, non-object lines and file names that name no stratum;
+    * count-rule fixtures; validation of every real `suite2-*.jsonl` (none exists);
+    * a guard that the package-data glob still matches suite 2 file names and the harness still reads only
+      `tasks.jsonl`.
+  * Defensive hardening prompted by review, within attempt 1. No crash was reproduced or fixed: `TASKS` is a
+    tuple, and the earlier membership check already reported a list or object category as an unknown category.
+    The review prompted:
+    * clearer validation: the category rule now checks the type before membership, so a non-string category
+      (list, object, number, null, boolean) is reported as "category must be a string naming a routing label";
+    * regression coverage: 7 cases.
+  * Scope of scorer validation: the WO 2.1 validator checks only that `expected.type` is one of the seven
+    scorers. Scorer-specific fields follow `scoring.py` and are exercised by the task fixtures of later orders;
+    field-level scorer validation is not part of WO 2.1.
+  * Unchanged: harness, scoring and all other `src` code; `tasks.jsonl`; `pyproject.toml` and its package-data
+    glob; dependencies; published evaluation reports and dataset revisions.
+  * `site/facts.py` `TEST_COUNTS.total` 1094 -> 1173, from collection. `PLAN.md`: header and §8 Phase 2 row.
+  * Validation (Claude's run):
+    * `pytest -rs tests/test_suite2_schema.py`: **79 passed**; with the site-count test, **80 passed**.
+    * `ruff check src tests`: clean.
+    * Collection: 1173.
+    * `pytest -rs`: **1141 passed, 32 skipped** in 380.16s, exit 0. The skips are the baseline: 19 Playwright, 7
+      sandbox/isolation, 6 ONNX. An earlier full run was stopped before it finished, for the review fix; it has
+      no result.
+    * `git diff --check`: clean.
+  * Independent validation (the user's run): focused schema and count validation **80 passed**; `ruff check src
+    tests` clean; collection 1173; full `pytest -rs` **1141 passed, 32 skipped** in 384.31s. The 32 skips are the
+    same baseline skips (19 Playwright, 7 sandbox/isolation, 6 ONNX).
+  * **NOT RUN:** the real-file count check (no suite 2 task file exists until WO 2.2–2.6); live evaluation
+    (needs GX10 or another real backend); `site/build.py` and `site/check_site.py` (`markdown` is not installed);
+    pushing, publishing and GitHub Actions.
+
 ## State (2026-12-06, Phase 1 complete; Phase 2 next)
 
 * Branch `feat/phase-1-triage`. Plan committed as `a1cf9f6`. Phase 1 is **complete**: all 13 orders passed
