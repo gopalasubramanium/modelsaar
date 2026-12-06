@@ -8,6 +8,9 @@
 * ``llms.txt`` (the static file and the generator in ``site/facts.py``): such a line carries
   ``[claims: …]``.
 * ``site/facts.py`` ``SUPPORT``: an Interface row that mentions those APIs names its claim.
+* ``docs/installation.md`` and ``docs/release.md`` (WO 1.13): every unit about the Phase 1 changes (trust
+  loopback, the Homebrew and winget templates, the draft release job) carries a claim comment, and each of
+  T01–T10 is cited on every page its registry entry names.
 
 Every id must be in ``site/claims.json``, and a Markdown or llms.txt statement citing a NOT RUN entry must say
 "NOT RUN" in its own text (HTML gets the label from ``render_not_run_labels``). The detectors are exercised on
@@ -276,3 +279,46 @@ def test_launch_drafts_cite_the_release_claim_wherever_they_state_the_current_re
             if re.search(rf"(?<![\d.]){version}(?![\d])", unit) and "<!-- claim: H01s -->" not in unit:
                 bad.append(f"{path.name}:{n}")
     assert bad == []
+
+
+# ---- Phase 1 onboarding docs (WO 1.13) ------------------------------------------------------------------------
+ONBOARDING_DOCS = ["docs/installation.md", "docs/release.md"]
+PHASE1 = re.compile(
+    r"trust.loopback|loopback-trusted|\bHomebrew\b|\bwinget\b|\bbrew\b|github-release|SHA256SUMS|packaging/"
+)
+PHASE1_IDS = {f"T{n:02d}" for n in range(1, 11)}
+
+
+def test_the_phase_1_detector_flags_an_untagged_statement():
+    text = (
+        "Intro.\n\n"
+        "* Homebrew templates exist.\n"
+        "* winget too. <!-- claim: T07 -->\n"
+        "* `serve --trust-loopback` applies it once.\n\n"
+        "| step | `github-release` drafts it |\n"
+    )
+    assert untagged_md(text, PHASE1) == [
+        "3: * Homebrew templates exist.",
+        "5: * `serve --trust-loopback` applies it once.",
+        "7: | step | `github-release` drafts it |",
+    ]
+    nr = {"T06": {"status": "NOT RUN"}}
+    assert not_run_without_label("* No brew run. <!-- claim: T06 -->\n", nr) == ["1: * No brew run. <!-- claim: T06 -->"]
+    assert not_run_without_label("* No brew run: NOT RUN. <!-- claim: T06 -->\n", nr) == []
+
+
+def test_onboarding_docs_tag_phase_1_statements_with_registered_claims():
+    claims = _claims()
+    cited: dict[str, set[str]] = {}
+    for f in ONBOARDING_DOCS:
+        text = (ROOT / f).read_text(encoding="utf-8")
+        assert untagged_md(text, PHASE1) == [], f
+        ids = set(MD_CLAIM.findall(text))
+        assert ids <= set(claims), (f, sorted(ids - set(claims)))
+        assert not_run_without_label(text, claims) == [], f
+        cited[f] = ids
+    for cid in sorted(PHASE1_IDS):
+        assert claims[cid]["origin"] == "WO 1.13 supplemental", cid
+        for page in claims[cid]["pages"]:
+            assert cid in cited[page], f"{cid} is registered for {page} but not cited there"
+    assert set().union(*cited.values()) & {c for c in claims if c.startswith("T")} == PHASE1_IDS

@@ -2,9 +2,11 @@
 
 Compact state so another session can continue without repeating finished work.
 
-## State (2026-12-06, Phase 1 in progress)
+## State (2026-12-06, Phase 1 complete; Phase 2 next)
 
-* Branch `feat/phase-1-triage`. Plan committed as `a1cf9f6`. Phase 1 is **not** complete.
+* Branch `feat/phase-1-triage`. Plan committed as `a1cf9f6`. Phase 1 is **complete**: all 13 orders passed
+  independent validation and are committed locally; WO 1.13 is the closeout commit (Phase 1 report below). Not
+  pushed. Phase 2 (`feat/phase-2-eval`, WO 2.1) is next.
 * **WO 1.1 complete.** It passed independent review and was committed locally as `4b4f6dc`
   ("Map every website claim to its evidence"). Not pushed.
   * `docs/site-claims.md` has 388 rows: 209 `fixture`, 43 `live`, 136 NOT RUN.
@@ -380,8 +382,8 @@ Compact state so another session can continue without repeating finished work.
   * No GX10, no network beyond loopback, no remote writes, no install, no push, no publication. The six
     untracked user `.DS_Store` files (root, `.github/`, `docs/`, `site/`, `src/`, `tests/`) were left untouched
     and are not part of the change.
-* **WO 1.9 implemented; independent review completed; local, uncommitted on feat/phase-1-triage; not pushed, no
-  remote writes.** Attempt 1 of 3.
+* **WO 1.9 complete; independently validated; committed locally on feat/phase-1-triage as `7b3e30c`; not pushed,
+  no remote writes.** Attempt 1 of 3. (This status line was corrected in WO 1.13; it said "local, uncommitted".)
   * The user approved these decisions after the read-only audit:
     1. A wrong credential always stays 401. The keyless path applies only when neither `Authorization` nor
        `x-api-key` was supplied.
@@ -634,6 +636,121 @@ Compact state so another session can continue without repeating finished work.
     * `site/build.py` and `site/check_site.py`: `markdown` is not installed.
   * No push, release, publication or GX10 activity. The seven untracked user `.DS_Store` files were left
     untouched and are not part of the commit.
+* **WO 1.13 complete.** It passed independent validation and is committed locally on feat/phase-1-triage as the
+  Phase 1 closeout commit ("Document Phase 1 onboarding changes and record the phase"). Not pushed, no remote
+  writes. Attempt 1 of 3. Onboarding docs and Phase 1 closeout.
+  * Approved scope:
+    1. The registry tests stay exact while their totals, origins and per-origin id sets are updated; the 388 WO 1.1
+       rows are unchanged.
+    2. Ten Phase 1 claim rows, T01–T10.
+    3. Claim-marker coverage extended to `docs/installation.md` and `docs/release.md`.
+    4. The stale WO 1.9 status line corrected.
+  * Claim registry (`docs/site-claims.md`, `site/claims.json`): a new subsection "Supplemental rows (added in WO
+    1.13; Phase 1 onboarding docs)", origin `WO 1.13 supplemental`. 428 rows in total: 388 WO 1.1, 30 WO 1.4, 10
+    WO 1.13.
+    * Fixture, each citing existing test nodes:
+      * T01: trust-loopback setting and refusals (`tests/test_trust_loopback.py`);
+      * T02: who is accepted; T03: the `loopback-trusted` caller in records, and the shared identity
+        (`tests/test_trust_loopback_authentication.py`);
+      * T05: the Homebrew template and renderer; T07: the winget templates and renderer
+        (`tests/test_packaging_templates.py`);
+      * T09: the `github-release` job definition (`tests/test_workflows.py`).
+    * NOT RUN, and each sentence says so:
+      * T04: the local tunnel or reverse-proxy caveat;
+      * T06: `brew audit`, `install` and `test`, and any tap;
+      * T08: `winget validate` and `install`; no Windows installer exists;
+      * T10: a run of the release job, and its failure when a release already exists.
+    * The Counts table (226 fixture, 46 live, 156 NOT RUN) and the Limitations "Scope" bullet are updated. The
+      WO 1.1 gap list is kept as written; the Counts paragraph names the four new NOT RUN rows.
+    * No claim contains prompt or completion text.
+  * `docs/installation.md`:
+    * every unit of "Trust loopback" carries a T01–T04 comment. The one-line single-user-desktop
+      recommendation before the two caveats carries both T03 and T04, and its tunnel/proxy clause is labelled
+      NOT RUN;
+    * the T04 caveat now says "No tunnel or proxy was tested: NOT RUN";
+    * new section "Packaging templates (unpublished)": Homebrew and winget are not ways to install ModelSaar;
+      the templates and fixture-tested renderers exist (T05, T07); brew, winget and the missing Windows
+      installer are NOT RUN (T06, T08).
+  * `docs/release.md`:
+    * new section "Packaging templates (maintainer steps, unpublished)" with the render commands (T05, T07) and
+      the NOT RUN checks (T06, T08);
+    * the step-5 row cites T09 and T10.
+  * `tests/test_site_claims.py`: exact updates only.
+    * The inventory total is 418 → 428.
+    * The origin set is exactly {WO 1.1, WO 1.4 supplemental, WO 1.13 supplemental}.
+    * The union of supplemental ids still equals every "Supplemental" table.
+    * A new helper checks each origin's ids against its own subsections: WO 1.4 exactly its 30 rows, WO 1.13
+      exactly T01–T10.
+    * 388 WO 1.1 rows, unchanged.
+  * `tests/test_claim_coverage.py`: two new tests and a docstring line.
+    * The Phase 1 detector is exercised on in-memory text: it must flag untagged statements and a NOT RUN claim
+      without its label.
+    * In both onboarding docs:
+      * every unit mentioning trust loopback, Homebrew, winget, brew, `github-release`, `SHA256SUMS` or
+        `packaging/` carries a claim comment;
+      * every cited id is registered, and NOT RUN citations say NOT RUN;
+      * each of T01–T10 is cited on every page its registry entry names.
+    * Existing tests are unchanged. Neither test file was ruff-formatted before, and neither was reformatted.
+  * `site/facts.py` `TEST_COUNTS.total` 1092 → 1094, from collection.
+  * `PLAN.md`: the header status and the §8 table show WO 1.12 as `71407f8`, WO 1.13 as the local closeout
+    commit, Phase 1 complete and Phase 2 next.
+  * Validation (Claude's run):
+    * The first registry run failed exactly the two assertions identified in the audit (418 total; the origin
+      set). After the exact updates, a third check failed because the helper missed the second WO 1.4 subsection
+      ("Supplemental API rows"). The helper was fixed; no assertion was relaxed.
+    * The count test then failed at 1094 vs 1092, as expected, until the count was updated.
+    * `pytest tests/test_claim_coverage.py tests/test_site_claims.py`: **31 passed**.
+    * `ruff check src tests`: clean.
+    * Collection: 1094. `test_the_site_test_count_is_what_pytest_collects`: passed.
+    * `pytest -rs`: **1062 passed, 32 skipped** in 386.22s. The skips are the baseline: 19 Playwright, 7
+      sandbox/isolation, 6 ONNX.
+    * `git diff --check`: clean.
+  * **NOT RUN:** `site/build.py` and `site/check_site.py` (`markdown` is not installed), so the built
+    `/docs/installation/` page and the new in-page link anchor are unchecked. Also NOT RUN: publishing, pushing,
+    GitHub Actions and GX10.
+
+### Phase 1 report (PLAN.md §4)
+
+* **Orders completed:** all 13, WO 1.1–1.13, committed locally after independent validation. Each
+  order was completed in attempt 1 of 3.
+* **Commits on `feat/phase-1-triage`** (local only, not pushed):
+  * Plan: `a1cf9f6`; progress records `e23f530`, `11565eb`, `c73079a`.
+  * WO 1.1 `4b4f6dc`; WO 1.2 `940a905`; WO 1.3 `f7b2a26`.
+  * WO 1.4 `47a59cc`, `7d597a2`, `2a6a28a`, `c16b2ea`.
+  * WO 1.5 `e59e952`, `f02bc86`, `f8cdbb3`, `2d471ab`.
+  * WO 1.6 `ad697d2`; WO 1.7 `d33291d`; WO 1.8 `4a36dfa`; WO 1.9 `7b3e30c`.
+  * WO 1.10 `80e5910`; WO 1.11 `834858c`; WO 1.12 `71407f8`.
+  * WO 1.13: the local closeout commit "Document Phase 1 onboarding changes and record the phase" (its own hash
+    cannot be recorded inside it; see `git log`).
+* **Test counts against the baseline:**
+  * Baseline (WO 1.1): **790 passed, 32 skipped**.
+  * Now: **1062 passed, 32 skipped**, 1094 collected. That is 272 more passing tests.
+  * The 32 skips are the same baseline skips (19 Playwright, 7 sandbox/isolation, 6 ONNX). No new skip.
+  * The claim registry grew from 388 to 428 rows.
+* **New NOT RUN items in Phase 1:**
+  * the release workflow's `github-release` job on GitHub, and a release draft (T10);
+  * `actionlint`;
+  * `brew audit`, `install` and `test`, and any tap (T06);
+  * `winget validate` and `install`, a `winget-pkgs` submission, Windows on ARM, and any Windows installer (T08);
+  * a trust-loopback run through a real tunnel or proxy (T04);
+  * `site/build.py` and `site/check_site.py` throughout the phase (`markdown` not installed);
+  * the live public site;
+  * the CI-only checks already listed in `docs/site-claims.md`.
+* **Open risks:**
+  * `tests/test_portability.py::test_a_free_port_is_recognised_without_waiting_for_a_refusal` failed once (WO
+    1.11 first run) and passed on every rerun. That it is a transient port race is an inference.
+  * The release notes' relative links do not resolve in a GitHub Release body; each draft needs review.
+  * `SHA256SUMS` entries read `dist/<file>`; checking downloaded release assets needs that layout.
+  * The winget fields were checked against the 1.6.0 schema by the user, not by `winget validate`.
+  * No Windows run exists at any version.
+  * A repository-wide `ruff check` reports three existing issues in `site/build.py`, outside `src tests`.
+  * Built site output has not been checked in this phase.
+  * Some test files are not ruff-formatted; format checking is not part of the gate.
+* **Invariants:** all seven held. There is no prompt text in records or claims, and capability, 422 and pinning
+  behaviour is unchanged. No dependency was added. Every new claim is fixture-backed or labelled NOT RUN. No test
+  was deleted, skipped or weakened: registry assertions were updated only to new exact values. Work stayed on one
+  branch, with commits only after validation and no remote writes. The seven untracked user `.DS_Store` files
+  were left untouched.
 
 ## State (2026-12-06, baseline before the five-phase plan)
 

@@ -23,6 +23,21 @@ Version 0.2.0 was released and deployed to the production GX10 on 2026-12-05. Th
 Publishing to PyPI/GHCR and creating the public repository are owner decisions; the repository was
 made public on 2026-10-11 with the owner's authorization.
 
+## Packaging templates (maintainer steps, unpublished)
+
+Homebrew and winget are not supported ways to install ModelSaar. For a stable release, a maintainer can render
+the unpublished templates; nothing in the release workflow does it. <!-- claim: T05 --> <!-- claim: T07 -->
+
+* Homebrew: `scripts/render_homebrew.py --version X.Y.Z --sdist-sha256 <hex> --resources resources.json`
+  renders `packaging/homebrew/modelsaar.rb.template` (`packaging/homebrew/README.md`). The renderer is tested
+  with fixture values. <!-- claim: T05 -->
+* `brew audit`, `brew install --build-from-source` and `brew test` against a rendered formula, and any tap:
+  NOT RUN. <!-- claim: T06 -->
+* winget: `scripts/render_winget.py` renders the three manifests in `packaging/winget/` (schema 1.6.0;
+  `packaging/winget/README.md`). The renderer is tested with fixture values. <!-- claim: T07 -->
+* `winget validate`, `winget install` and a `winget-pkgs` submission: NOT RUN. They need a Windows installer
+  (MSI, MSIX or portable EXE), which ModelSaar does not produce. <!-- claim: T08 -->
+
 ## GitHub-only pre-releases (`vX.Y.Z-rc.N`)
 
 A release candidate is a **GitHub prerelease** and nothing else: a tag of the form `vX.Y.Z-rc.N` on a
@@ -64,7 +79,7 @@ ever moved, and a failed publication is followed by a new patch version, not by 
 | 2 | Release-preparation PR: stable-stamped changelog and notes (`docs/releases/v0.2.0.md`), release workflow fixes, CI job `package` | `main` | CI green incl. `package` (fresh wheel + sdist installs) and `container` on amd64 and arm64 |
 | 3 | **Stable tag candidate = the `main` commit after step 2.** Announce its SHA; confirm PyPI Trusted Publisher (`gopalasubramanium/modelsaar`, workflow `release.yml`, environment `pypi`) and the isolated on-host validation below | — | owner/operator confirmation; nothing is pushed in this step |
 | 4 | `git tag -a v0.2.0 <candidate>`; push that one tag | tag `v0.2.0` | `release.yml` runs: `build` (version check, tests, artifacts, fresh installs) → `pypi`, `image` (amd64, arm64) → `image-manifest` |
-| 5 | GitHub release for `v0.2.0` from `docs/releases/v0.2.0.md`, with the built `dist/` attached and the publication results stated as they actually are. For later stable tags, the `github-release` job in `release.yml` creates this release automatically after `build`, as a **draft**: the built `dist/` files plus `SHA256SUMS` (`sha256sum -c SHA256SUMS` checks them from a directory holding `dist/`), titled `ModelSaar X.Y.Z`, with the notes from `docs/releases/<tag>.md`. A person reviews the draft and publishes it; relative links in the notes do not resolve in a release body and need fixing during that review. A release that already exists for the tag, made by hand for instance, makes the job fail, and nothing is overwritten. The job has not been run (NOT RUN) | GitHub release | `pip download modelsaar==0.2.0` hash equals the workflow's `sha256sum`; `docker buildx imagetools inspect` lists both architectures |
+| 5 | GitHub release for `v0.2.0` from `docs/releases/v0.2.0.md`, with the built `dist/` attached and the publication results stated as they actually are. For later stable tags, the `github-release` job in `release.yml` creates this release automatically after `build`, as a **draft**: the built `dist/` files plus `SHA256SUMS` (`sha256sum -c SHA256SUMS` checks them from a directory holding `dist/`), titled `ModelSaar X.Y.Z`, with the notes from `docs/releases/<tag>.md`. A person reviews the draft and publishes it; relative links in the notes do not resolve in a release body and need fixing during that review. A release that already exists for the tag, made by hand for instance, makes the job fail, and nothing is overwritten. The job has not been run (NOT RUN). <!-- claim: T09 --> <!-- claim: T10 --> | GitHub release | `pip download modelsaar==0.2.0` hash equals the workflow's `sha256sum`; `docker buildx imagetools inspect` lists both architectures |
 | 6 | Site/installer PR: `site/facts.py` `INSTALL_SHA` = the tagged commit, stable wording; then `gh-pages` built by `site/publish_pages.py` from that merge commit and pushed fast-forward | `main`, then `gh-pages` | CI `installer` job installs the new pin on a real systemd user unit (x86_64, arm64) and upgrades from the previous pin; uncached fetch of `BUILD-INFO` and `install.sh` after publication |
 | 7 | Production rollout (GX10) with the published installer; previous environment retained for rollback | the owner's service | below |
 

@@ -19,6 +19,21 @@ py -3.12 -m venv .venv
 
 Configure your inference endpoint during setup or pass its URL to the documented init command. The Python wheel runs in the foreground. Keep the configuration and generated keys under your own Windows user profile. Folder access controls determine who can read them. WSL2 supports the Linux installation path.
 
+## Packaging templates (unpublished)
+
+Homebrew and winget are not ways to install ModelSaar. The repository holds unpublished templates for
+maintainers only; [the release process](release.md#packaging-templates-maintainer-steps-unpublished) says how
+they are rendered. <!-- claim: T05 --> <!-- claim: T07 -->
+
+* `packaging/homebrew/`: a Homebrew formula template and its renderer, `scripts/render_homebrew.py`. Tests
+  render it with fixture values and check that malformed input is refused. <!-- claim: T05 -->
+* ModelSaar is in no Homebrew tap, and no `brew` command has been run against the formula: NOT RUN.
+  <!-- claim: T06 -->
+* `packaging/winget/`: winget manifest templates (schema 1.6.0) and their renderer, `scripts/render_winget.py`.
+  Tests render them with fixture values and parse them as YAML. <!-- claim: T07 -->
+* ModelSaar produces no Windows installer (MSI, MSIX or portable EXE), so no manifest can be validated or
+  installed. `winget validate` and `winget install`: NOT RUN. <!-- claim: T08 -->
+
 ## Install from source
 
 Prerequisites: Python 3.10+ (`python3 --version`), `git`, and a running inference server with at
@@ -100,33 +115,34 @@ their snapshot).
 `security.trust_loopback` is off by default. Set it in `config.yaml`, or for one run with
 `modelsaar serve --trust-loopback`, which leaves the file untouched (a settings change applied from the admin
 console keeps it for that run and does not write it either). The configuration loader refuses it, naming the
-blocker and the remedy, unless all of these hold:
+blocker and the remedy, unless all of these hold: <!-- claim: T01 -->
 
-* `server.host` is exactly `127.0.0.1`. `localhost`, `::1`, `0.0.0.0`, `::` and LAN addresses are refused.
-* `security.allow_lan` is false.
+* `server.host` is exactly `127.0.0.1`. `localhost`, `::1`, `0.0.0.0`, `::` and LAN addresses are refused. <!-- claim: T01 -->
+* `security.allow_lan` is false. <!-- claim: T01 -->
 * No container marker is present: `MODELSAAR_IN_CONTAINER=1` (set by the ModelSaar image), `/.dockerenv`
   (Docker), `/run/.containerenv` (Podman), `KUBERNETES_SERVICE_HOST` (every Kubernetes pod) or a non-empty
   `container` variable (systemd-nspawn, LXC, Podman). No single signal is reliable everywhere: a runtime that
-  sets none of these is not detected, so do not turn the setting on inside a container.
+  sets none of these is not detected, so do not turn the setting on inside a container. <!-- claim: T01 -->
 
 With the setting on, an API request whose TCP peer is `127.0.0.1` and that carries no credential at all (no
 `Authorization` and no `x-api-key` header) is accepted as the caller `loopback-trusted`; its decision record
-says `"caller": "loopback-trusted"`. Everything else is unchanged:
+says `"caller": "loopback-trusted"`. Everything else is unchanged: <!-- claim: T02 --> <!-- claim: T03 -->
 
-* A wrong or malformed key is still refused (401), from 127.0.0.1 too.
-* Any other peer, `::1` included, still needs a valid key.
+* A wrong or malformed key is still refused (401), from 127.0.0.1 too. <!-- claim: T02 -->
+* Any other peer, `::1` included, still needs a valid key. <!-- claim: T02 -->
 * `X-Forwarded-For`, `X-Real-IP` and `Forwarded` are ignored: while the setting is on, `serve` turns off
-  uvicorn's proxy-header rewriting, so the peer is the connection's own address.
-* The admin API and the admin console always require the admin key.
-* `serve` still requires both key files, and prints a one-line warning while the setting is on.
-* Cluster jobs (`/v1/cluster/jobs`) still need a key.
+  uvicorn's proxy-header rewriting, so the peer is the connection's own address. <!-- claim: T02 -->
+* The admin API and the admin console always require the admin key. <!-- claim: T02 -->
+* `serve` still requires both key files, and prints a one-line warning while the setting is on. <!-- claim: T01 -->
+* Cluster jobs (`/v1/cluster/jobs`) still need a key. <!-- claim: T02 -->
 
-Use it only on a single-user desktop with no local tunnel or reverse proxy:
+Use it only on a single-user desktop with no local tunnel or reverse proxy (the tunnel and proxy case is
+NOT RUN): <!-- claim: T03 --> <!-- claim: T04 -->
 
-* Every keyless local client is the same caller. Any local process can read or delete stored responses and
-  conversations that another keyless process created, and shares its session affinity and feedback.
+* Every keyless local client is the same caller. Any local process can read the stored responses and
+  conversations that another keyless process created, and can delete those responses. <!-- claim: T03 -->
 * A tunnel or reverse proxy on the same machine (an SSH remote forward, a tunnelling agent, nginx and the
-  like) connects from 127.0.0.1, so the remote clients it forwards would be accepted without a key.
+  like) connects from 127.0.0.1, so the remote clients it forwards would be accepted without a key. No tunnel or proxy was tested: NOT RUN. <!-- claim: T04 -->
 
 ## Run the published container image
 

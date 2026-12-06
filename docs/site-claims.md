@@ -423,7 +423,8 @@ They are NOT RUN where no test asserts them.
 
 WO 1.4 added these rows for statements it wrote or found with no WO 1.1 row. Each states its own evidence, which was
 checked in WO 1.4 against the cited test node or live record. A row with none is NOT RUN. `site/claims.json`
-marks them `"origin": "WO 1.4 supplemental"`; every other row is `"origin": "WO 1.1"`.
+marks them `"origin": "WO 1.4 supplemental"`; the WO 1.13 rows below are `"origin": "WO 1.13 supplemental"`;
+every other row is `"origin": "WO 1.1"`.
 
 | id | where | claim | status | evidence | note |
 |---|---|---|---|---|---|
@@ -444,6 +445,26 @@ marks them `"origin": "WO 1.4 supplemental"`; every other row is `"origin": "WO 
 | E02 | docs/clients/hermes.md, openclaw.md, opencode.md | Responses or Messages through each agent client | NOT RUN | | no run with any agent client |
 | E03 | docs/clients/ guides | Client-side settings taken from each client's own documentation (transports, menus, config keys, URL handling) | NOT RUN | | the "docs" evidence kind: documented, not run |
 | E04 | docs/clients/odysseus.md | Model discovery worked unchanged in Odysseus | NOT RUN | | owner-reported; no record under `docs/live-runs/` |
+
+### Supplemental rows (added in WO 1.13; Phase 1 onboarding docs)
+
+WO 1.13 registered the Phase 1 statements in `docs/installation.md` and `docs/release.md`: trust loopback
+(WO 1.8, WO 1.9), the unpublished packaging templates (WO 1.10, WO 1.11) and the draft release job (WO 1.12).
+Each sentence carries its id as a `<!-- claim: ID -->` comment. A row with no test node is NOT RUN, and the
+sentence says so.
+
+| id | where | claim | status | evidence | note |
+|---|---|---|---|---|---|
+| T01 | installation.md "Trust loopback": setting and refusals | `security.trust_loopback` is off by default and is refused unless the host is exactly 127.0.0.1, `allow_lan` is off and no container marker is present; `serve --trust-loopback` applies it for one run only; `serve` still requires both key files and warns while it is on | fixture | `tests/test_trust_loopback.py::test_trust_loopback_defaults_to_false_everywhere`, `tests/test_trust_loopback.py::test_trust_loopback_refuses_every_host_but_127_0_0_1`, `tests/test_trust_loopback.py::test_trust_loopback_refuses_allow_lan`, `tests/test_trust_loopback.py::test_trust_loopback_refuses_each_container_marker`, `tests/test_trust_loopback.py::test_trust_loopback_override_is_for_this_run_only`, `tests/test_trust_loopback.py::test_trust_loopback_serve_still_requires_the_key_files`, `tests/test_trust_loopback.py::test_trust_loopback_serve_warns_once_and_binds_127_0_0_1` |  |
+| T02 | installation.md "Trust loopback": who is accepted | With the setting on, a request from the TCP peer 127.0.0.1 with no credential header is accepted; a wrong key stays 401, other peers need a key, forwarding headers gain no trust, and the admin API and cluster jobs still need their keys | fixture | `tests/test_trust_loopback_authentication.py::test_trust_loopback_authentication_rule_needs_the_setting_the_peer_and_no_credential`, `tests/test_trust_loopback_authentication.py::test_trust_loopback_authentication_keyless_chat_from_127_0_0_1_is_served_and_recorded`, `tests/test_trust_loopback_authentication.py::test_trust_loopback_authentication_same_keyless_request_with_the_setting_off_is_401`, `tests/test_trust_loopback_authentication.py::test_trust_loopback_authentication_a_wrong_credential_from_loopback_stays_401`, `tests/test_trust_loopback_authentication.py::test_trust_loopback_authentication_forged_forwarding_headers_gain_no_trust`, `tests/test_trust_loopback_authentication.py::test_trust_loopback_authentication_real_loopback_peer_stays_the_tcp_peer`, `tests/test_trust_loopback_authentication.py::test_trust_loopback_authentication_admin_routes_still_need_the_admin_key`, `tests/test_trust_loopback_authentication.py::test_trust_loopback_authentication_cluster_jobs_still_need_a_key` |  |
+| T03 | installation.md "Trust loopback": records and shared identity | Decisions for such requests record the caller `loopback-trusted`, without prompt text; every keyless local client is the same caller: it can read the stored responses and conversations another keyless client created and delete those responses, and a keyed caller cannot see them | fixture | `tests/test_trust_loopback_authentication.py::test_trust_loopback_authentication_every_routed_endpoint_records_the_caller`, `tests/test_trust_loopback_authentication.py::test_trust_loopback_authentication_refused_routing_records_the_caller`, `tests/test_trust_loopback_authentication.py::test_trust_loopback_authentication_server_fallback_records_carry_the_caller`, `tests/test_trust_loopback_authentication.py::test_trust_loopback_authentication_keyless_callers_share_one_identity` |  |
+| T04 | installation.md "Trust loopback": tunnel and proxy caveat | A local tunnel or reverse proxy connects from 127.0.0.1, so the remote clients it forwards would be accepted without a key | NOT RUN |  | no run with a tunnel or proxy; the peer rule itself is T02 |
+| T05 | installation.md and release.md "Packaging templates": Homebrew | An unpublished Homebrew formula template renders with fixture values, and its renderer refuses malformed or credential-bearing input | fixture | `tests/test_packaging_templates.py::test_the_rendered_formula_is_complete_and_names_the_package_version`, `tests/test_packaging_templates.py::test_the_test_block_runs_modelsaar_version`, `tests/test_packaging_templates.py::test_malformed_inputs_are_refused`, `tests/test_packaging_templates.py::test_urls_with_user_info_are_refused_without_echoing_it` |  |
+| T06 | installation.md and release.md "Packaging templates": Homebrew checks | A rendered formula passes `brew audit`, installs and passes `brew test`; ModelSaar is in a tap | NOT RUN |  | no tap; no brew command was run |
+| T07 | installation.md and release.md "Packaging templates": winget | Unpublished winget manifest templates (schema 1.6.0) render and parse as YAML, and their renderer refuses malformed input and never overwrites a file | fixture | `tests/test_packaging_templates.py::test_the_three_winget_manifests_render_and_parse_as_yaml`, `tests/test_packaging_templates.py::test_the_winget_manifests_carry_their_required_keys`, `tests/test_packaging_templates.py::test_malformed_winget_inputs_are_refused`, `tests/test_packaging_templates.py::test_existing_manifests_are_never_overwritten` |  |
+| T08 | installation.md and release.md "Packaging templates": winget checks | A rendered manifest passes `winget validate` and installs; a Windows installer (MSI, MSIX or portable EXE) exists | NOT RUN |  | no Windows host, no winget, and ModelSaar produces no Windows installer |
+| T09 | release.md stable-release step 5: the `github-release` job | `release.yml` defines a `github-release` job that, after `build` on a stable tag only, writes `SHA256SUMS` and creates a draft release from `docs/releases/<tag>.md`, with `contents: write` only; the other jobs are unchanged | fixture | `tests/test_workflows.py::test_github_release_needs_only_build_and_may_only_write_contents`, `tests/test_workflows.py::test_github_release_writes_sha256sums_at_the_root_over_dist`, `tests/test_workflows.py::test_github_release_creates_only_a_draft_with_the_tag_notes`, `tests/test_workflows.py::test_github_release_runs_no_publishing_or_pushing_command`, `tests/test_workflows.py::test_the_existing_release_jobs_are_byte_identical_to_b5fa190` |  |
+| T10 | release.md stable-release step 5: the job's run | The job has run and created a draft release; a release that already exists for the tag makes it fail without overwriting anything | NOT RUN |  | the workflow has not run on GitHub |
 
 ## Native platform support matrix
 
@@ -648,12 +669,14 @@ Confirmation of the known state from the WO 0.7 survey:
 
 | status | claim rows | platform rows | API rows | total |
 |---|---|---|---|---|
-| `fixture` | 167 | 2 | 51 | 220 |
+| `fixture` | 173 | 2 | 51 | 226 |
 | `live` | 46 | 0 | 0 | 46 |
-| NOT RUN | 128 | 15 | 9 | 152 |
-| total | 341 | 17 | 60 | 418 |
+| NOT RUN | 132 | 15 | 9 | 156 |
+| total | 351 | 17 | 60 | 428 |
 
-Of the 418 rows, 388 are the WO 1.1 inventory, unchanged in size. The other 30 are supplemental rows added in
+Of the 428 rows, 388 are the WO 1.1 inventory, unchanged in size. Ten are the WO 1.13 supplemental rows T01–T10
+(six fixture: T01–T03, T05, T07, T09; four NOT RUN: T04, T06, T08, T10, each labelled NOT RUN in its sentence;
+they are not added to the WO 1.1 gap list below, which is kept as written). The other 30 are supplemental rows added in
 WO 1.4, kept in the two "Supplemental" subsections and marked `"origin": "WO 1.4 supplemental"` in
 `site/claims.json` (`tests/test_site_claims.py` checks both):
 * four for the versioned wording WO 1.4 put on the site (H01s fixture; W30v, FL01v and FL03v live); the WO 1.1
@@ -752,7 +775,8 @@ and which it leaves open.
 
 * **Scope.** The site also renders other `docs/*.md` pages (installation, routing, privacy, stable contract
   and more). This order covers only the sources WO 1.1 lists. Those other pages are not inventoried
-  sentence by sentence.
+  sentence by sentence, except the Phase 1 statements WO 1.13 registered in `docs/installation.md` and
+  `docs/release.md` (T01–T10).
 * **Evidence-only sources.** `docs/roadmap-matrix.md` and `docs/verification-report.md` are used as evidence
   indexes. The verification report is dated history. Neither is inventoried row by row.
 * **Live runs not re-verified.** Some live-run records are operator-reported. An example is the 0.2.0 canary,

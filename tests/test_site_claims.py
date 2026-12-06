@@ -153,7 +153,7 @@ def _inventory_rows() -> dict[str, str]:
 def test_the_registry_covers_every_inventory_row_with_its_status():
     inventory = _inventory_rows()
     registry = {c["id"]: c["status"] for c in cr.load()}
-    assert len(inventory) == 418
+    assert len(inventory) == 428  # 388 WO 1.1 rows, 30 WO 1.4 supplemental rows, 10 WO 1.13 supplemental rows
     assert registry == inventory
 
 
@@ -265,10 +265,32 @@ def _supplemental_ids() -> set[str]:
     return ids
 
 
+def _supplemental_ids_by_origin() -> dict[str, set[str]]:
+    """Ids of the rows of the "Supplemental ... (added in WO x.y ...)" subsections, keyed by registry origin."""
+    ids: dict[str, set[str]] = {}
+    origin = None
+    for line in (ROOT / "docs/site-claims.md").read_text(encoding="utf-8").splitlines():
+        if line.startswith("#"):
+            m = re.match(r"### Supplemental (?:API )?rows \(added in (WO \d+\.\d+)[;)]", line)
+            origin = f"{m.group(1)} supplemental" if m else None
+            assert origin or not line.startswith("### Supplemental"), f"unrecognised subsection: {line}"
+            if origin:
+                ids.setdefault(origin, set())
+        elif origin and line.startswith("| ") and not line.startswith("| id ") and not line.startswith("|---"):
+            ids[origin].add(line.strip().strip("|").split("|")[0].strip())
+    return ids
+
+
 def test_the_registry_keeps_the_wo_1_1_inventory_apart_from_supplemental_rows():
     claims = cr.load()
     origins = {c["id"]: c.get("origin") for c in claims}
-    assert set(origins.values()) == {"WO 1.1", "WO 1.4 supplemental"}
-    supplemental = {cid for cid, o in origins.items() if o == "WO 1.4 supplemental"}
+    assert set(origins.values()) == {"WO 1.1", "WO 1.4 supplemental", "WO 1.13 supplemental"}
+    supplemental = {cid for cid, o in origins.items() if o != "WO 1.1"}
     assert supplemental == _supplemental_ids()
+    by_origin = _supplemental_ids_by_origin()
+    assert set(by_origin) == {"WO 1.4 supplemental", "WO 1.13 supplemental"}
+    for origin, ids in by_origin.items():
+        assert {cid for cid, o in origins.items() if o == origin} == ids, origin
+    assert len(by_origin["WO 1.4 supplemental"]) == 30  # the WO 1.4 rows, unchanged
+    assert by_origin["WO 1.13 supplemental"] == {f"T{n:02d}" for n in range(1, 11)}
     assert sum(o == "WO 1.1" for o in origins.values()) == 388  # the WO 1.1 inventory, unchanged in size

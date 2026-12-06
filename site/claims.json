@@ -6403,6 +6403,178 @@
     "tests/test_conversations.py::test_an_answer_that_cannot_be_replayed_is_not_stored"
    ],
    "evidence": []
+  },
+  {
+   "id": "T01",
+   "kind": "claim",
+   "origin": "WO 1.13 supplemental",
+   "pages": [
+    "docs/installation.md"
+   ],
+   "where": "installation.md \"Trust loopback\": setting and refusals",
+   "claim": "`security.trust_loopback` is off by default and is refused unless the host is exactly 127.0.0.1, `allow_lan` is off and no container marker is present; `serve --trust-loopback` applies it for one run only; `serve` still requires both key files and warns while it is on",
+   "status": "fixture",
+   "tests": [
+    "tests/test_trust_loopback.py::test_trust_loopback_defaults_to_false_everywhere",
+    "tests/test_trust_loopback.py::test_trust_loopback_refuses_every_host_but_127_0_0_1",
+    "tests/test_trust_loopback.py::test_trust_loopback_refuses_allow_lan",
+    "tests/test_trust_loopback.py::test_trust_loopback_refuses_each_container_marker",
+    "tests/test_trust_loopback.py::test_trust_loopback_override_is_for_this_run_only",
+    "tests/test_trust_loopback.py::test_trust_loopback_serve_still_requires_the_key_files",
+    "tests/test_trust_loopback.py::test_trust_loopback_serve_warns_once_and_binds_127_0_0_1"
+   ],
+   "evidence": []
+  },
+  {
+   "id": "T02",
+   "kind": "claim",
+   "origin": "WO 1.13 supplemental",
+   "pages": [
+    "docs/installation.md"
+   ],
+   "where": "installation.md \"Trust loopback\": who is accepted",
+   "claim": "With the setting on, a request from the TCP peer 127.0.0.1 with no credential header is accepted; a wrong key stays 401, other peers need a key, forwarding headers gain no trust, and the admin API and cluster jobs still need their keys",
+   "status": "fixture",
+   "tests": [
+    "tests/test_trust_loopback_authentication.py::test_trust_loopback_authentication_rule_needs_the_setting_the_peer_and_no_credential",
+    "tests/test_trust_loopback_authentication.py::test_trust_loopback_authentication_keyless_chat_from_127_0_0_1_is_served_and_recorded",
+    "tests/test_trust_loopback_authentication.py::test_trust_loopback_authentication_same_keyless_request_with_the_setting_off_is_401",
+    "tests/test_trust_loopback_authentication.py::test_trust_loopback_authentication_a_wrong_credential_from_loopback_stays_401",
+    "tests/test_trust_loopback_authentication.py::test_trust_loopback_authentication_forged_forwarding_headers_gain_no_trust",
+    "tests/test_trust_loopback_authentication.py::test_trust_loopback_authentication_real_loopback_peer_stays_the_tcp_peer",
+    "tests/test_trust_loopback_authentication.py::test_trust_loopback_authentication_admin_routes_still_need_the_admin_key",
+    "tests/test_trust_loopback_authentication.py::test_trust_loopback_authentication_cluster_jobs_still_need_a_key"
+   ],
+   "evidence": []
+  },
+  {
+   "id": "T03",
+   "kind": "claim",
+   "origin": "WO 1.13 supplemental",
+   "pages": [
+    "docs/installation.md"
+   ],
+   "where": "installation.md \"Trust loopback\": records and shared identity",
+   "claim": "Decisions for such requests record the caller `loopback-trusted`, without prompt text; every keyless local client is the same caller: it can read the stored responses and conversations another keyless client created and delete those responses, and a keyed caller cannot see them",
+   "status": "fixture",
+   "tests": [
+    "tests/test_trust_loopback_authentication.py::test_trust_loopback_authentication_every_routed_endpoint_records_the_caller",
+    "tests/test_trust_loopback_authentication.py::test_trust_loopback_authentication_refused_routing_records_the_caller",
+    "tests/test_trust_loopback_authentication.py::test_trust_loopback_authentication_server_fallback_records_carry_the_caller",
+    "tests/test_trust_loopback_authentication.py::test_trust_loopback_authentication_keyless_callers_share_one_identity"
+   ],
+   "evidence": []
+  },
+  {
+   "id": "T04",
+   "kind": "claim",
+   "origin": "WO 1.13 supplemental",
+   "pages": [
+    "docs/installation.md"
+   ],
+   "where": "installation.md \"Trust loopback\": tunnel and proxy caveat",
+   "claim": "A local tunnel or reverse proxy connects from 127.0.0.1, so the remote clients it forwards would be accepted without a key",
+   "status": "NOT RUN",
+   "tests": [],
+   "evidence": []
+  },
+  {
+   "id": "T05",
+   "kind": "claim",
+   "origin": "WO 1.13 supplemental",
+   "pages": [
+    "docs/installation.md",
+    "docs/release.md"
+   ],
+   "where": "installation.md and release.md \"Packaging templates\": Homebrew",
+   "claim": "An unpublished Homebrew formula template renders with fixture values, and its renderer refuses malformed or credential-bearing input",
+   "status": "fixture",
+   "tests": [
+    "tests/test_packaging_templates.py::test_the_rendered_formula_is_complete_and_names_the_package_version",
+    "tests/test_packaging_templates.py::test_the_test_block_runs_modelsaar_version",
+    "tests/test_packaging_templates.py::test_malformed_inputs_are_refused",
+    "tests/test_packaging_templates.py::test_urls_with_user_info_are_refused_without_echoing_it"
+   ],
+   "evidence": []
+  },
+  {
+   "id": "T06",
+   "kind": "claim",
+   "origin": "WO 1.13 supplemental",
+   "pages": [
+    "docs/installation.md",
+    "docs/release.md"
+   ],
+   "where": "installation.md and release.md \"Packaging templates\": Homebrew checks",
+   "claim": "A rendered formula passes `brew audit`, installs and passes `brew test`; ModelSaar is in a tap",
+   "status": "NOT RUN",
+   "tests": [],
+   "evidence": []
+  },
+  {
+   "id": "T07",
+   "kind": "claim",
+   "origin": "WO 1.13 supplemental",
+   "pages": [
+    "docs/installation.md",
+    "docs/release.md"
+   ],
+   "where": "installation.md and release.md \"Packaging templates\": winget",
+   "claim": "Unpublished winget manifest templates (schema 1.6.0) render and parse as YAML, and their renderer refuses malformed input and never overwrites a file",
+   "status": "fixture",
+   "tests": [
+    "tests/test_packaging_templates.py::test_the_three_winget_manifests_render_and_parse_as_yaml",
+    "tests/test_packaging_templates.py::test_the_winget_manifests_carry_their_required_keys",
+    "tests/test_packaging_templates.py::test_malformed_winget_inputs_are_refused",
+    "tests/test_packaging_templates.py::test_existing_manifests_are_never_overwritten"
+   ],
+   "evidence": []
+  },
+  {
+   "id": "T08",
+   "kind": "claim",
+   "origin": "WO 1.13 supplemental",
+   "pages": [
+    "docs/installation.md",
+    "docs/release.md"
+   ],
+   "where": "installation.md and release.md \"Packaging templates\": winget checks",
+   "claim": "A rendered manifest passes `winget validate` and installs; a Windows installer (MSI, MSIX or portable EXE) exists",
+   "status": "NOT RUN",
+   "tests": [],
+   "evidence": []
+  },
+  {
+   "id": "T09",
+   "kind": "claim",
+   "origin": "WO 1.13 supplemental",
+   "pages": [
+    "docs/release.md"
+   ],
+   "where": "release.md stable-release step 5: the `github-release` job",
+   "claim": "`release.yml` defines a `github-release` job that, after `build` on a stable tag only, writes `SHA256SUMS` and creates a draft release from `docs/releases/<tag>.md`, with `contents: write` only; the other jobs are unchanged",
+   "status": "fixture",
+   "tests": [
+    "tests/test_workflows.py::test_github_release_needs_only_build_and_may_only_write_contents",
+    "tests/test_workflows.py::test_github_release_writes_sha256sums_at_the_root_over_dist",
+    "tests/test_workflows.py::test_github_release_creates_only_a_draft_with_the_tag_notes",
+    "tests/test_workflows.py::test_github_release_runs_no_publishing_or_pushing_command",
+    "tests/test_workflows.py::test_the_existing_release_jobs_are_byte_identical_to_b5fa190"
+   ],
+   "evidence": []
+  },
+  {
+   "id": "T10",
+   "kind": "claim",
+   "origin": "WO 1.13 supplemental",
+   "pages": [
+    "docs/release.md"
+   ],
+   "where": "release.md stable-release step 5: the job's run",
+   "claim": "The job has run and created a draft release; a release that already exists for the tag makes it fail without overwriting anything",
+   "status": "NOT RUN",
+   "tests": [],
+   "evidence": []
   }
  ]
 }
