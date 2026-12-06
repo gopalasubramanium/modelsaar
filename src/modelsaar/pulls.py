@@ -171,6 +171,8 @@ class PullManager:
         adapter = self.router.adapters.get(backend_id)
         if adapter is None:
             raise PullError(f"backend {backend_id!r} not found", 404, "unknown_backend")
+        if adapter.cfg.locality != "local" and self.router.cfg.security.locality_mode == "local_only":
+            raise PullError(f"backend {backend_id!r} is declared remote; model downloads are refused under security.locality_mode=local_only", 422, "locality")
         lc = adapter.cfg.lifecycle
         if not lc.managed:
             raise PullError(f"backend {backend_id!r} is not managed (`lifecycle.managed: true`; docs/lifecycle.md)", 403, "backend_not_managed")
