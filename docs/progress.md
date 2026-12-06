@@ -6,6 +6,81 @@ Compact state so another session can continue without repeating finished work.
 
 * Branch `feat/phase-2-eval`, created from the Phase 1 tip `2c7c15e` ("Document Phase 1 onboarding changes and
   record the phase"). No other branch was created or changed. Not pushed.
+* **WO 2.2 complete.** It passed independent review and was committed locally on feat/phase-2-eval as "Add
+  general chat and strict JSON evaluation tasks". Not pushed, no remote writes. Attempt 1 of 3. General chat and
+  strict JSON tasks.
+  * Approved scope:
+    * six template families per stratum, 10 tasks each; 30 calib and 30 test per stratum; families disjoint
+      between splits;
+    * categories `conversation` and `extraction`; `max_output_tokens` 128 and 256 (WO 2.1 budget fields
+      unchanged);
+    * general_chat scorers `contains`, `contains_any`, `number` only (no `nonempty`, no LLM judge);
+    * strict_json: `json_schema`, with a strict `response_format` whose schema is identical to `expected.schema`.
+  * New `scripts/gen_suite2.py`:
+    * standard library; templates and word lists in the script; per-family `random.Random("<seed>:<family>")`,
+      default seed 20261207;
+    * sorted-key UTF-8 JSON Lines in a fixed id order; prints SHA-256 per file;
+    * `--check` is read-only and exits 1 naming each missing or differing file;
+    * refuses a strict task whose `checks` do not cover every required property.
+  * New generated files:
+    * `suite2-general_chat.jsonl`: 60 tasks, SHA-256
+      `f4a1959d5863af0d79e1bfe4298eb825f8ed81ad591339774cabb70e846d2f55`. Calib families: `gc-echo-word`,
+      `gc-capital`, `gc-list-count`. Test families: `gc-plural`, `gc-opposite`, `gc-word-count`.
+    * `suite2-strict_json.jsonl`: 60 tasks, SHA-256
+      `9535161be2ba076ffb5f4e8a3b416bad91ca409e27c994dee3b5323bff39d7a7`. Calib families: `sj-contact`,
+      `sj-order`, `sj-parity`. Test families: `sj-event`, `sj-reading`, `sj-colours`.
+    * Names are invented combinations; email addresses use `example.org` and `example.com` only.
+  * Review correction within attempt 1:
+    * `checks` now cover every extracted property, including name, item, title and the colour list. `score()`
+      verifies schema shape plus `checks` only, so an unchecked property could have passed with a wrong value.
+    * Only the strict_json file changed (its earlier SHA-256 was
+      `19defe2b881be774dcd91c42fc5477d4da328be7ea830f4fc4cb5d24fb889406`). The general_chat file is unchanged.
+    * List and string checks are exact: order and case must match.
+  * New `tests/test_suite2_generation.py` (17 tests):
+    * determinism, files equal to generator output, read-only `--check` with printed SHA-256, and drift and
+      missing-file detection;
+    * counts, splits, families, budgets, unique and new prompts (none copied from `tasks.jsonl`), and reserved
+      email domains;
+    * general_chat scorer set;
+    * strict schemas: identical, strict, top-level object, `additionalProperties: false`, only keywords
+      `_basic_schema_check` enforces, `checks` equal to `required`;
+    * every gold answer passes the real `score()` and a wrong answer fails;
+    * each checked strict property mutated one at a time fails on that field (150 mutations); reordered or
+      recased extractions fail; fenced, extra-key, missing-key and array answers fail;
+    * all 60 strict tasks with big/small `json_schema` unsupported and plain `unknown`: HTTP 422
+      `no_eligible_deployment`, a `json_schema` blocker for each local generative deployment, non-empty
+      remedies, no backend request, and no prompt text (or distinctive extracted value) in the decision record
+      or error body;
+    * positive control: a strict task routes to `ollama/big:27b` (`json_schema` supported) with
+      `response_format` forwarded.
+  * `docs/evaluation-suite2.md`: new "Generated files" section; intro and count note updated. The
+    `tests/test_suite2_schema.py` docstrings now say two stratum files exist (docstrings only; no assertion
+    changed).
+  * Unchanged: harness, scoring and all other `src` code; `tasks.jsonl`; `pyproject.toml`; dependencies;
+    published evaluation reports.
+  * `site/facts.py` `TEST_COUNTS.total` 1173 -> 1190, from collection. `PLAN.md`: header and §8 Phase 2 row.
+  * Validation (Claude's run, on the corrected data and tests):
+    * `python scripts/gen_suite2.py --check`: exit 0, the SHA-256 values above.
+    * `pytest -rs tests/test_suite2_generation.py tests/test_suite2_schema.py`: **96 passed**.
+    * `ruff check src tests`: clean. `ruff check scripts/gen_suite2.py`: clean.
+    * Collection: 1190.
+    * `pytest -rs`: **1158 passed, 32 skipped** in 387.14s, exit 0. The skips are the baseline: 19 Playwright, 7
+      sandbox/isolation, 6 ONNX.
+    * `git diff --check`: clean.
+  * Independent validation (Codex's run, separate from Claude's run above):
+    * `PYTHONPATH=src .venv/bin/pytest -rs -p no:cacheprovider`: **1158 passed, 32 skipped** in 384.03s, exit 0.
+      Skips: 19 Playwright, 7 isolation/sandbox, 6 ONNX.
+    * `.venv/bin/ruff check --no-cache src tests scripts/gen_suite2.py`: clean.
+    * `PYTHONPATH=src .venv/bin/python scripts/gen_suite2.py --check`: exit 0, with the same two SHA-256 values.
+    * `git diff --check`: clean.
+    * Focused suite: **97 passed**.
+  * **For the WO 2.5 audit:** WO 2.5's text uses `budget.max_tokens` and an input-size class, which conflict
+    with the WO 2.1 budget schema (`max_output_tokens`, optional `max_input_tokens`, no other keys). Not changed
+    here.
+  * **NOT RUN:** the real-file count check (2 of 6 strata exist); running suite 2 through `modelsaar eval` (the
+    harness reads only `tasks.jsonl`); any live model run (needs GX10 or another real backend);
+    `site/build.py` and `site/check_site.py` (`markdown` is not installed); pushing, publishing and GitHub
+    Actions.
 * **WO 2.1 complete.** It passed independent review and is committed locally on feat/phase-2-eval as "Define the
   stratified evaluation suite and its schema" (its own hash cannot be recorded inside it; see `git log`). Not
   pushed, no remote writes. Attempt 1 of 3. Suite 2 schema, strata and split design.

@@ -1,8 +1,8 @@
 # Evaluation suite 2: strata, schema and splits
 
 Suite 2 (`suite2`) is a planned, stratified synthetic task suite for `modelsaar eval`. This page defines its
-schema. **No suite 2 task exists yet:** the tasks are written in Phase 2 work orders WO 2.2–2.6, and nothing
-here has been run against a model.
+schema and lists the generated files. Two of the six strata exist (WO 2.2: `general_chat` and `strict_json`);
+the other four are written in WO 2.3–2.6. **No suite 2 task has been run against a model.**
 
 The existing 47-task set (`src/modelsaar/evaluation/fixtures/tasks.jsonl`, described in
 [Evaluation](evaluation.md)) and its published results are unchanged. Suite 2 is additive. The harness still
@@ -101,12 +101,63 @@ Its fixtures check each refusal and accept a valid two-task suite. The same test
 `suite2-*.jsonl` file that exists.
 
 The count rule (at least 50 per stratum and 300 in total) is unit-tested on fixtures. It applies to the real
-files once all six stratum files exist. Until then the real-file count check is **NOT RUN**: no suite 2 task
-file exists after WO 2.1.
+files once all six stratum files exist. Until then the real-file count check is **NOT RUN**: after WO 2.2 two
+of the six stratum files exist.
+
+## Generated files
+
+`scripts/gen_suite2.py` writes the suite 2 files from templates and word lists held in the script. It uses the
+standard library only and calls no model.
+
+```bash
+python scripts/gen_suite2.py            # write the files and print their SHA-256
+python scripts/gen_suite2.py --check    # regenerate in memory and compare; writes nothing
+```
+
+* The output is byte-stable UTF-8 JSON Lines. Each line is one task with sorted keys, in a fixed id order.
+* Each template family draws from its own `random.Random`, seeded with `"<seed>:<family>"` (default seed
+  20261207).
+* `--check` exits 1 and names each file that is missing or differs.
+
+| file | tasks | calib families (10 tasks each) | test families (10 tasks each) | scorers | category | `max_output_tokens` |
+|---|---|---|---|---|---|---|
+| `suite2-general_chat.jsonl` | 60 (30 calib, 30 test) | `gc-echo-word`, `gc-capital`, `gc-list-count` | `gc-plural`, `gc-opposite`, `gc-word-count` | `contains`, `contains_any`, `number` (no `nonempty`, no LLM judge) | `conversation` | 128 |
+| `suite2-strict_json.jsonl` | 60 (30 calib, 30 test) | `sj-contact`, `sj-order`, `sj-parity` | `sj-event`, `sj-reading`, `sj-colours` | `json_schema` | `extraction` | 256 |
+
+**Strict JSON tasks:**
+
+* Each `strict_json` task sends `response_format` `{"type": "json_schema", "json_schema": {"strict": true, ...}}`.
+  Its schema is identical to `expected.schema`.
+* Every schema is a top-level object with `additionalProperties: false` and every property required. It uses
+  only `type`, `properties`, `required`, `additionalProperties` and `items`, the keywords the scorer's schema
+  check enforces.
+* `checks` cover every property: each extracted value (name, email, age, item, quantity, price, number, parity,
+  title, date, city, value, unit, the colour list and its count) is compared exactly. The scorer verifies the
+  schema shape plus `checks` only, so an unchecked property could pass with a wrong value. List and string
+  checks are exact: order and case must match.
+* Routing such a task needs a deployment whose `json_schema` capability is `supported`. When none is, the
+  gateway answers HTTP 422 with a `json_schema` blocker per deployment and remedies; it does not drop the schema.
+
+**Content:** names are invented combinations. Email addresses use the reserved `example.org` and
+`example.com` domains.
+
+**Tests** (`tests/test_suite2_generation.py`):
+
+* the generator is deterministic and matches the files, and `--check` is read-only and detects drift;
+* the counts and families above;
+* every task's gold answer passes the real scorer, and a wrong answer fails it; for strict tasks, a wrong
+  value in each checked property, one at a time, fails;
+* strict answers that break the schema or come in a code fence fail;
+* every strict task gets 422 when no deployment is schema-capable, with no backend call and no prompt text in
+  the decision record or error body;
+* a strict task routes to the verified schema-capable deployment.
+
+All of this runs against fake backends on loopback. The harness still reads only `tasks.jsonl`, so running
+suite 2 through `modelsaar eval` is **NOT RUN**.
 
 ## Not covered here
 
-* Writing tasks (WO 2.2–2.6).
+* Writing the remaining tasks: `coding_with_tools`, `vision`, `long_context` and `research` (WO 2.3–2.6).
 * Statistics (WO 2.7).
 * The baseline comparison (WO 2.8).
 * The report (WO 2.9).

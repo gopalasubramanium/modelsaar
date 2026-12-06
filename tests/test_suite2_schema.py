@@ -1,7 +1,7 @@
 """Suite 2 schema validator (WO 2.1; docs/evaluation-suite2.md).
 
 The validator lives here only and uses the standard library plus the routing task labels. It runs over every
-``src/modelsaar/evaluation/fixtures/suite2-*.jsonl`` that exists (none after WO 2.1), and fixtures check each
+``src/modelsaar/evaluation/fixtures/suite2-*.jsonl`` that exists (two after WO 2.2), and fixtures check each
 refusal and a valid two-task suite. The count rule (>= 50 per stratum, >= 300 in total) applies to the real
 files once all six stratum files exist; until then the real-file count check is NOT RUN.
 """
@@ -410,8 +410,8 @@ def test_every_real_suite2_file_is_valid() -> None:
 
 
 def test_the_real_suite2_counts_once_every_stratum_file_exists() -> None:
-    """Enforced only when all six stratum files exist. After WO 2.1 none exists: this check is NOT RUN on real
-    files (docs/evaluation-suite2.md), and the test asserts that the file set is a partial one."""
+    """Enforced only when all six stratum files exist. Until then (two exist after WO 2.2) this check is NOT
+    RUN on real files (docs/evaluation-suite2.md), and the test asserts that the file set is a partial one."""
     files = _real_suite_files()
     present = {file_stratum(name) for name in files}
     if present == set(STRATA):
