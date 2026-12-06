@@ -1015,6 +1015,20 @@ class Config(StrictModel):
                 "server.host is not loopback but security.allow_lan is false; "
                 "set security.allow_lan: true explicitly to expose the gateway on the LAN"
             )
+        if self.security.locality_mode == "local_only" and self.hosted_tools.enabled:
+            import ipaddress
+
+            for t in self.hosted_tools.http:
+                host, hostport = _hostport(t.url)
+                try:
+                    local = ipaddress.ip_address(host).is_loopback
+                except ValueError:
+                    local = host == "localhost"
+                if not local:
+                    raise ValueError(
+                        f"hosted_tools.http[{t.name}]: {hostport} is not a loopback address; under security.locality_mode=local_only "
+                        "tool calls stay on this host (set security.locality_mode: allow_remote only if remote tool calls are acceptable)"
+                    )
         for a in self.aliases:
             if not a.startswith("auto"):
                 raise ValueError(f"alias names must start with 'auto' (got {a!r})")
