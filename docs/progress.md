@@ -121,6 +121,109 @@ Compact state so another session can continue without repeating finished work.
       7 sandbox/isolation cases and 6 ONNX cases.
     * `git diff --check`: clean.
   * **NOT RUN:** `site/build.py` and `site/check_site.py` (`markdown` is not installed and was not installed).
+* **WO 1.6 complete; independently validated; committed locally on feat/phase-1-triage; not pushed, no remote writes.** Decision transparency in the admin console.
+  Attempt 1 of 3.
+  * Stored decision record, metadata only (`routing/decision.py`). The new fields are filled from the
+    eligibility result, config and registry, never from request content:
+    * `pin_reason`: `tool_round_trip`, `continuation` or `session`.
+    * `locality_mode`.
+    * `exclusion_remedies`: each excluded deployment's remedies verbatim. Every excluded deployment has
+      a key; an empty list means its exclusion has no deployment-specific remedy.
+    * `deployment_facts`: locality, plus value and evidence kind of each *required* capability, for every
+      candidate and excluded deployment.
+    * `Router.annotate` fills the last three for recorded decisions, console dry runs and raw
+      `POST /admin/explain`. `exclusions` and `remedies` are unchanged, so the 422 body (`blockers`,
+      `remedies`) is unchanged.
+  * Edge case fixed: a tool follow-up whose original deployment no longer qualifies (outcome
+    `affinity_broken`) was recorded with the default `failover_allowed=true`. It is now recorded with
+    `failover_allowed=false`, the handover note and `pin_reason=tool_round_trip` (`routing/router.py`).
+    Routing behaviour is unchanged; the request was already refused.
+  * Hand-built blockers (correction before independent validation). An audit of every manual
+    `dec.exclusions[...]` in `routing/router.py` found five sites outside `filter_deployments()`. Each
+    now records its existing remedy verbatim in `exclusion_remedies`, from a shared constant or function, so
+    the text cannot drift. The flat `Decision.remedies` and the 422 body are unchanged; tests assert both.
+
+    | site | blocker | per-deployment remedy |
+    |---|---|---|
+    | `route_embeddings` | contract member not discovered | `EMBED_CONTRACT_REMEDY` (restore the contract's model or re-index) |
+    | `route_embeddings` | dimensions differ from the contract | `EMBED_CONTRACT_REMEDY` |
+    | `route_embeddings` | identity mismatch | `EMBED_IDENTITY_REMEDY` |
+    | `route_role` (guardrail, OCR) | image, vision not supported | `unsupported_remedy("vision")` when unsupported; `[]` when unknown |
+    | `route_decisions` | images, vision not supported | same as `route_role` |
+
+    Unknown vision on a role deployment gets an empty list on purpose. The filter's "unknown" remedy
+    points at `modelsaar probe`, and `probes.py` probes only generative deployments, so that remedy would
+    not apply. `routing/decision.py` and `docs/admin-console.md` document what an empty list means. The
+    console shows it as "no deployment-specific remedy", which is distinct from "not recorded".
+  * Evidence kinds (`registry.capability_evidence`): `probe`, `operator`, `catalogue` (a model-card
+    `source_claim`), `unknown`, plus `runtime claim` (a runtime `source_claim`, such as Ollama `/api/show`)
+    and `adapter`. The extra two are kept apart rather than mislabelled. The mapping is documented in
+    `docs/admin-console.md`.
+  * Explanation (`admin_console.explain`):
+    * new `pinning` block (`failover_allowed`, `failover_note`, `pin_reason`, `pinned_deployment`);
+    * new `locality` block (`mode`);
+    * each `excluded` entry gains `remedies`, `locality` and `capabilities`;
+    * each candidate view gains `locality` and `capabilities`;
+    * a top-level `capability_evidence` legend.
+    * Older records show `"not recorded"` for each new field.
+  * Console UI (`static/console.js`), minimal: the not-eligible table gains remedies, locality and
+    capability columns; a pinning/locality list under "Pins, moves and failures"; a locality and capability
+    line in each candidate's details; the evidence legend. JavaScriptCore parse check: `SYNTAX_OK`.
+    Browser tests unchanged.
+  * Tests (`tests/test_admin_console.py`), eight new:
+    * `test_a_tool_follow_up_explains_its_pin_failover_locality_and_capability_evidence`
+    * `test_a_refusal_explains_every_blocker_and_remedy_and_the_422_body_is_unchanged`
+    * `test_a_locality_exclusion_names_the_mode_the_deployment_and_the_remedy`
+    * `test_a_broken_tool_round_trip_is_recorded_pinned_with_failover_refused`, the regression
+    * `test_a_canary_in_every_content_field_reaches_no_explanation_route`: a canary in system, user,
+      tool-argument and tool-result content, never in an identifier or tool name; 10 responses checked
+      across `/admin/console/requests`, `/admin/console/requests/{id}`, `/admin/console/explain`,
+      `/admin/explain`, `/admin/decisions` and `/admin/decisions/{id}`, for an answered and a 422 request.
+    * `test_hand_built_embedding_blockers_carry_their_remedy_per_deployment`: a missing member and a
+      dimension mismatch (422), then an identity mismatch (200).
+    * `test_role_route_image_blockers_carry_the_vision_remedy_only_where_it_applies`: `/v1/ocr` and
+      `/v1/decisions`, each with vision unsupported and unknown.
+    * `test_every_excluded_deployment_has_a_remedy_entry_even_without_a_remedy`
+  * One existing assertion extended, not weakened:
+    `test_records_from_older_versions_are_listed_and_explained_with_what_they_have`. Its exact
+    `excluded` equality now also requires the new keys to read `"not recorded"`. It also asserts the same
+    for pinning, locality and the chosen candidate.
+  * Mutation check: the three `affinity_broken` lines were removed from a temporary copy of
+    `routing/router.py`. `-k broken_tool` failed with `assert (True is False)`. The file was restored from the
+    copy, and the test passes again. No mutation is in the tree.
+  * Mutation check, hand-built remedies: the five new `dec.exclusion_remedies[...] = …` lines were removed from
+    a temporary copy of `routing/router.py`. Both
+    `test_hand_built_embedding_blockers_carry_their_remedy_per_deployment` and
+    `test_role_route_image_blockers_carry_the_vision_remedy_only_where_it_applies` FAILED (for example
+    `assert [] == ['use a deplo...is supported']` for `/v1/ocr`). The file was restored and checked with
+    `cmp`, and both pass again.
+  * Explanation excerpts from a fixture run (`ollama/relay:120b` is a remote fake; long strings shortened):
+    ```json
+    {"tool_follow_up": {"pinning": {"failover_allowed": false, "failover_note": "tool round trip in progress; cross-model handover refused",
+        "pin_reason": "tool_round_trip", "pinned_deployment": "ollama/coder:32b"}, "locality": {"mode": "local_only"},
+      "chosen": {"deployment": "ollama/coder:32b", "locality": "local", "capabilities": {"tools": {"value": "supported", "evidence": "runtime claim"}}}},
+     "refusal_422": {"excluded[ollama/relay:120b]": {"reasons": ["locality policy local_only; deployment locality is remote (…)",
+        "image input required; capability vision is unsupported (source_claim)"],
+        "remedies": ["set security.locality_mode: allow_remote only if remote inference is acceptable", "use a deployment whose vision capability is supported"],
+        "locality": "remote", "capabilities": {"vision": {"value": "unsupported", "evidence": "runtime claim"}}},
+      "body_remedies == explain remedies": true},
+     "locality_exclusion": {"locality": {"mode": "local_only"}, "excluded[ollama/relay:120b]": {"remedies":
+        ["set security.locality_mode: allow_remote only if remote inference is acceptable"], "locality": "remote", "capabilities": {}}}}
+    ```
+  * `site/facts.py` `TEST_COUNTS.total` is 901 (the non-live collection), as its test requires.
+  * Claude's gate, rerun after the hand-built correction (the earlier 866-passed/898 run predates it):
+    * `pytest -rs tests/test_admin_console.py`: 91 passed.
+    * `ruff check src tests`: All checks passed!
+    * `git diff --check`: clean.
+    * `pytest -rs`: **869 passed, 32 skipped** (901 collected) in 368.01s. The 32 skips are the baseline: 19
+      Playwright cases, 7 sandbox/isolation cases and 6 ONNX cases.
+  * Independent validation (reviewer's run):
+    * `pytest -rs tests/test_admin_console.py`: 91 passed.
+    * `ruff check src tests`: clean.
+    * `pytest -rs`: **869 passed, 32 skipped** (901 collected) in 372.04s.
+    * `git diff --check`: clean.
+  * **NOT RUN:** `site/build.py` and `site/check_site.py` (`markdown` is not installed and was not installed).
+    The browser tests (`tests/test_admin_console_browser.py`, 19 cases) are unchanged and skipped (Playwright).
 
 ## State (2026-12-06, baseline before the five-phase plan)
 

@@ -365,7 +365,34 @@ def list_requests(store, cfg: Config, params: dict[str, str]) -> dict[str, Any]:
 # --------------------------------------------------------------------------- #
 # Explaining one decision
 # --------------------------------------------------------------------------- #
-def _cand_view(c: dict[str, Any], rank: int) -> dict[str, Any]:
+NOT_RECORDED = "not recorded"
+
+# The evidence kinds a recorded capability value can rest on (``registry.capability_evidence``). The first
+# four are the kinds most values have; "runtime claim" and "adapter" are kept apart from "catalogue" and
+# "operator" so that the runtime's own metadata, or a limit of the gateway's path to it, is not presented
+# as a model card or an operator's declaration.
+CAPABILITY_EVIDENCE = {
+    "probe": "tested on this installation by a stored probe for the deployment's current fingerprint",
+    "operator": "declared by the operator in config (backends[].models or deployments[])",
+    "catalogue": "from the catalogue's model card; a claim, not a test",
+    "unknown": "nothing known; an unknown capability never qualifies a deployment",
+    "runtime claim": "reported by the runtime's own metadata (for example Ollama /api/show); a claim, not a test",
+    "adapter": "what the gateway's adapter for this runtime can carry, whatever the model can do",
+}
+
+
+def _facts(rec: dict[str, Any], dep_id: Any) -> dict[str, Any]:
+    """Locality and required-capability evidence for one deployment, as the record holds them (recorded
+    since WO 1.6); "not recorded" for older records or a deployment the record has no entry for."""
+    facts = rec.get("deployment_facts")
+    f = facts.get(dep_id) if isinstance(facts, dict) and isinstance(dep_id, str) else None
+    if not isinstance(f, dict):
+        return {"locality": NOT_RECORDED, "capabilities": NOT_RECORDED}
+    caps = f.get("capabilities")
+    return {"locality": str(f.get("locality") or NOT_RECORDED), "capabilities": caps if isinstance(caps, dict) else NOT_RECORDED}
+
+
+def _cand_view(c: dict[str, Any], rank: int, rec: dict[str, Any] | None = None) -> dict[str, Any]:
     kind, words = evidence_kind(c.get("evidence"))
     notes = [str(n) for n in c.get("notes") or []]
     src = lambda prefix: next((n.split(":", 1)[1] for n in notes if n.startswith(prefix + ":")), None)  # noqa: E731
@@ -381,6 +408,7 @@ def _cand_view(c: dict[str, Any], rank: int) -> dict[str, Any]:
         "quality": {"value": _num(c.get("quality")), "uncertainty": _num(c.get("uncertainty")), "kind": kind, "basis": words, "evidence": c.get("evidence")},
         "estimates": estimates,
         "notes": [n for n in notes if not n.startswith(("latency:", "load:"))],
+        **(_facts(rec, c.get("deployment")) if rec is not None else {}),
     }  # fmt: skip
     t = c.get("timing")
     if isinstance(t, dict) and t:
@@ -481,7 +509,7 @@ def explain(rec: dict[str, Any]) -> dict[str, Any]:
     explanation says so."""
     req = rec.get("requirements") if isinstance(rec.get("requirements"), dict) else {}
     cands = [c for c in rec.get("candidates") or [] if isinstance(c, dict)]
-    views = [_cand_view(c, i + 1) for i, c in enumerate(cands)]
+    views = [_cand_view(c, i + 1, rec) for i, c in enumerate(cands)]
     chosen_id = rec.get("chosen")
     chosen = next((v for v in views if v["deployment"] == chosen_id), None)
     aff = rec.get("affinity") if isinstance(rec.get("affinity"), dict) else {}
@@ -572,12 +600,37 @@ def explain(rec: dict[str, Any]) -> dict[str, Any]:
         "response": _response_sentences(rec),
         "budget": rec.get("budget") or {},
     }  # fmt: skip
-    excluded = [{"deployment": d, "reasons": [str(x) for x in (rs if isinstance(rs, list) else [rs])]} for d, rs in sorted((rec.get("exclusions") or {}).items())]
+    per_remedies = rec.get("exclusion_remedies") if isinstance(rec.get("exclusion_remedies"), dict) else None
+    excluded = [
+        {
+            "deployment": d, "reasons": [str(x) for x in (rs if isinstance(rs, list) else [rs])],
+            # verbatim, as the eligibility filter gave them; the flat "remedies" below is the 422 body's list
+            "remedies": [str(x) for x in per_remedies.get(d) or []] if per_remedies is not None else NOT_RECORDED,
+            **_facts(rec, d),
+        }
+        for d, rs in sorted((rec.get("exclusions") or {}).items())
+    ]  # fmt: skip
+    # --- pinning and locality (recorded since WO 1.6; older records say so rather than guess) ---
+    fa = rec.get("failover_allowed")
+    pinning = {
+        "failover_allowed": fa if isinstance(fa, bool) else NOT_RECORDED,
+        "failover_note": str(rec.get("failover_note") or "") if "failover_note" in rec else NOT_RECORDED,
+        "pin_reason": (str(rec.get("pin_reason")) or "none") if "pin_reason" in rec else NOT_RECORDED,
+        "pinned_deployment": aff.get("tool_round_trip") or (aff.get("pinned") if aff.get("status") == "found" else None),
+        "reasons": {
+            "tool_round_trip": "a tool round trip: the turn carries results of tool calls this deployment issued",
+            "continuation": "reasoning continuation state that only the deployment that produced it can use",
+            "session": "the session is pinned to this deployment and it still qualifies",
+            "none": "nothing tied this request to one deployment",
+        },
+    }  # fmt: skip
+    locality = {"mode": str(rec.get("locality_mode") or NOT_RECORDED)}
     return {
         "request_id": rec.get("request_id"), "created_at": _num(rec.get("created_at")),
         "headline": f"{rec.get('requested_model') or '?'} → {chosen_id or 'no deployment'} · {CLASS_LABELS[oc].lower()}",
         "asked": asked, "chosen": chosen, "why": why, "alternatives": alternatives,
         "excluded": excluded, "remedies": [str(x) for x in rec.get("remedies") or []],
+        "pinning": pinning, "locality": locality,
         "continuity": continuity, "happened": happened,
         "recorded_reasons": [str(x) for x in rec.get("reasons") or []],
         "config_hash": rec.get("config_hash"), "registry_version": rec.get("registry_version"),
@@ -589,6 +642,7 @@ def explain(rec: dict[str, Any]) -> dict[str, Any]:
             "heuristic": "nothing known: a default, adjusted by model size",
             "estimate": "an operational estimate (latency, load, memory) made before dispatch",
         },
+        "capability_evidence": CAPABILITY_EVIDENCE,
         "privacy": "Routing metadata only. Prompts, answers, tool arguments and tool results are not in this record.",
         **({"dry_run": {"note": DRY_RUN_NOTE, "differences": [str(x) for x in (rec["dry_run"].get("skipped") or [])]}} if isinstance(rec.get("dry_run"), dict) and rec.get("dry_run") else {}),
         "record": rec,
@@ -626,7 +680,7 @@ async def _dry_route(router, body: dict[str, Any]):  # type: ignore[no-untyped-d
         dec.outcome = "explain_only"
     except NoEligibleDeployment as e:
         dec = e.decision
-    return dec
+    return router.annotate(dec)
 
 
 async def explain_endpoint(request: Request) -> Response:

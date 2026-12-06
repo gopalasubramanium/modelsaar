@@ -23,7 +23,7 @@ from .admission import Admission, AdmissionRejected
 from .affinity import AffinityStore
 from .classifier import LocalClassifier
 from .decision import Decision
-from .eligibility import filter_deployments
+from .eligibility import filter_deployments, unsupported_remedy
 from .latency import LatencyTracker, ms_up
 from .requirements import Requirements, analyze_chat
 from .research import IMPORT_SOURCE, RESEARCH
@@ -31,6 +31,15 @@ from .scoring import Candidate, rank
 from .tokens import estimate_chat_tokens
 
 log = logging.getLogger("modelsaar.router")
+
+
+# Remedies of the embeddings route, one text each, used both in the flat ``Decision.remedies`` and as the
+# per-deployment remedy of the blockers that route builds by hand (``Decision.exclusion_remedies``).
+EMBED_CONTRACT_REMEDY = "restore the contract's model or run an explicit re-indexing migration"
+EMBED_IDENTITY_REMEDY = (
+    "members of an embeddings alias must be one verified identity (shared digest or a declared "
+    "backends[].models[].identity); after changing the model, re-index and set embeddings[].identity"
+)
 
 
 class NoEligibleDeployment(Exception):
@@ -574,6 +583,7 @@ class Router:
             res = _filter(exact)
         dec.exclusions = res.blockers_summary()
         dec.remedies = sorted({r for e in res.exclusions for r in e.remedies})
+        dec.exclusion_remedies = {e.deployment_id: list(e.remedies) for e in res.exclusions}
 
         # --- optional classifier (only refines the task label) ------------
         if dry and res.eligible and self.classifier.should_run(req):
@@ -660,6 +670,10 @@ class Router:
             # qualifies is not used; a tool round trip must not be handed to another model.
             if req.is_tool_result_turn and dec.affinity.get("tool_round_trip"):
                 dec.outcome = "affinity_broken"
+                # The round trip stays pinned even though it cannot be served: nothing may hand it over.
+                dec.failover_allowed = False
+                dec.failover_note = "tool round trip in progress; cross-model handover refused"
+                dec.pin_reason = "tool_round_trip"
                 dec.reasons.append(
                     f"tool round trip was started on {affinity_dep}, which is no longer eligible; refusing cross-model handover"
                 )
@@ -739,12 +753,15 @@ class Router:
         if req.is_tool_result_turn and dec.affinity.get("tool_round_trip"):
             dec.failover_allowed = False
             dec.failover_note = "tool round trip in progress; cross-model handover refused"
+            dec.pin_reason = "tool_round_trip"
         elif req.needs_continuation:
             dec.failover_allowed = False
             dec.failover_note = "reasoning continuation state present; cross-model handover refused"
+            dec.pin_reason = "continuation"
         elif affinity_dep and chosen.deployment.id == affinity_dep:
             dec.failover_allowed = False
             dec.failover_note = f"session pinned to {affinity_dep}; failover would break continuity"
+            dec.pin_reason = "session"
         dec.chosen = chosen.deployment.id
         dec.evidence = chosen.evidence.split(' (blend')[0]
         dec.reasons.extend(self._reasons(dec, ranked_first, len(res.eligible), len(res.exclusions)))
@@ -1183,7 +1200,44 @@ class Router:
             r.append("evidence level: UNCALIBRATED prior - run `modelsaar eval` to measure this deployment")
         return r
 
+    @staticmethod
+    def _role_vision_remedies(d: Deployment) -> list[str]:
+        """Per-deployment remedy for an image blocker on a guardrail, OCR or decision route: the eligibility
+        filter's remedy for an unsupported capability. An unknown vision value gets none, deliberately: the
+        filter's "unknown" remedy points at ``modelsaar probe``, which probes only generative deployments."""
+        return [unsupported_remedy("vision")] if d.cap("vision") == "unsupported" else []
+
+    def annotate(self, dec: Decision) -> Decision:
+        """Add the policy context an explanation needs, metadata only: the locality mode, and for every
+        deployment the decision names (candidates and exclusions) its locality and the value and evidence
+        kind (``registry.capability_evidence``) of each capability the request required. Every excluded
+        deployment gets an entry in ``exclusion_remedies``, empty when its exclusion carried no remedy.
+        Nothing from the request's content is read. Idempotent; called before a decision is recorded and
+        for the dry runs that are explained without being recorded."""
+        from ..registry import capability_evidence
+        from .eligibility import required_capabilities
+
+        dec.locality_mode = self.cfg.security.locality_mode
+        needed = required_capabilities(dec.requirements)
+        ids = [c.get("deployment") for c in dec.candidates if isinstance(c, dict)] + list(dec.exclusions)
+        for dep_id in ids:
+            if not isinstance(dep_id, str) or dep_id in dec.deployment_facts:
+                continue
+            d = self.registry.get(dep_id)
+            if d is None:
+                dec.deployment_facts[dep_id] = {"locality": "not recorded", "capabilities": {}}
+                continue
+            caps = {}
+            for key in needed:
+                cv = d.capabilities.get(key)
+                caps[key] = {"value": cv.value, "evidence": capability_evidence(cv)} if cv else {"value": "unknown", "evidence": "unknown"}
+            dec.deployment_facts[dep_id] = {"locality": d.locality, "capabilities": caps}
+        for dep_id in dec.exclusions:
+            dec.exclusion_remedies.setdefault(dep_id, [])
+        return dec
+
     def _record(self, dec: Decision) -> None:
+        self.annotate(dec)
         if dec.dry_run:
             return  # a dry run leaves no record
         if self.store and self.cfg.observability.decision_log:
@@ -1217,6 +1271,7 @@ class Router:
                     candidates.append(d)
                 else:
                     dec.exclusions[did] = ["deployment not discovered"]
+                    dec.exclusion_remedies[did] = [EMBED_CONTRACT_REMEDY]
         else:
             _, explicit = self.resolve_model(dec.requested_model)
             if explicit:
@@ -1228,7 +1283,7 @@ class Router:
                 f"embedding contract {contract.alias!r} references deployments that are not discovered; "
                 "fallback to a different model is refused"
             )
-            dec.remedies.append("restore the contract's model or run an explicit re-indexing migration")
+            dec.remedies.append(EMBED_CONTRACT_REMEDY)
             dec.overhead_ms = (time.monotonic() - t0) * 1000
             self._record(dec)
             raise NoEligibleDeployment(dec)
@@ -1240,6 +1295,7 @@ class Router:
             raise NoEligibleDeployment(dec)
         res = filter_deployments(candidates, req, self.cfg.security, feasibility=self.admission.feasibility)
         dec.exclusions.update(res.blockers_summary())
+        dec.exclusion_remedies.update({e.deployment_id: list(e.remedies) for e in res.exclusions})
         if contract and contract.dimensions:
             keep = []
             for d in res.eligible:
@@ -1247,6 +1303,7 @@ class Router:
                     dec.exclusions[d.id] = [
                         f"embedding dimensions {d.embedding_dimensions} differ from contract {contract.dimensions}"
                     ]
+                    dec.exclusion_remedies[d.id] = [EMBED_CONTRACT_REMEDY]
                 else:
                     keep.append(d)
             res.eligible = keep
@@ -1260,18 +1317,16 @@ class Router:
                 why = self._embedding_identity_blocker(contract, d, expected)
                 if why:
                     dec.exclusions[d.id] = [why]
+                    dec.exclusion_remedies[d.id] = [EMBED_IDENTITY_REMEDY]
                     if "re-index" not in " ".join(dec.remedies):
-                        dec.remedies.append(
-                            "members of an embeddings alias must be one verified identity (shared digest or a declared "
-                            "backends[].models[].identity); after changing the model, re-index and set embeddings[].identity"
-                        )
+                        dec.remedies.append(EMBED_IDENTITY_REMEDY)
                 else:
                     keep.append(d)
             res.eligible = keep
         if not res.eligible:
             dec.outcome = "no_eligible"
             dec.reasons.append("no deployment satisfies the embedding contract; fallback to an incompatible model is refused")
-            dec.remedies.append("restore the contract's model or run an explicit re-indexing migration")
+            dec.remedies.append(EMBED_CONTRACT_REMEDY)
             dec.overhead_ms = (time.monotonic() - t0) * 1000
             self._record(dec)
             raise NoEligibleDeployment(dec)
@@ -1338,8 +1393,10 @@ class Router:
                     keep.append(d)
                 else:
                     dec.exclusions[d.id] = [f"request carries an image; capability vision is {d.cap('vision')} for this deployment"]
+                    dec.exclusion_remedies[d.id] = self._role_vision_remedies(d)
             res.eligible = keep
         dec.exclusions.update(res.blockers_summary())
+        dec.exclusion_remedies.update({e.deployment_id: list(e.remedies) for e in res.exclusions})
         dec.remedies.extend(sorted({r for e in res.exclusions for r in e.remedies}))
         dec.requirements = req.as_dict()
         if not res.eligible:
@@ -1402,8 +1459,10 @@ class Router:
                     keep.append(d)
                 else:
                     dec.exclusions[d.id] = [f"request carries images; capability vision is {d.cap('vision')} for this decision model"]
+                    dec.exclusion_remedies[d.id] = self._role_vision_remedies(d)
             res.eligible = keep
         dec.exclusions.update(res.blockers_summary())
+        dec.exclusion_remedies.update({e.deployment_id: list(e.remedies) for e in res.exclusions})
         dec.remedies.extend(sorted({r for e in res.exclusions for r in e.remedies}))
         dec.requirements = req.as_dict()
         if not res.eligible:

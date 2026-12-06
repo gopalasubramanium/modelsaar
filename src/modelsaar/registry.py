@@ -283,6 +283,20 @@ class Registry:
         return [d.summary() for d in self._deployments.values()]
 
 
+def capability_evidence(cv: CapValue) -> str:
+    """The kind of evidence behind one capability value, for explanations. ``probe``, ``operator``,
+    ``catalogue`` and ``unknown`` are the kinds most values have. Two more are named rather than folded into
+    one of those, so that nothing is mislabelled: ``runtime claim`` (the runtime's own metadata, such as the
+    capabilities Ollama's /api/show lists) and ``adapter`` (what the gateway's path to that runtime can or
+    cannot carry, whatever the model can do)."""
+    prov = cv.provenance
+    if prov in ("probe", "operator", "adapter"):
+        return prov
+    if prov == "source_claim":
+        return "catalogue" if cv.note.startswith("catalogue") else "runtime claim"
+    return "unknown"
+
+
 def merge_capabilities(dep: Deployment, caps: dict[str, Tri], provenance: str, note: str = "") -> None:
     """Merge capability values respecting provenance priority: operator > probe > adapter > source_claim."""
     priority = {"none": 0, "source_claim": 1, "adapter": 2, "probe": 3, "operator": 4}

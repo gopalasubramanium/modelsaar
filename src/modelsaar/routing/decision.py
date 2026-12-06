@@ -37,6 +37,20 @@ class Decision:
     # (no tool round trip, no reasoning continuation, no pinned session).
     failover_allowed: bool = True
     failover_note: str = ""
+    # What ties the request to one deployment, when something does: "tool_round_trip", "continuation" or
+    # "session". Empty when nothing does, and in records written before this field existed.
+    pin_reason: str = ""
+    # Policy context for explanations, metadata only (recorded since WO 1.6; absent from older records):
+    # the locality mode in force; the remedies of each excluded deployment, verbatim, from the eligibility
+    # filter or from the route that built the blocker by hand (embedding contract members, dimensions and
+    # identity; images on guardrail, OCR and decision routes). Every excluded deployment has a key; an
+    # empty list means its exclusion has no deployment-specific remedy, not that none was recorded.
+    # ``remedies`` above stays the de-duplicated list the 422 body carries. And, for every deployment
+    # named in ``candidates`` or ``exclusions``, its locality and the value and evidence kind of each
+    # capability the request required (``routing.eligibility.required_capabilities``).
+    locality_mode: str = ""
+    exclusion_remedies: dict[str, list[str]] = field(default_factory=dict)
+    deployment_facts: dict[str, dict[str, Any]] = field(default_factory=dict)
     translation_notes: list[str] = field(default_factory=list)
     requirements_note: str = ""
     # Client-compatibility fields the gateway consumed (session_id, cache_prompt) and what became of them.
@@ -96,6 +110,10 @@ class Decision:
             "failover": self.failover,
             "failover_allowed": self.failover_allowed,
             "failover_note": self.failover_note,
+            "pin_reason": self.pin_reason,
+            "locality_mode": self.locality_mode,
+            "exclusion_remedies": self.exclusion_remedies,
+            "deployment_facts": self.deployment_facts,
             "translation_notes": self.translation_notes,
             "requirements_note": self.requirements_note,
             "compat": self.compat,

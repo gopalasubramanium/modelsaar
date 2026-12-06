@@ -34,11 +34,17 @@ class EligibilityResult:
 _PROBEABLE = frozenset({"streaming", "tools", "parallel_tools", "json_object", "json_schema", "vision", "continuation", "audio_in", "video_in"})
 
 
+def unsupported_remedy(key: str) -> str:
+    """The remedy for a deployment whose required capability ``key`` is unsupported. Shared with the routes
+    that build a capability blocker by hand, so their per-deployment remedy is the same text."""
+    return f"use a deployment whose {key} capability is supported"
+
+
 def _cap_check(dep: Deployment, key: str, label: str, ex: Exclusion) -> None:
     v = dep.cap(key)
     if v == "unsupported":
         ex.reasons.append(f"{label} required; capability {key} is unsupported ({dep.capabilities[key].provenance})")
-        ex.remedies.append(f"use a deployment whose {key} capability is supported")
+        ex.remedies.append(unsupported_remedy(key))
     elif v == "unknown":
         ex.reasons.append(f"{label} required; capability {key} is unknown (treated conservatively as not eligible)")
         override = f"declare `capabilities: {{{key}: supported}}` for {dep.model} under deployments[] (operator provenance)"
@@ -51,6 +57,29 @@ def _cap_check(dep: Deployment, key: str, label: str, ex: Exclusion) -> None:
                 "a context-length exclusion on the same deployment is separate: raising context_length/num_ctx does not "
                 "establish continuation support, and probing continuation does not change the context limit"
             )
+
+
+def required_capabilities(req: dict) -> list[str]:
+    """The capability keys a request's requirements (``Requirements.as_dict()``, as stored in a decision
+    record) make hard requirements, in the order ``filter_deployments`` and the role routes check them."""
+    if not isinstance(req, dict):
+        return []
+    if req.get("role", "generative") != "generative":
+        return ["vision"] if req.get("needs_vision") else []
+    keys: list[str] = []
+    mode = req.get("tool_choice_mode")
+    if req.get("needs_tools") and mode != "none":
+        keys.append("tools")
+    if mode in ("required", "named"):
+        keys.append("tool_choice_required")
+    for flag, key in (
+        ("needs_parallel_tools", "parallel_tools"), ("needs_json_schema", "json_schema"), ("needs_json_object", "json_object"),
+        ("needs_streaming", "streaming"), ("needs_vision", "vision"), ("needs_audio", "audio_in"), ("needs_video", "video_in"),
+        ("needs_continuation", "continuation"),
+    ):  # fmt: skip
+        if req.get(flag):
+            keys.append(key)
+    return keys
 
 
 def filter_deployments(

@@ -296,10 +296,257 @@ def test_records_from_older_versions_are_listed_and_explained_with_what_they_hav
     assert x["happened"]["class_label"] == "Other" and "no description for" in x["happened"]["meaning"] and x["happened"]["measured"] == {}
     assert "No timing was recorded" in x["happened"]["timing_note"] and x["happened"]["response"] == [], "no claim about tool calls for a record that has none"
     assert x["chosen"]["quality"]["kind"] == "heuristic" and "time_estimate" not in x["chosen"] and "research" not in x["chosen"]
-    assert x["asked"]["needs"] == ["tool support"] and x["excluded"] == [{"deployment": "ollama/tiny:1b", "reasons": ["context too small"]}]
+    nr = "not recorded"  # WO 1.6 fields the 0.1-era record predates: said so, never guessed
+    assert x["asked"]["needs"] == ["tool support"] and x["excluded"] == [{"deployment": "ollama/tiny:1b", "reasons": ["context too small"], "remedies": nr, "locality": nr, "capabilities": nr}]
+    assert x["pinning"]["failover_allowed"] == nr and x["pinning"]["pin_reason"] == nr and x["pinning"]["failover_note"] == nr and x["locality"] == {"mode": nr}
+    assert x["chosen"]["locality"] == nr and x["chosen"]["capabilities"] == nr
     assert get(g, "/admin/console/requests/req_garbled")["why"] == ["No deployment was chosen."]
     t = get(g, "/admin/console/dashboard")["traffic"]
     assert t["by_class"]["other"] == 2 and t["by_outcome"]["completed_legacy"] == 1
+
+
+# --------------------------------------------------------------------------- #
+# WO 1.6: blockers, remedies, pinning, locality and capability evidence, from the record alone
+# --------------------------------------------------------------------------- #
+CANARY = "canary-WO16-must-never-surface-7f3a"
+KINDS = set(ac.CAPABILITY_EVIDENCE)
+
+
+def _tool_follow_up(g, *, canary: str = "", first_body: dict | None = None):
+    """Start a tool round trip on the deployment ``auto`` picks, then send its follow-up. ``canary`` is put
+    in every content field the follow-up has (system, user, tool arguments, tool result) and in no
+    identifier or tool name. Returns the first answer's tool calls and the follow-up's body."""
+    body = first_body or {"model": "auto", "messages": [{"role": "user", "content": f"look this up {canary}"}], "tools": TOOLS}
+    r1 = g.client.post("/v1/chat/completions", json=body)
+    assert r1.status_code == 200, r1.text
+    calls = r1.json()["choices"][0]["message"]["tool_calls"]
+    sent = [{**c, "function": {**c["function"], "arguments": json.dumps({"q": f"search for {canary}"})}} for c in calls]
+    msgs = [
+        {"role": "system", "content": f"you are helpful {canary}"},
+        {"role": "user", "content": f"look this up {canary}"},
+        {"role": "assistant", "content": None, "tool_calls": sent},
+        {"role": "tool", "tool_call_id": calls[0]["id"], "content": f"result: {canary}"},
+    ]
+    return calls, {"model": "auto", "messages": msgs, "tools": TOOLS}
+
+
+def test_a_tool_follow_up_explains_its_pin_failover_locality_and_capability_evidence(g):
+    _, follow = _tool_follow_up(g)
+    r = g.client.post("/v1/chat/completions", json=follow)
+    assert r.status_code == 200 and r.headers["x-modelsaar-deployment"] == CODER
+    rid = r.headers["x-modelsaar-request-id"]
+    rec = g.decision(rid)
+    # The invariant, on the stored record: a tool follow-up is pinned and may not fail over.
+    assert rec["failover_allowed"] is False and rec["pin_reason"] == "tool_round_trip" and rec["affinity"]["tool_round_trip"] == CODER
+    x = get(g, f"/admin/console/requests/{rid}")
+    p = x["pinning"]
+    assert p["failover_allowed"] is False and p["pin_reason"] == "tool_round_trip" and p["pinned_deployment"] == CODER
+    assert p["failover_note"] == rec["failover_note"] == "tool round trip in progress; cross-model handover refused"
+    assert "tool round trip" in p["reasons"]["tool_round_trip"]
+    assert x["locality"] == {"mode": "local_only"} and x["chosen"]["locality"] == "local"
+    assert x["chosen"]["capabilities"] == rec["deployment_facts"][CODER]["capabilities"]
+    tools = x["chosen"]["capabilities"]["tools"]
+    assert tools["value"] == "supported" and tools["evidence"] == "runtime claim", "Ollama's /api/show list is the runtime's claim, not a catalogue card or a probe"
+    assert set(x["capability_evidence"]) == KINDS >= {"probe", "operator", "catalogue", "unknown"}
+    for v in [x["chosen"], *x["alternatives"]]:
+        assert v["locality"] in ("local", "remote", "unknown") and all(c["evidence"] in KINDS for c in v["capabilities"].values())
+
+
+def test_a_refusal_explains_every_blocker_and_remedy_and_the_422_body_is_unchanged(g):
+    img = [{"type": "text", "text": "what is this"}, {"type": "image_url", "image_url": {"url": "data:image/png;base64,AAAA"}}]
+    r = g.client.post("/v1/chat/completions", json={"model": "auto", "messages": [{"role": "user", "content": img}]})
+    assert r.status_code == 422
+    err = r.json()["error"]["modelsaar"]
+    rec = g.decision(err["request_id"])
+    # The client contract: blockers are the record's exclusions, remedies its de-duplicated list.
+    assert err["blockers"] == rec["exclusions"] and err["remedies"] == rec["remedies"] and isinstance(err["remedies"], list)
+    assert "exclusion_remedies" not in err and "deployment_facts" not in err
+    x = get(g, f"/admin/console/requests/{err['request_id']}")
+    assert {e["deployment"] for e in x["excluded"]} == set(err["blockers"]) >= {CODER, SCOUT}
+    for e in x["excluded"]:
+        assert e["reasons"] == err["blockers"][e["deployment"]], "blockers verbatim"
+        assert e["remedies"] == rec["exclusion_remedies"][e["deployment"]] and set(e["remedies"]) <= set(err["remedies"]), "remedies verbatim, per deployment"
+    assert sorted({m for e in x["excluded"] for m in e["remedies"]}) == err["remedies"] == x["remedies"]
+    by = {e["deployment"]: e for e in x["excluded"]}
+    assert any("vision" in m for m in by[CODER]["reasons"]) and by[CODER]["remedies"], "an exclusion with a remedy shows it"
+    vis = by[CODER]["capabilities"]["vision"]
+    assert vis["value"] != "supported" and vis["evidence"] in KINDS and by[CODER]["locality"] == "local"
+    assert x["locality"] == {"mode": "local_only"} and x["pinning"]["failover_allowed"] is True and x["pinning"]["pin_reason"] == "none"
+
+
+def test_a_locality_exclusion_names_the_mode_the_deployment_and_the_remedy():
+    f = FakeBackend([
+        FakeModel("coder:32b", ["completion", "tools"], 32768, parameter_size="32B", loaded=True),
+        FakeModel("relay:120b", ["completion", "tools"], 131072, parameter_size="120B", remote=True),
+    ])  # fmt: skip
+    f.start()
+    g = start(f)
+    try:
+        rid = ask(g, "hello there")
+        rec = g.decision(rid)
+        remote = next(d for d in rec["exclusions"] if d.endswith("relay:120b"))
+        assert rec["locality_mode"] == "local_only" and rec["chosen"] == CODER
+        x = get(g, f"/admin/console/requests/{rid}")
+        e = next(e for e in x["excluded"] if e["deployment"] == remote)
+        assert e["locality"] == "remote" and any("local" in m for m in e["reasons"]), e
+        assert e["remedies"] == rec["exclusion_remedies"][remote] and e["remedies"] and any("allow_remote" in m or "local" in m for m in e["remedies"])
+        assert x["locality"] == {"mode": "local_only"} and x["chosen"]["locality"] == "local"
+        assert not any(c["deployment"] == remote for c in rec["candidates"]), "nothing remote is ranked under local_only"
+    finally:
+        g.gw.stop()
+        f.stop()
+
+
+def test_a_broken_tool_round_trip_is_recorded_pinned_with_failover_refused(g):
+    """Regression: the follow-up whose deployment no longer qualifies is refused, and its record must not
+    claim that failover was allowed (it used to keep the default ``failover_allowed=True``)."""
+    _, follow = _tool_follow_up(g)
+    dep = g.router.registry.get(CODER)
+    dep.enabled = False
+    try:
+        r = g.client.post("/v1/chat/completions", json=follow)
+    finally:
+        dep.enabled = True
+    assert r.status_code == 422 and "cross-model handover" in r.json()["error"]["message"]
+    rid = r.json()["error"]["modelsaar"]["request_id"]
+    rec = g.decision(rid)
+    assert rec["outcome"] == "affinity_broken" and rec["affinity"]["tool_round_trip"] == CODER
+    assert rec["failover_allowed"] is False and rec["pin_reason"] == "tool_round_trip" and "handover refused" in rec["failover_note"]
+    p = get(g, f"/admin/console/requests/{rid}")["pinning"]
+    assert p["failover_allowed"] is False and p["pin_reason"] == "tool_round_trip" and p["pinned_deployment"] == CODER
+
+
+def test_a_canary_in_every_content_field_reaches_no_explanation_route(g):
+    """The canary is in system, user, tool-argument and tool-result content, never in a model name, a
+    tool name or an identifier. It must not appear in any console or raw admin response, for a request
+    that was answered and one that was refused (422), stored or dry-run."""
+    _, follow = _tool_follow_up(g, canary=CANARY)
+    ok = g.client.post("/v1/chat/completions", json=follow)
+    assert ok.status_code == 200
+    img = [{"type": "text", "text": f"what is this {CANARY}"}, {"type": "image_url", "image_url": {"url": "data:image/png;base64,AAAA"}}]
+    refused_body = {"model": "auto", "messages": [{"role": "system", "content": f"be brief {CANARY}"}, {"role": "user", "content": img}]}
+    bad = g.client.post("/v1/chat/completions", json=refused_body)
+    assert bad.status_code == 422 and CANARY not in bad.text
+    rids = [ok.headers["x-modelsaar-request-id"], bad.json()["error"]["modelsaar"]["request_id"]]
+    texts = [g.admin.get("/admin/console/requests").text, g.admin.get("/admin/decisions").text]
+    for rid in rids:
+        texts += [g.admin.get(f"/admin/console/requests/{rid}").text, g.admin.get(f"/admin/decisions/{rid}").text]
+    for body in (follow, refused_body):
+        texts += [g.admin.post("/admin/console/explain", json=body).text, g.admin.post("/admin/explain", json=body).text]
+    assert len(texts) == 10 and all(CANARY not in t for t in texts)
+    assert all(json.loads(t) for t in texts), "every route answered with JSON"
+    # The routes do carry the new metadata, so the absence of the canary is not the absence of an answer.
+    raw = json.loads(texts[-1])  # raw /admin/explain of the refused body
+    assert raw["locality_mode"] == "local_only" and set(raw["exclusion_remedies"]) == set(raw["exclusions"]) and raw["deployment_facts"]
+    stored = json.loads(texts[3])  # /admin/decisions/{id} of the answered follow-up
+    assert stored["pin_reason"] == "tool_round_trip" and stored["failover_allowed"] is False and CODER in stored["deployment_facts"]
+    dry = json.loads(texts[-4])  # /admin/console/explain of the follow-up (dry run)
+    assert dry["locality"] == {"mode": "local_only"} and dry["chosen"]["capabilities"]["tools"]["evidence"] in KINDS
+
+
+def test_hand_built_embedding_blockers_carry_their_remedy_per_deployment(backend):
+    """The embeddings route builds three blockers itself, outside the eligibility filter: a contract member
+    that is not discovered, a dimension mismatch, and an identity mismatch. Each excluded deployment's
+    remedy is recorded verbatim; the flat list (and so the 422 body) is what it was."""
+    from modelsaar.config import EmbeddingContract
+    from modelsaar.routing.router import EMBED_CONTRACT_REMEDY, EMBED_IDENTITY_REMEDY
+
+    emb, missing = "ollama/embed:0.6b", "ollama/not-here:1b"
+    g = start(backend, embeddings=(EmbeddingContract(alias="docs", deployments=(emb, missing), dimensions=16),))
+    try:
+        r = g.client.post("/v1/embeddings", json={"model": "docs", "input": ["a"]})
+        assert r.status_code == 422, r.text
+        err = r.json()["error"]["modelsaar"]
+        rec = g.decision(err["request_id"])
+        assert rec["exclusions"] == {missing: ["deployment not discovered"], emb: ["embedding dimensions 8 differ from contract 16"]}
+        assert rec["exclusion_remedies"] == {missing: [EMBED_CONTRACT_REMEDY], emb: [EMBED_CONTRACT_REMEDY]}
+        assert err["remedies"] == rec["remedies"] == [EMBED_CONTRACT_REMEDY] and err["blockers"] == rec["exclusions"], "flat list and 422 body unchanged"
+        x = get(g, f"/admin/console/requests/{err['request_id']}")
+        assert {e["deployment"]: e["remedies"] for e in x["excluded"]} == rec["exclusion_remedies"]
+        assert {e["deployment"]: e["locality"] for e in x["excluded"]} == {missing: "not recorded", emb: "local"}, "an undiscovered member has no registry facts"
+    finally:
+        g.gw.stop()
+    f = FakeBackend([
+        FakeModel("embed:0.6b", ["embedding"], 2048, parameter_size="0.6B", embedding_dimensions=8, loaded=False, store_digest="sha256:" + "a" * 64),
+        FakeModel("embed-twin:0.6b", ["embedding"], 2048, parameter_size="0.6B", embedding_dimensions=8, loaded=True, store_digest="sha256:" + "b" * 64),
+    ])  # fmt: skip
+    f.start()
+    twin = "ollama/embed-twin:0.6b"
+    g = start(f, embeddings=(EmbeddingContract(alias="docs", deployments=(emb, twin), dimensions=8),))
+    try:
+        r = g.client.post("/v1/embeddings", json={"model": "docs", "input": ["a"]})
+        assert r.status_code == 200 and r.headers["x-modelsaar-deployment"] == emb, r.text
+        rec = g.decision(r.headers["x-modelsaar-request-id"])
+        assert "identity" in " ".join(rec["exclusions"][twin]) and rec["exclusion_remedies"] == {twin: [EMBED_IDENTITY_REMEDY]}
+        assert EMBED_IDENTITY_REMEDY in rec["remedies"]
+        e = next(e for e in get(g, f"/admin/console/requests/{rec['request_id']}")["excluded"] if e["deployment"] == twin)
+        assert e["remedies"] == [EMBED_IDENTITY_REMEDY] and e["reasons"] == rec["exclusions"][twin]
+    finally:
+        g.gw.stop()
+        f.stop()
+
+
+def test_role_route_image_blockers_carry_the_vision_remedy_only_where_it_applies():
+    """OCR (``route_role``) and decision models (``route_decisions``) build their image blocker by hand.
+    Unsupported vision gets the eligibility filter's remedy verbatim, and the flat list keeps its old text.
+    Unknown vision gets an empty list: no deployment-specific remedy, since ``modelsaar probe`` probes only
+    generative deployments."""
+    import base64
+
+    from modelsaar.routing.eligibility import unsupported_remedy
+
+    f = FakeBackend([
+        FakeModel("coder:32b", ["completion", "tools"], 32768, parameter_size="32B", loaded=True),
+        FakeModel("ocr:3b", ["completion"], 8192, parameter_size="3B", loaded=True),
+        FakeModel("dec:9b", ["decision"], 8192, parameter_size="9B", loaded=True, decides="bug"),
+    ])  # fmt: skip
+    f.start()
+    ocr, dm = "ollama/ocr:3b", "ollama/dec:9b"
+    g = start(f, deployments=(DeploymentOverride(backend="ollama", model="ocr:3b", role="ocr"),))
+    png = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"\x00" * 64).decode()
+    decide = {"model": "auto", "state": "Checkout returns 500.", "questions": {"label": {"type": "choice", "instructions": "Which label fits?", "criteria": {"bug": "Errors", "billing": "Payments"}}}, "images": [png]}
+    try:
+        for path, body, dep in (("/v1/ocr", {"model": "auto", "image": "data:image/png;base64," + png}, ocr), ("/v1/decisions", decide, dm)):
+            for value in ("unsupported", "unknown"):
+                d = g.router.registry.get(dep)
+                if value == "unknown":
+                    d.capabilities.pop("vision", None)
+                assert d.cap("vision") == value
+                r = g.client.post(path, json=body)
+                assert r.status_code == 422, (path, r.text)
+                err = r.json()["error"]["modelsaar"]
+                rec = g.decision(err["request_id"])
+                assert rec["exclusions"][dep][0].startswith(("request carries an image;", "request carries images;")) and f"vision is {value}" in rec["exclusions"][dep][0]
+                want = [unsupported_remedy("vision")] if value == "unsupported" else []
+                assert rec["exclusion_remedies"][dep] == want, (path, value)
+                assert unsupported_remedy("vision") not in rec["remedies"] and err["remedies"] == rec["remedies"], "the flat list and 422 body are unchanged"
+                e = next(e for e in get(g, f"/admin/console/requests/{err['request_id']}")["excluded"] if e["deployment"] == dep)
+                assert e["remedies"] == want and e["capabilities"] == {"vision": {"value": value, "evidence": "runtime claim" if value == "unsupported" else "unknown"}}
+    finally:
+        g.gw.stop()
+        f.stop()
+
+
+def test_every_excluded_deployment_has_a_remedy_entry_even_without_a_remedy():
+    """``exclusion_remedies`` has a key for every excluded deployment; an empty list means the exclusion
+    carries no deployment-specific remedy (never that it was not recorded)."""
+    from modelsaar.routing.decision import Decision
+
+    class _Reg:
+        def get(self, _):
+            return None
+
+    class _Sec:
+        locality_mode = "local_only"
+
+    r = type("R", (), {"registry": _Reg(), "cfg": type("C", (), {"security": _Sec()})()})()
+    from modelsaar.routing.router import Router
+
+    dec = Decision(exclusions={"a": ["x"], "b": ["y"]}, exclusion_remedies={"a": ["fix a"]})
+    Router.annotate(r, dec)
+    assert dec.exclusion_remedies == {"a": ["fix a"], "b": []} and dec.locality_mode == "local_only"
+    x = ac.explain(dec.as_dict())
+    assert [e["remedies"] for e in x["excluded"]] == [["fix a"], []]
 
 
 @pytest.mark.parametrize(

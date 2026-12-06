@@ -2424,9 +2424,9 @@ async def admin_explain(request: Request) -> Response:
     try:
         dec = await state.router.route_chat(body, dict(request.headers), "explain")
         dec.outcome = "explain_only"
-        return _json(200, dec.as_dict())
+        return _json(200, state.router.annotate(dec).as_dict())
     except NoEligibleDeployment as e:
-        return _json(200, e.decision.as_dict())
+        return _json(200, state.router.annotate(e.decision).as_dict())
 
 
 async def admin_refresh(request: Request) -> Response:

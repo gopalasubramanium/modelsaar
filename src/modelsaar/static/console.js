@@ -355,6 +355,12 @@
     if (!rows.length) return null;
     return table('Imported research trial counts per candidate', [{ label: 'Deployment' }, { label: 'Usable for ranking' }, { label: 'Trials', num: true }, { label: 'Fresh search executed' }, { label: 'Checked claims supported' }, { label: 'Joint score' }, { label: 'Age at this request' }], rows, { stack: true });
   }
+  // Required capabilities with the kind of evidence behind each value; "not recorded" for older records.
+  function capsText(c) {
+    if (!c || typeof c === 'string') return c || 'not recorded';
+    const e = Object.entries(c);
+    return e.length ? e.map(([k, x]) => k + ' ' + x.value + ' (' + x.evidence + ')').join(', ') : 'none required';
+  }
   function candidateCard(v, chosen) {
     const q = v.quality;
     const head = el('h3', {}, [el('code', { text: v.deployment }), chosen ? pill('chosen', 'info') : el('span', { class: 'tag', text: 'ranked ' + v.rank }), v.score !== null ? el('span', { class: 'muted small', text: 'score ' + fmtNum(v.score, 3) }) : null]);
@@ -367,6 +373,7 @@
     const te = v.time_estimate;
     if (te) body.push(el('p', {}, [kindBadge('estimate'), ' Time to answer ~' + fmtMs(te.eta_ms) + ': wait ' + fmtMs(te.expected_wait_ms) + (te.load_ms ? ', load ' + fmtMs(te.load_ms) : '') + ', service ' + fmtMs(te.service_ms) + (te.queue ? ' (' + te.queue + ')' : ''), el('span', { class: 'sub-line', text: te.basis })]));
     const det = el('details', {}, [el('summary', { text: 'Operational estimates and notes' }), estimatesTable(v), v.notes.length ? list(v.notes) : null, q.evidence ? el('p', { class: 'muted small' }, ['Recorded evidence label: ', el('code', { text: q.evidence })]) : null]);
+    if (v.locality !== undefined) det.append(el('p', { class: 'muted small', text: 'Locality: ' + v.locality + '. Required capabilities: ' + capsText(v.capabilities) + '.' }));
     body.push(det);
     return el('div', { class: 'cand' + (chosen ? ' chosen' : '') }, body);
   }
@@ -415,11 +422,21 @@
     else root.append(el('p', { class: 'muted', text: x.chosen ? 'No other deployment qualified.' : 'No deployment qualified.' }));
 
     root.append(el('h3', { text: 'Not eligible (' + x.excluded.length + ')' }));
-    if (x.excluded.length) root.append(table('Deployments that did not qualify, with the reasons', [{ label: 'Deployment' }, { label: 'Why it could not take this request' }], x.excluded.map((e) => [el('code', { text: e.deployment }), list(e.reasons)]), { stack: true }));
+    if (x.excluded.length) root.append(table('Deployments that did not qualify, with the reasons and remedies', [{ label: 'Deployment' }, { label: 'Why it could not take this request' }, { label: 'What would help' }, { label: 'Locality' }, { label: 'Required capabilities (evidence)' }],
+      x.excluded.map((e) => [el('code', { text: e.deployment }), list(e.reasons), typeof e.remedies === 'string' ? e.remedies : (e.remedies.length ? list(e.remedies) : 'no deployment-specific remedy'), e.locality, capsText(e.capabilities)]), { stack: true }));
     else root.append(el('p', { class: 'muted', text: 'Every known deployment passed the hard requirements, or none were recorded as excluded.' }));
     if (x.remedies.length) root.append(el('p', { text: 'What would make more deployments eligible:' }), list(x.remedies));
 
-    if (x.continuity.length) root.append(el('h3', { text: 'Pins, moves and failures' }), list(x.continuity));
+    root.append(el('h3', { text: 'Pins, moves and failures' }));
+    const pn = x.pinning || {}, pr = pn.pin_reason;
+    root.append(kv([
+      ['Failover to another model', pn.failover_allowed === true ? 'allowed' : pn.failover_allowed === false ? 'not allowed' : String(pn.failover_allowed)],
+      ['Failover note', pn.failover_note || null],
+      ['Pinned because', pr ? ((pn.reasons && pn.reasons[pr]) ? pr.replace(/_/g, ' ') + ': ' + pn.reasons[pr] : pr) : null],
+      ['Pinned to', pn.pinned_deployment ? el('code', { text: pn.pinned_deployment }) : null],
+      ['Locality mode', x.locality ? x.locality.mode : null],
+    ]));
+    if (x.continuity.length) root.append(list(x.continuity));
 
     root.append(el('h3', { text: 'What happened' }));
     const m = hp.measured || {};
@@ -435,7 +452,8 @@
     if (hp.budget && Object.keys(hp.budget).length) root.append(el('p', {}, ['Time budget: ', el('code', { text: JSON.stringify(hp.budget) })]));
 
     if (x.recorded_reasons.length) root.append(el('details', {}, [el('summary', { text: 'Reasons as the gateway recorded them' }), list(x.recorded_reasons)]));
-    root.append(el('details', {}, [el('summary', { text: 'What the labels mean' }), kv(Object.entries(x.legend).map(([k, v]) => [kindBadge(k), v]))]));
+    root.append(el('details', {}, [el('summary', { text: 'What the labels mean' }), kv(Object.entries(x.legend).map(([k, v]) => [kindBadge(k), v])),
+      x.capability_evidence ? el('p', { text: 'Evidence behind a capability value:' }) : null, x.capability_evidence ? kv(Object.entries(x.capability_evidence)) : null]));
     root.append(el('details', {}, [el('summary', { text: 'Raw record (JSON)' }), el('p', { class: 'muted small', text: x.privacy + (x.config_hash ? ' Decided under configuration ' + x.config_hash + '.' : '') }), el('pre', { tabindex: '0', text: JSON.stringify(x.record, null, 2) })]));
     const h = $('#detail-h', root); if (h) h.focus();
   }
