@@ -1,0 +1,27 @@
+# ModelSaar Homebrew formula: TEMPLATE, UNPUBLISHED (packaging/homebrew/README.md).
+# Rendered by scripts/render_homebrew.py for ModelSaar @VERSION@. It is in no tap, and `brew audit`,
+# `brew install` and `brew test` have not been run against it.
+class Modelsaar < Formula
+  include Language::Python::Virtualenv
+
+  desc "Routing gateway that picks a local AI model for each request"
+  homepage "https://modelsaar.com"
+  # Homebrew takes the formula version from this file name: modelsaar-@VERSION@.tar.gz.
+  url "@SDIST_URL@"
+  sha256 "@SDIST_SHA256@"
+  license "Apache-2.0"
+
+  depends_on "rust" => :build # pydantic-core is built from source
+  depends_on "libyaml"
+  depends_on "@PYTHON_FORMULA@"
+
+@RESOURCES@
+
+  def install
+    virtualenv_install_with_resources
+  end
+
+  test do
+    assert_equal "modelsaar #{version}", shell_output("#{bin}/modelsaar --version").strip
+  end
+end

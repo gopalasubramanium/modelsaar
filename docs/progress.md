@@ -459,6 +459,60 @@ Compact state so another session can continue without repeating finished work.
   * No GX10 or remote activity; network only on loopback; no install, push or publication. The six untracked
     user `.DS_Store` files (root, `.github/`, `docs/`, `site/`, `src/`, `tests/`) were left untouched and are not
     part of the change.
+* **WO 1.10 implemented; committed locally on feat/phase-1-triage; unpublished; not pushed, no remote writes.**
+  Attempt 1 of 3.
+  * New files:
+    * `packaging/homebrew/modelsaar.rb.template`
+    * `packaging/homebrew/README.md`
+    * `scripts/render_homebrew.py`
+    * `tests/test_packaging_templates.py`
+  * `site/facts.py` `TEST_COUNTS.total` 1010 → 1047, from collection.
+  * Template: Homebrew's Python virtualenv pattern, with one `resource` block per dependency,
+    `virtualenv_install_with_resources`, and a `test do` that asserts `modelsaar --version` prints
+    `modelsaar <version>`. The sdist URL is the versioned PyPI source URL. `@VERSION@` appears only in comments;
+    there is no `version` line. The default Python is `python@3.12`, as in `install.sh`.
+  * Renderer, `scripts/render_homebrew.py`:
+    * Requires `--version`, `--sdist-sha256` (64 lowercase hex) and `--resources`.
+    * `--version` must be `MAJOR.MINOR.PATCH` and equal the `[project]` version in `pyproject.toml`, which is read
+      without tomllib so Python 3.10 works.
+    * Validates the resource entries: exactly name, url and sha256; distribution names; no duplicates; not
+      `modelsaar` itself.
+    * Validates the sdist and resource URLs: https only, safe inside a Ruby string, and no `@`, so no
+      credential-bearing user-info can enter the formula. The refusal does not echo the URL. Percent-encoding
+      such as `%40` stays accepted.
+    * Validates the sdist file name, and the local sdist's checksum when `--sdist` is given. `--python` must be
+      `python@3.10` to `python@3.13`.
+    * Fails closed on a missing or leftover placeholder. Writes to stdout or `--out`.
+    * Standard library only; no network.
+  * Tests (37 cases, fixture-only, no network or brew):
+    * The version comes from pyproject and equals `modelsaar.__version__`.
+    * No placeholders are left.
+    * Resources are rendered sorted, with their checksums.
+    * The `test do` block.
+    * stdout and `--out` give the same formula.
+    * Malformed input is refused, including missing required arguments (`--version` among them).
+    * Template drift.
+    * The renderer imports only the standard library.
+    * The five core dependencies are unchanged.
+    * The URL guard, added after review: the user-info refusals for an sdist URL and for resource URLs (three
+      cases), and the `%40` acceptance case.
+  * Validation (after the final `--version` change):
+    * `pytest -rs tests/test_packaging_templates.py`: **37 passed**.
+    * `ruff check src tests` and `ruff check scripts/render_homebrew.py`: passed.
+    * `ruff format --check` on the renderer and the test file: passed.
+    * Collection: 1047. `test_the_site_test_count_is_what_pytest_collects`: passed.
+    * `pytest -rs`: **1015 passed, 32 skipped** (1047 collected) in 386.11s. The 32 skips are the baseline.
+    * `git diff --check`: clean.
+  * Independent post-final-change validation (user's run): 37 focused tests passed; Ruff and format passed; no
+    trailing whitespace.
+  * **NOT RUN:**
+    * `brew audit`, `brew install`, `brew test` and `brew update-python-resources`: no tap and no network.
+    * `site/build.py` and `site/check_site.py`: `markdown` is not installed.
+  * The resource pins and the formula's Homebrew conventions (`rust`, `libyaml`, the Python formula) need a
+    maintainer's review before any submission. The README labels the template unpublished and not a supported
+    install method.
+  * No dependency changes; no GX10, remote, tap or publication activity. The six untracked user `.DS_Store` files
+    were left untouched.
 
 ## State (2026-12-06, baseline before the five-phase plan)
 
