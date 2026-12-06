@@ -6,6 +6,93 @@ Compact state so another session can continue without repeating finished work.
 
 * Branch `feat/phase-2-eval`, created from the Phase 1 tip `2c7c15e` ("Document Phase 1 onboarding changes and
   record the phase"). No other branch was created or changed. Not pushed.
+* **WO 2.3 complete.** It passed independent review and was committed locally on feat/phase-2-eval as "Add
+  coding-with-tools evaluation tasks with pinned follow-ups". Not pushed, no remote writes. Attempt 1 of 3.
+  coding_with_tools tasks and the two-request follow-up path.
+  * Approved scope (orchestrator clarification after the read-only audit; recorded in
+    `docs/work-orders/phase-2-eval.md`):
+    * 60 tasks in six families of 10: 20 single tool calls, 20 two-turn follow-ups, 20 `code_exec`; three
+      families wholly calib, three wholly test; categories `agent` and `coding`; `max_output_tokens` 512 only;
+    * `messages`/`tools`/`expected` describe turn 1; an additive, strictly validated `follow_up`
+      {`tool_result`, `expected`} describes turn 2;
+    * `score()` and `SCORER_VERSION` unchanged; continuity is checked in the harness.
+  * `scripts/gen_suite2.py`: new families, per-family seeds; the two WO 2.2 files are byte-identical.
+    * `suite2-general_chat.jsonl` SHA-256 `f4a1959d5863af0d79e1bfe4298eb825f8ed81ad591339774cabb70e846d2f55`
+      (unchanged).
+    * `suite2-strict_json.jsonl` SHA-256 `9535161be2ba076ffb5f4e8a3b416bad91ca409e27c994dee3b5323bff39d7a7`
+      (unchanged).
+    * New `suite2-coding_with_tools.jsonl`: 60 tasks, SHA-256
+      `13383586acb96d1a55363160a456e89d272da4aaaf605572b16e80fe7164643f`. Calib families: `ct-shell-call`,
+      `ct-read-followup`, `ct-code-func`. Test families: `ct-search-call`, `ct-grep-followup`,
+      `ct-code-transform`. No tool-call ids appear in the fixture.
+  * `src/modelsaar/evaluation/harness.py` (multi-turn orchestration and checkpoint identity only):
+    * turn 1 is a real request; its tool call is scored; the harness appends the actual assistant tool call and
+      a tool message carrying the actual call id plus `tool_result`, then sends turn 2;
+    * `rec["turn2"]` records status, deployment, request id, latency and fingerprint; a different deployment
+      (`continuity` "moved") or a non-200 turn 2 fails the task; no affinity is invented from fixture ids;
+    * resume checks the fingerprint of both turns; `task_identity` covers `follow_up`;
+    * details stored for suite 2 tool tasks are value-free (review correction, below).
+  * `tests/test_suite2_schema.py`: additive `tools` and `follow_up` validation and fixture tests.
+    `tests/test_suite2_generation.py`: three generated files; new exact-hash test for the two WO 2.2 files.
+  * New `tests/test_suite2_coding_with_tools.py` (22 tests):
+    * data mix, tool schemas, gold and malformed tool calls through the real `score()`;
+    * `code_exec` through an injected trusted-record runner (no host execution); with no sandbox the 20 tasks
+      count as skipped (`summarize`: n 21, skipped 20), never passed;
+    * all 20 follow-ups through `EvalRun` and the fake gateway: the turn-2 decision has
+      `failover_allowed` False, `pin_reason` `tool_round_trip`, and both turns on the same deployment;
+    * negative controls: an invented call id is not pinned; a disabled turn-1 deployment gives HTTP 422
+      `affinity_broken` and a failed task; moved, refused and invalid turn-1 paths fail;
+    * resume of both turns; a `run_simulated` subset; HTTP 422 for all 40 tool tasks when tools are
+      unsupported;
+    * privacy: for all 40 tool tasks, no prompt, `tool_result`, `args_contains` value or answer text in
+      decision records, checkpoints or captured logs.
+  * Review corrections within attempt 1:
+    * `docs/evaluation-suite2.md`: the budget paragraph now says the harness still sends `max_tokens` 400 on
+      both turns and WO 2.3 changed it only to run two-turn tool tasks; the statement that the CLI does not
+      load suite 2 is unchanged.
+    * The `tool_call` scorer's detail names `args_contains` values. Without changing `scoring.py`, the harness
+      now stores a value-free reason ("tool call bash: arguments lack the expected content", "final answer:
+      incorrect") for single and two-turn suite 2 tool tasks. Mutation check: with the sanitizer disabled by a
+      scratch pytest plugin, both new privacy tests failed.
+  * `site/facts.py` `TEST_COUNTS.total` 1190 -> 1234, from collection. `PLAN.md`: header and §8 Phase 2 row.
+  * Validation (Claude's run, after the review corrections and before the hash-pin update):
+    * `python scripts/gen_suite2.py --check`: exit 0, the three SHA-256 values above.
+    * `pytest -rs -k 'suite2 and (tool or code)'`: **44 passed**, 1190 deselected.
+    * `tests/test_suite2_coding_with_tools.py`: **22 passed**.
+    * Ruff on `src tests` and `scripts/gen_suite2.py`: clean.
+    * Collection: 1234; the site test-count check passed.
+    * `pytest -rs -p no:cacheprovider`: **1 failed, 1201 passed, 32 skipped** in 384.61s, exit 1 (the hash pin
+      below). The skips are the baseline: 19 Playwright, 7 isolation, 6 ONNX.
+  * Hash-pin blocker, resolved by the orchestrator as Option A:
+    * `tests/test_judge.py::test_the_evaluation_harness_and_scorer_are_not_modified` pinned the SHA-256 of
+      `harness.py` to `eca0a0f01a8807a4b55e9d2dc8a4a4be40624ab0b7c94a208c591f39a41b47d2` (the value at
+      `251dd0a`), so the approved harness change failed it (full run: 1 failed, 1201 passed, 32 skipped in
+      384.61s, exit 1).
+    * `tests/test_judge.py` was added to the WO 2.3 allowed files for this update only. The test keeps exact
+      full-file hashes: `scoring.py` stays at `a06604e8236096899d6d45e164427592aa31d07737f51de8da7ae8d7ce000073`;
+      `harness.py` now pins the reviewed value
+      `cf34d1fdcac865c6934ce03a6f63a350feba7b66b31daa62222b24d8a810f14e`. Renamed to
+      `test_the_judge_leaves_scoring_unchanged_and_the_harness_is_the_reviewed_wo_2_3_version`; its docstring
+      says the judge leaves the scoring rules unchanged and WO 2.3 adds the approved two-turn path. No
+      assertion was removed or loosened.
+  * Validation after the hash-pin update (Claude's run):
+    * The renamed test: **1 passed**; `tests/test_judge.py`: **4 passed**.
+    * `pytest -rs -k 'suite2 and (tool or code)'`: **44 passed**, 1190 deselected; the three suite 2 test files:
+      **140 passed**.
+    * Ruff on `src tests scripts/gen_suite2.py`: clean. Generator `--check`: exit 0, same three SHA-256 values.
+    * Collection: 1234; the site test-count check passed.
+    * `pytest -rs -p no:cacheprovider`: **1202 passed, 32 skipped** in 389.56s, exit 0. The skips are the
+      baseline: 19 Playwright, 7 isolation, 6 ONNX.
+    * `git diff --check`: clean.
+  * Independent validation (the validator's run, separate from Claude's run above):
+    * `pytest -rs -p no:cacheprovider`: **1202 passed, 32 skipped** in 389.30s, exit 0. The skips are the same
+      baseline: 19 Playwright, 7 isolation, 6 ONNX.
+  * Unchanged: `scoring.py`, routing, affinity, sandbox, `fakebackend.py`, `tasks.jsonl`, dependencies,
+    published reports.
+  * **NOT RUN:** the real-file count check (3 of 6 strata exist); running suite 2 through `modelsaar eval` (the
+    CLI still reads only `tasks.jsonl`); live or GX10 runs; `code_exec` in a real sandbox on this host (the
+    isolation tests stay skipped); site build and check (`markdown` absent); push, publish, Actions.
+  * Open: the WO 2.5 per-stratum budget question noted in the audit; the harness does not read budgets yet.
 * **WO 2.2 complete.** It passed independent review and was committed locally on feat/phase-2-eval as "Add
   general chat and strict JSON evaluation tasks". Not pushed, no remote writes. Attempt 1 of 3. General chat and
   strict JSON tasks.

@@ -106,11 +106,41 @@ Each order is limited to three attempts.
     tool-result turn) and `code_exec` tasks.
   * `code_exec` stays sandbox-or-skip.
   * Multi-turn tasks record the deployment of turn 1 and fail scoring if turn 2 runs elsewhere.
-* **Non-goals:** an unsandboxed execution path; changing sandbox backends.
+* **Scope clarification (orchestrator, after the read-only audit):** a recorded tool-result turn is only pinned
+  when the gateway saw the turn-1 tool call ids in a real response, so this order includes a real two-request
+  evaluation path:
+  * Dataset: 60 tasks in six 10-task families (20 single tool calls, 20 multi-turn follow-ups, 20 `code_exec`);
+    three families wholly calib, three wholly test; categories `agent` (tool tasks) and `coding` (`code_exec`);
+    `max_output_tokens: 512`; the generator's per-family seed pattern; the existing suite 2 files stay
+    byte-identical.
+  * Schema: a task's `messages`, `tools` and `expected` describe turn 1; an additive, strictly validated
+    `follow_up` object holds a fixed `tool_result` string and the final-turn `expected`.
+  * Harness (`evaluation/harness.py`): send turn 1 and record its deployment and request id; validate the turn-1
+    tool call; append the actual assistant tool call and a `tool` message with the actual call id and the
+    fixture's `tool_result`; send turn 2 and score it against `follow_up.expected`. Both deployments, request ids
+    and fingerprints are recorded. Turn 2 on a different deployment, or an HTTP 422 (such as
+    `affinity_broken`), fails the task even when the text scores. Continuity is checked in the harness;
+    `score()` and `SCORER_VERSION` are unchanged. Task identity and checkpoint/resume cover both turns without
+    breaking single-turn records. No affinity is fabricated from fixture ids.
+  * Allowed files: `scripts/gen_suite2.py`, the new fixture, `evaluation/harness.py` (multi-turn orchestration
+    and checkpoint identity only), `tests/test_suite2_schema.py`, `tests/test_suite2_generation.py`, a new
+    `tests/test_suite2_coding_with_tools.py`, `testing/fakebackend.py` only if strictly required (simulation
+    only), and the docs (`docs/evaluation-suite2.md`, this section, `docs/progress.md`, `PLAN.md`) plus
+    `site/facts.py`. No change to `scoring.py`, routing, affinity, sandbox, dependencies, `tasks.jsonl` or
+    published reports.
+  * Added by the orchestrator after the full gate (Option A): `tests/test_judge.py`, only to update the exact
+    full-file SHA-256 pin of `harness.py` to the reviewed WO 2.3 value and to rename and re-document that test.
+    The `scoring.py` pin stays at its unchanged value; no assertion is removed or loosened.
+* **Non-goals:** an unsandboxed execution path; changing sandbox backends; host execution of model or task code
+  in tests (positive `code_exec` checks use an injected runner that returns a trusted result record).
 * **Acceptance criteria:**
-  * A simulated-mode test shows a tool follow-up task is pinned (`failover_allowed=false` in its decision record).
+  * A simulated-mode test shows a tool follow-up task is pinned: the turn-2 decision record has
+    `failover_allowed=false` and `pin_reason=tool_round_trip`, and both actual deployment ids match. A negative
+    control shows the harness fails a task whose turn 2 lands elsewhere or gets a failed pin.
   * Skipped `code_exec` tasks are counted as skipped, never passed.
   * Local runs report the 7 isolation skips unchanged.
+  * With no tool-capable deployment a tool task gets HTTP 422 with blockers and remedies; tools are never dropped.
+  * No prompt, completion, tool-result text or argument values in decision, log or checkpoint records.
 * **Commands:**
   * `$V/bin/python scripts/gen_suite2.py --check`
   * `$V/bin/pytest -rs -k "suite2 and (tool or code)"`

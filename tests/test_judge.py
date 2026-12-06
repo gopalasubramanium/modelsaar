@@ -80,13 +80,16 @@ def test_unreliable_or_self_judging_runs_say_so(jfake):
         g.gw.stop()
 
 
-def test_the_evaluation_harness_and_scorer_are_not_modified():
-    """The judge is an addition next to the reviewed evaluator, not a change to it: both files are
-    byte-identical to main 6e3c2ea1 (their sha256 at that commit)."""
+def test_the_judge_leaves_scoring_unchanged_and_the_harness_is_the_reviewed_wo_2_3_version():
+    """The judge is an addition next to the reviewed evaluator, not a change to it: scoring.py is
+    byte-identical to main 6e3c2ea1 (its sha256 at that commit), so the scoring rules are unchanged.
+    harness.py is pinned to its reviewed WO 2.3 version, which adds the approved two-turn evaluation
+    path for tool follow-up tasks; any other change to either file must update this exact full-file hash
+    under review."""
     root = Path(ev.__file__).parent
     want = {
         "scoring.py": "a06604e8236096899d6d45e164427592aa31d07737f51de8da7ae8d7ce000073",
-        "harness.py": "eca0a0f01a8807a4b55e9d2dc8a4a4be40624ab0b7c94a208c591f39a41b47d2",
+        "harness.py": "cf34d1fdcac865c6934ce03a6f63a350feba7b66b31daa62222b24d8a810f14e",
     }
     for name, sha in want.items():
         assert hashlib.sha256((root / name).read_bytes()).hexdigest() == sha, name

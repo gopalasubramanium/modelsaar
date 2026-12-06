@@ -120,9 +120,42 @@ def _wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
 CHECKPOINT_FORMAT = 2  # records carry task_sha256 + conditions_key; format-1 records are never resumed
 
 
+# Suite 2 tool tasks record value-free scorer details: the tool_call scorer's own detail names the expected
+# argument substrings, and a final-turn detail quotes the answer's number; neither is kept (score() is unchanged).
+_TOOL_FAILURES = (
+    ("tool_calls is not a list", "tool_calls is not a list"),
+    ("has no id", "tool call has no id"),
+    ("arguments not JSON", "arguments are not JSON"),
+    ("arguments are not an object", "arguments are not a JSON object"),
+    ("missing required", "a required argument is missing"),
+    ("do not conform", "arguments do not conform to the tool's parameter schema"),
+    ("do not contain expected", "arguments lack the expected content"),
+    ("is not an object", "a tool call is not an object"),
+    ("expected tool call", "the expected tool was not called"),
+)
+
+
+def _value_free(task: dict[str, Any]) -> bool:
+    return "stratum" in task and bool(task.get("tools"))
+
+
+def _tool_detail(task: dict[str, Any], ok: bool | None, detail: str) -> str:
+    """A tool_call result without argument values or answer text."""
+    name = task["expected"].get("name")
+    if ok:
+        return f"tool call {name}: valid"
+    reason = next((text for key, text in _TOOL_FAILURES if key in detail), "rejected")
+    return f"tool call {name}: {reason}"
+
+
+def _final_detail(ok: bool | None) -> str:
+    return "final answer: correct" if ok else "final answer: incorrect"
+
+
 def task_identity(task: dict[str, Any]) -> str:
     """sha256 of the task content that determines a result: messages, expected (type, values,
-    harness, schema), tools, category/split. Ephemeral fields are not part of a task."""
+    harness, schema), tools, category/split and, for a two-turn task, ``follow_up`` (its tool result
+    and final-turn expectation). Ephemeral fields are not part of a task."""
     return hashlib.sha256(json.dumps(task, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
@@ -228,26 +261,32 @@ class EvalRun:
         if prev.get("conditions_key") != self._conditions_key(policy):
             self._reject("conditions_changed")
             return None
-        dep, fp = prev.get("deployment"), prev.get("fingerprint")
-        if dep:
-            if self.simulated:
-                # The simulated backend is deterministic by construction and is started on a fresh
-                # loopback port per run, so its endpoint (part of the fingerprint) differs every time;
-                # the deployment must still exist in this run.
-                if dep not in self.fingerprints:
-                    self._reject("deployment_not_eligible")
-                    return None
-                return prev
-            if dep not in self.fingerprints:
-                self._reject("deployment_not_eligible")
-                return None
-            if fp and self.fingerprints[dep] != fp:
-                self._reject("deployment_changed")
-                return None
-            if not fp:
-                self._reject("record_without_fingerprint")
+        # A two-turn record names a deployment per turn; each must still qualify (single-turn records have
+        # no "turn2" and are checked exactly as before).
+        turn2 = prev.get("turn2") if isinstance(prev.get("turn2"), dict) else {}
+        for dep, fp in ((prev.get("deployment"), prev.get("fingerprint")), (turn2.get("deployment"), turn2.get("fingerprint"))):
+            reason = self._deployment_unusable(dep, fp)
+            if reason:
+                self._reject(reason)
                 return None
         return prev
+
+    def _deployment_unusable(self, dep: str | None, fp: str | None) -> str | None:
+        """Why a recorded deployment cannot be resumed in this run, or None."""
+        if not dep:
+            return None
+        if dep not in self.fingerprints:
+            return "deployment_not_eligible"
+        if self.simulated:
+            # The simulated backend is deterministic by construction and is started on a fresh
+            # loopback port per run, so its endpoint (part of the fingerprint) differs every time;
+            # the deployment must still exist in this run.
+            return None
+        if fp and self.fingerprints[dep] != fp:
+            return "deployment_changed"
+        if not fp:
+            return "record_without_fingerprint"
+        return None
 
     def run_one(self, task: dict[str, Any], model: str, policy: str, enrich: Callable[[dict[str, Any]], None] | None = None) -> dict[str, Any]:
         prev = self._resumable(task, policy)
@@ -279,8 +318,12 @@ class EvalRun:
         }
         if rec["deployment"] and rec["deployment"] in self.fingerprints:
             rec["fingerprint"] = self.fingerprints[rec["deployment"]]
-        if r.status_code == 200:
+        if r.status_code == 200 and isinstance(task.get("follow_up"), dict):
+            self._follow_up(task, model, policy, r.json(), rec)
+        elif r.status_code == 200:
             ok, detail = score(task, r.json())
+            if _value_free(task) and task["expected"]["type"] == "tool_call":
+                detail = _tool_detail(task, ok, detail)
             rec["ok"], rec["detail"] = ok, detail
             if ok is None:
                 rec["skipped"] = True
@@ -295,6 +338,61 @@ class EvalRun:
         if enrich is not None:
             enrich(rec)
         return self._finish(self._bind(rec, task, policy))
+
+    def _follow_up(self, task: dict[str, Any], model: str, policy: str, resp1: dict[str, Any], rec: dict[str, Any]) -> None:
+        """Turn 2 of a two-turn tool task. Turn 1 must be a valid call of the expected tool; the actual call
+        (with the id the deployment issued, so the gateway pins the round trip itself) and a ``tool`` message
+        carrying the fixture's ``tool_result`` are appended and sent. The task passes only when turn 2 is
+        answered (HTTP 200) by the same deployment as turn 1 and the answer scores against
+        ``follow_up.expected``. Only ids, status, latency and value-free scorer details are recorded: no prompt,
+        tool result, argument value or answer text."""
+        ok1, detail1 = score(task, resp1)
+        if _value_free(task):
+            detail1 = _tool_detail(task, ok1, detail1)
+        if ok1 is not True:
+            rec["ok"], rec["detail"], rec["continuity"] = False, f"turn 1: {detail1}", "not_reached"
+            return
+        msg = resp1["choices"][0]["message"]
+        name = task["expected"]["name"]
+        call = next(c for c in msg.get("tool_calls") or [] if isinstance(c, dict) and (c.get("function") or {}).get("name") == name and isinstance(c.get("id"), str) and c["id"].strip())
+        messages = [
+            *json.loads(json.dumps(task["messages"])),
+            {"role": "assistant", "content": msg.get("content"), "tool_calls": [json.loads(json.dumps(call))]},
+            {"role": "tool", "tool_call_id": call["id"], "content": task["follow_up"]["tool_result"]},
+        ]
+        body = _request_body({**task, "messages": messages}, model, self.simulated)
+        t0 = time.monotonic()
+        try:
+            r = self.c.post("/v1/chat/completions", json=body)
+        except httpx.HTTPError as e:
+            rec["turn2"] = {"status": 0, "deployment": None, "request_id": None, "latency_ms": round((time.monotonic() - t0) * 1000, 1)}
+            rec["ok"], rec["detail"], rec["continuity"] = False, f"turn 1: {detail1}; turn 2: transport: {e}", "not_answered"
+            return
+        ms = (time.monotonic() - t0) * 1000
+        print(f"[eval] {policy:40s} {task['id']:12s} turn 2 HTTP {r.status_code} {ms/1000:6.1f}s", file=sys.stderr, flush=True)
+        dep2 = r.headers.get("x-modelsaar-deployment")
+        turn2: dict[str, Any] = {"status": r.status_code, "deployment": dep2, "request_id": r.headers.get("x-modelsaar-request-id"), "latency_ms": round(ms, 1)}
+        if dep2 and dep2 in self.fingerprints:
+            turn2["fingerprint"] = self.fingerprints[dep2]
+        rec["turn2"] = turn2
+        if r.status_code != 200:
+            try:
+                err = r.json().get("error", {})
+                why = f"HTTP {r.status_code}: {err.get('code')}: {str(err.get('message'))[:160]}"
+            except Exception:
+                why = f"HTTP {r.status_code}"
+            rec["ok"], rec["detail"], rec["continuity"] = False, f"turn 1: {detail1}; turn 2: {why}", "not_answered"
+            return
+        if dep2 != rec.get("deployment"):
+            rec["ok"], rec["continuity"] = False, "moved"
+            rec["detail"] = f"turn 1: {detail1}; turn 2 ran on {dep2}, not on the turn-1 deployment {rec.get('deployment')}"
+            return
+        ok2, detail2 = score({**task, "expected": task["follow_up"]["expected"]}, r.json())
+        if _value_free(task):
+            detail2 = _final_detail(ok2)
+        rec["ok"], rec["detail"], rec["continuity"] = ok2, f"turn 1: {detail1}; turn 2: {detail2}", "same"
+        if ok2 is None:
+            rec["skipped"] = True
 
     def _bind(self, rec: dict[str, Any], task: dict[str, Any], policy: str) -> dict[str, Any]:
         """Attach the experiment identity a later --resume must match."""

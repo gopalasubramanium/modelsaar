@@ -28,6 +28,11 @@ SPLITS = ("calib", "test")
 SCORERS = ("nonempty", "contains", "contains_any", "number", "json_schema", "tool_call", "code_exec")
 REQUIRED = ("id", "stratum", "template_family", "split", "category", "messages", "budget", "expected")
 BUDGET_KEYS = ("max_output_tokens", "max_input_tokens")
+# WO 2.3: a two-turn tool task's final turn is scored on text; tool schemas use what _basic_schema_check enforces.
+FOLLOW_UP_KEYS = {"tool_result", "expected"}
+FOLLOW_UP_SCORERS = ("contains", "contains_any", "number")
+SCHEMA_KEYWORDS = {"type", "properties", "required", "additionalProperties", "items"}
+SCHEMA_TYPES = {"object", "array", "string", "integer", "number", "boolean"}
 MIN_PER_STRATUM = 50
 MIN_TOTAL = 300
 FILE_NAME = re.compile(r"suite2-(.+)\.jsonl")
@@ -109,6 +114,75 @@ def record_errors(where: str, rec: dict[str, Any], stratum_of_file: str) -> list
         kind = expected.get("type") if isinstance(expected, dict) else None
         if kind not in SCORERS:
             errors.append(f"{where}: unknown scorer {kind!r}")
+    errors.extend(_tool_errors(where, rec))
+    errors.extend(_follow_up_errors(where, rec))
+    return errors
+
+
+def _schema_supported(schema: Any) -> bool:
+    """Only keywords and types the scorer's schema check enforces, recursively."""
+    if not isinstance(schema, dict) or not set(schema) <= SCHEMA_KEYWORDS or schema.get("type") not in SCHEMA_TYPES:
+        return False
+    props = schema.get("properties", {})
+    if not isinstance(props, dict) or not all(_schema_supported(s) for s in props.values()):
+        return False
+    required = schema.get("required", [])
+    if not isinstance(required, list) or not set(required) <= set(props):
+        return False
+    return "items" not in schema or _schema_supported(schema["items"])
+
+
+def _tool_errors(where: str, rec: dict[str, Any]) -> list[str]:
+    """WO 2.3: when a task declares ``tools``, each is a function tool whose parameters are a supported object
+    schema, and a ``tool_call`` expectation names one of them with ``args_contains`` over required parameters."""
+    if "tools" not in rec:
+        return []
+    tools = rec["tools"]
+    if not isinstance(tools, list) or not tools:
+        return [f"{where}: tools must be a non-empty list of function tools"]
+    errors: list[str] = []
+    params: dict[str, dict[str, Any]] = {}
+    for i, tool in enumerate(tools):
+        fn = tool.get("function") if isinstance(tool, dict) else None
+        if not (isinstance(tool, dict) and tool.get("type") == "function" and isinstance(fn, dict) and _nonempty_str(fn.get("name"))):
+            errors.append(f"{where}: tool {i} must be a function tool with a non-empty name")
+            continue
+        schema = fn.get("parameters")
+        if not (_schema_supported(schema) and schema.get("type") == "object"):
+            errors.append(f"{where}: tool {fn['name']!r} parameters must be an object schema using only supported keywords")
+            continue
+        params[fn["name"]] = schema
+    expected = rec.get("expected")
+    if isinstance(expected, dict) and expected.get("type") == "tool_call" and not errors:
+        name = expected.get("name")
+        if name not in params:
+            errors.append(f"{where}: tool_call names {name!r}, which is not one of the task's tools")
+        else:
+            required = params[name].get("required", [])
+            args_contains = expected.get("args_contains") or {}
+            for key in sorted(args_contains) if isinstance(args_contains, dict) else []:
+                if key not in required:
+                    errors.append(f"{where}: args_contains key {key!r} is not a required parameter of {name}")
+    return errors
+
+
+def _follow_up_errors(where: str, rec: dict[str, Any]) -> list[str]:
+    """WO 2.3: the optional ``follow_up`` of a two-turn tool task."""
+    if "follow_up" not in rec:
+        return []
+    follow = rec["follow_up"]
+    if not isinstance(follow, dict) or set(follow) != FOLLOW_UP_KEYS:
+        return [f"{where}: follow_up must be an object with exactly tool_result and expected"]
+    errors: list[str] = []
+    expected = rec.get("expected")
+    if not (isinstance(expected, dict) and expected.get("type") == "tool_call" and "tools" in rec):
+        errors.append(f"{where}: follow_up needs a tool_call task with tools")
+    if not _nonempty_str(follow["tool_result"]):
+        errors.append(f"{where}: follow_up tool_result must be a non-empty string")
+    final = follow["expected"]
+    kind = final.get("type") if isinstance(final, dict) else None
+    if kind not in FOLLOW_UP_SCORERS:
+        errors.append(f"{where}: follow_up scorer must be one of {', '.join(FOLLOW_UP_SCORERS)}, not {kind!r}")
     return errors
 
 
@@ -395,6 +469,107 @@ def test_a_missing_stratum_fails_the_count_rule_and_the_total() -> None:
     assert count_errors(counts) == [
         "stratum research has 0 tasks, fewer than 50",
         "the suite has 275 tasks, fewer than 300",
+    ]
+
+
+# ---------------------------------------------------------------------------------------------------- tools and follow_up (WO 2.3)
+
+CT = "suite2-coding_with_tools.jsonl:1"
+READ_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "read_file",
+        "description": "Read a file",
+        "parameters": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"], "additionalProperties": False},
+    },
+}
+
+
+def _tool_task(**overrides: Any) -> dict[str, Any]:
+    task = _task(
+        id="s2-ct-read-01",
+        stratum="coding_with_tools",
+        template_family="ct-read",
+        category="agent",
+        tools=[copy.deepcopy(READ_TOOL)],
+        expected={"type": "tool_call", "name": "read_file", "args_contains": {"path": "README"}},
+        follow_up={"tool_result": "one\ntwo", "expected": {"type": "number", "value": 2}},
+    )
+    task.update(overrides)
+    return task
+
+
+def _ct(task: dict[str, Any]) -> list[str]:
+    return validate_files({"suite2-coding_with_tools.jsonl": _jsonl(task)})
+
+
+def test_a_valid_two_turn_tool_task_and_a_single_tool_call_are_accepted() -> None:
+    single = _tool_task(id="s2-ct-read-02")
+    del single["follow_up"]
+    assert validate_files({"suite2-coding_with_tools.jsonl": _jsonl(_tool_task(), single)}) == []
+
+
+@pytest.mark.parametrize(
+    ("follow_up", "message"),
+    [
+        ("two", "follow_up must be an object with exactly tool_result and expected"),
+        ({"tool_result": "x"}, "follow_up must be an object with exactly tool_result and expected"),
+        ({"tool_result": "x", "expected": {"type": "number", "value": 1}, "tool_call_id": "call_1"},
+         "follow_up must be an object with exactly tool_result and expected"),
+        ({"tool_result": "", "expected": {"type": "number", "value": 1}}, "follow_up tool_result must be a non-empty string"),
+        ({"tool_result": ["x"], "expected": {"type": "number", "value": 1}}, "follow_up tool_result must be a non-empty string"),
+        ({"tool_result": "x", "expected": {"type": "code_exec"}}, "follow_up scorer must be one of contains, contains_any, number, not 'code_exec'"),
+        ({"tool_result": "x", "expected": {"type": "tool_call"}}, "follow_up scorer must be one of contains, contains_any, number, not 'tool_call'"),
+        ({"tool_result": "x", "expected": "number"}, "follow_up scorer must be one of contains, contains_any, number, not None"),
+    ],
+)  # fmt: skip
+def test_a_malformed_follow_up_is_refused(follow_up: Any, message: str) -> None:
+    assert _ct(_tool_task(follow_up=follow_up)) == [f"{CT}: {message}"]
+
+
+def test_a_follow_up_without_a_tool_call_task_with_tools_is_refused() -> None:
+    no_tools = _tool_task()
+    del no_tools["tools"]
+    assert _ct(no_tools) == [f"{CT}: follow_up needs a tool_call task with tools"]
+    assert _ct(_tool_task(expected={"type": "nonempty"})) == [f"{CT}: follow_up needs a tool_call task with tools"]
+
+
+@pytest.mark.parametrize(
+    ("tools", "message"),
+    [
+        ([], "tools must be a non-empty list of function tools"),
+        ("read_file", "tools must be a non-empty list of function tools"),
+        ([{"type": "web_search"}], "tool 0 must be a function tool with a non-empty name"),
+        ([{"type": "function", "function": {"name": ""}}], "tool 0 must be a function tool with a non-empty name"),
+    ],
+)
+def test_a_malformed_tool_list_is_refused(tools: Any, message: str) -> None:
+    assert _ct(_tool_task(tools=tools)) == [f"{CT}: {message}"]
+
+
+@pytest.mark.parametrize(
+    "parameters",
+    [
+        {"type": "object", "properties": {"path": {"type": "string", "pattern": "^R"}}, "required": ["path"]},
+        {"type": "object", "properties": {"path": {"type": "string", "enum": ["a"]}}, "required": ["path"]},
+        {"type": "object", "properties": {"path": {"type": "uri"}}, "required": ["path"]},
+        {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path", "mode"]},
+        {"type": "array", "items": {"type": "string"}},
+        None,
+    ],
+)
+def test_tool_parameters_outside_the_scorer_schema_check_are_refused(parameters: Any) -> None:
+    tool = copy.deepcopy(READ_TOOL)
+    tool["function"]["parameters"] = parameters
+    assert _ct(_tool_task(tools=[tool])) == [f"{CT}: tool 'read_file' parameters must be an object schema using only supported keywords"]
+
+
+def test_a_tool_call_naming_an_undeclared_tool_or_a_non_required_argument_is_refused() -> None:
+    assert _ct(_tool_task(expected={"type": "tool_call", "name": "bash"})) == [
+        f"{CT}: tool_call names 'bash', which is not one of the task's tools"
+    ]
+    assert _ct(_tool_task(expected={"type": "tool_call", "name": "read_file", "args_contains": {"mode": "r"}})) == [
+        f"{CT}: args_contains key 'mode' is not a required parameter of read_file"
     ]
 
 
