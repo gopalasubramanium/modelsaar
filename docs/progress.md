@@ -71,8 +71,14 @@ Compact state so another session can continue without repeating finished work.
       M30L, M32L–M34L, M49 and M55L.
     * Broader coverage of unchanged sentences: WO 1.4 tagged every factual sentence it changed and every API and
       platform mention, but not every sentence on the site.
-* **WO 1.5 attempt 1: independently validated, not yet committed.** Strict locality, audited end to end. The
-  path → enforcing code → test table is in `docs/privacy.md` ("Outbound paths under `local_only`").
+* **WO 1.5 complete.** Strict locality, audited end to end. It was completed in attempt 1 and passed
+  independent review. It was committed locally on `feat/phase-1-triage` in four commits. Not pushed; there are
+  no remote writes.
+  * `e59e952` Prove local-only mode on every outbound path
+  * `f02bc86` Refuse remote HTTP tools in local-only mode
+  * `f8cdbb3` Block model pulls on remote backends in local-only mode
+  * `2d471ab` Skip remote backend contact in local-only mode
+  * The path → enforcing code → test table is in `docs/privacy.md` ("Outbound paths under `local_only`").
   * New tests: `tests/test_locality_paths.py`, 19 test functions (25 with parameters). The control-plane tests
     observe every outbound HTTP request of the gateway process and refuse non-loopback destinations, so nothing
     reached a real network. Fixture evidence only.
