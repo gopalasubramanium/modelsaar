@@ -583,6 +583,57 @@ Compact state so another session can continue without repeating finished work.
   * No dependency, installation-doc, site or workflow changes; no GX10, remote or publication activity. The seven
     untracked user `.DS_Store` files (root, `.github/`, `docs/`, `packaging/`, `site/`, `src/`, `tests/`) were
     left untouched.
+* **WO 1.12 complete; independently validated; committed locally on feat/phase-1-triage as "Draft a GitHub
+  Release with checksums for stable tags"; not pushed, no remote writes.** Attempt 1 of 3.
+  * Approved decisions:
+    1. The existing jobs' byte identity is proven by recorded SHA-256 digests of each job's text block at
+       `b5fa190`, so CI needs no git history and nothing skips.
+    2. Only the `release.yml` header comment and `docs/release.md` step 5 describe the new job.
+    3. The title is `ModelSaar X.Y.Z`, from `GITHUB_REF_NAME`.
+    4. Checkout uses `persist-credentials: false`; `GH_TOKEN` is set only in the `gh` step's `env`.
+    5. Relative links in the notes stay as they are and need fixing during the draft review.
+  * `.github/workflows/release.yml`: a new job, `github-release`, appended after `image-manifest`.
+    * `needs: build`, the stable guard `${{ !contains(github.ref_name, '-') }}`, `ubuntu-latest`, and
+      `permissions: contents: write` only.
+    * Checkout and download-artifact use the same SHA pins and version comments as the existing jobs. It
+      downloads the `dist` artifact into `dist/`.
+    * `sha256sum dist/* > SHA256SUMS` at the repository root.
+    * The notes file `docs/releases/${GITHUB_REF_NAME}.md` must exist before
+      `gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "ModelSaar ${GITHUB_REF_NAME#v}"
+      --notes-file "$NOTES" dist/* SHA256SUMS` runs.
+    * A release that already exists for the tag makes the job fail; nothing is overwritten.
+    * The `build`, `pypi`, `image` and `image-manifest` jobs, and the workflow-level `on` and `permissions`,
+      are unchanged. Only the header comment gained the new job's description.
+  * `docs/release.md`: step 5 describes the automatic draft release, its review, the fail-closed behaviour
+    when a release already exists, and NOT RUN.
+  * `tests/test_workflows.py`: 10 new tests; the docstring now names `release.yml`. They check:
+    * the job order;
+    * the four existing jobs' digests and line counts against `b5fa190`;
+    * the unchanged `on` and `permissions`, and the guard on every job;
+    * the new job's keys, `needs`, guard, runner and permissions;
+    * the action pins and version comments;
+    * the checkout credentials and the artifact name and path;
+    * the exact checksum command;
+    * the exact `gh` command and the token's scope;
+    * no publishing, pushing or editing commands, and no expressions inside scripts;
+    * that the current version's notes file exists.
+  * `site/facts.py` `TEST_COUNTS.total` 1082 → 1092, from collection.
+  * Validation:
+    * `pytest -rs tests/test_workflows.py`: **50 passed**.
+    * `ruff check src tests`: clean. `ruff format --check tests/test_workflows.py`: passed.
+    * Collection: 1092. `test_the_site_test_count_is_what_pytest_collects`: passed.
+    * Claude's full `pytest -rs`: **1060 passed, 32 skipped** in 384.16s. The 32 skips are the baseline.
+    * The four existing job blocks were also compared directly with `git show b5fa190:…`: equal. A
+      one-character change to any of them changes its digest.
+    * `git diff --check`: clean.
+  * Independent validation (user's run): full `pytest` **1060 passed, 32 skipped**.
+  * **NOT RUN:**
+    * the release workflow on GitHub, and GitHub Actions in general;
+    * a tag push, `gh release create`, and publishing a release;
+    * `actionlint`: not installed;
+    * `site/build.py` and `site/check_site.py`: `markdown` is not installed.
+  * No push, release, publication or GX10 activity. The seven untracked user `.DS_Store` files were left
+    untouched and are not part of the commit.
 
 ## State (2026-12-06, baseline before the five-phase plan)
 

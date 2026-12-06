@@ -5,6 +5,10 @@ name: release
 #     owner gopalasubramanium, repository modelsaar, workflow release.yml, environment pypi);
 #   * a multi-architecture container image (linux/amd64 + linux/arm64, each built and smoke-tested on a
 #     native runner) to GitHub Container Registry (ghcr.io/<owner>/modelsaar:<tag> and :latest).
+# It also creates a DRAFT GitHub Release (`github-release`): the built dist/ files plus SHA256SUMS, with the
+# notes from docs/releases/<tag>.md. A person reviews and publishes the draft; this workflow never publishes
+# it. A release that already exists for the tag (made by hand, for instance) makes that step fail, and
+# nothing is overwritten. This job has not been run (NOT RUN).
 # Nothing here runs on ordinary pushes; CI (ci.yml) must be green on the tagged commit.
 # Pre-release tags (vX.Y.Z-rc.N and any other tag with a "-" suffix) are GitHub-only release candidates
 # (docs/release.md, "GitHub-only pre-releases"): they never publish to PyPI or GHCR. They are excluded twice —
@@ -114,3 +118,32 @@ jobs:
           IMAGE=ghcr.io/${{ github.repository_owner }}/modelsaar
           docker buildx imagetools create -t "$IMAGE:${GITHUB_REF_NAME}" -t "$IMAGE:latest" "$IMAGE:${GITHUB_REF_NAME}-amd64" "$IMAGE:${GITHUB_REF_NAME}-arm64"
           docker buildx imagetools inspect "$IMAGE:${GITHUB_REF_NAME}"
+
+  # Drafts the GitHub Release for a stable tag: the built dist/ files plus SHA256SUMS, notes from
+  # docs/releases/<tag>.md. A person reviews and publishes the draft; nothing here publishes it.
+  github-release:
+    needs: build
+    if: ${{ !contains(github.ref_name, '-') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: dist
+          path: dist/
+      - name: Write SHA256SUMS for the downloaded artifacts
+        run: |
+          sha256sum dist/* > SHA256SUMS
+          cat SHA256SUMS
+      - name: Create a draft release with the notes for this tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NOTES="docs/releases/${GITHUB_REF_NAME}.md"
+          test -f "$NOTES" || { echo "missing $NOTES"; exit 1; }
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
+            --title "ModelSaar ${GITHUB_REF_NAME#v}" --notes-file "$NOTES" dist/* SHA256SUMS

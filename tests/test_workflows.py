@@ -6,6 +6,10 @@ The tag guard is executed, not just read: its script is taken from the workflow 
 runs it (``python -`` on stdin, the tag in ``GITHUB_REF_NAME``) against this repository and against fixture
 trees that carry a copy of the real ``site/facts.py``. The trigger glob is deliberately broad; the guard is
 the exact check, and the tests show the difference. Nothing here contacts GitHub or runs the workflow.
+
+The release workflow (.github/workflows/release.yml, WO 1.12): its `github-release` job only drafts a GitHub
+Release for a stable tag, and the four existing jobs are byte-identical to commit b5fa190 (recorded digests,
+so no git history is needed). Running the workflow on GitHub is NOT RUN.
 """
 
 from __future__ import annotations
@@ -351,3 +355,150 @@ def test_the_tag_guard_passes_for_this_repository_at_its_own_version_only():
         timeout=60,
     )
     assert nxt.returncode == 1 and "does not match the package version" in nxt.stdout, nxt.stdout
+
+
+# --------------------------------------------------------------------------- #
+# release.yml: the draft GitHub Release job (WO 1.12)
+# --------------------------------------------------------------------------- #
+RELEASE = WORKFLOWS / "release.yml"
+STABLE_GUARD = "${{ !contains(github.ref_name, '-') }}"
+# SHA-256 and line count of each existing job's exact text block in release.yml at commit b5fa190: from the
+# first line after the blank line that ends the previous block (a comment above the job belongs to it) to the
+# line before the next blank line, with one final newline. Computed offline from
+# `git show b5fa190:.github/workflows/release.yml`, so this test needs no git history and never skips.
+BASELINE_JOBS = {
+    "build": ("e4c4593190ffdd55a3cf3dc41ad9e6833800f297a76a801724855c0294df57b2", 30),
+    "pypi": ("1ca0292b641552751e0ed91c1995f06865cf7b55cf116043cc0cbbd06521a2a4", 15),
+    "image": ("df43fb878af785a95f051e134064818cd34bde1fb0bd722c952491610ba0c8d8", 30),
+    "image-manifest": ("1b533056dd4a8b56c485f9823f5aae922c31b13253fad93b91c3e48c53b16e14", 18),
+}
+GH_RELEASE_RUN = (
+    'NOTES="docs/releases/${GITHUB_REF_NAME}.md"\n'
+    'test -f "$NOTES" || { echo "missing $NOTES"; exit 1; }\n'
+    'gh release create "$GITHUB_REF_NAME" --draft --verify-tag \\\n'
+    '  --title "ModelSaar ${GITHUB_REF_NAME#v}" --notes-file "$NOTES" dist/* SHA256SUMS\n'
+)
+
+
+def _release_blocks() -> list[tuple[str, str]]:
+    """(job name, exact text block) for every job of release.yml, in file order."""
+    body = RELEASE.read_text(encoding="utf-8").split("\njobs:\n", 1)[1]
+    blocks = []
+    for chunk in body.split("\n\n"):
+        chunk = chunk.strip("\n") + "\n"
+        names = re.findall(r"^  ([a-z][a-z-]*):$", chunk, re.M)
+        assert len(names) == 1, f"one job per block: {chunk.splitlines()[0]}"
+        blocks.append((names[0], chunk))
+    return blocks
+
+
+def _gh_release() -> dict:
+    return _load(RELEASE)["jobs"]["github-release"]
+
+
+def test_release_has_the_four_existing_jobs_then_github_release():
+    order = ["build", "pypi", "image", "image-manifest", "github-release"]
+    assert list(_load(RELEASE)["jobs"]) == order
+    assert [name for name, _ in _release_blocks()] == order, "the new job is appended after the others"
+
+
+def test_the_existing_release_jobs_are_byte_identical_to_b5fa190():
+    blocks = dict(_release_blocks())
+    for name, (digest, lines) in BASELINE_JOBS.items():
+        block = blocks[name]
+        assert (hashlib.sha256(block.encode("utf-8")).hexdigest(), len(block.splitlines())) == (
+            digest,
+            lines,
+        ), f"{name} changed since b5fa190"
+
+
+def test_release_triggers_and_default_permissions_are_unchanged():
+    wf = _load(RELEASE)
+    assert _on(wf) == {"push": {"tags": ["v[0-9]+.[0-9]+.[0-9]+"]}}
+    assert wf["permissions"] == {"contents": "read"}
+    assert all(job["if"] == STABLE_GUARD for job in wf["jobs"].values()), (
+        "every job keeps the stable-tag guard"
+    )
+
+
+def test_github_release_needs_only_build_and_may_only_write_contents():
+    job = _gh_release()
+    assert set(job) == {"needs", "if", "runs-on", "permissions", "steps"}, "no environment, matrix or outputs"
+    assert job["needs"] == "build"
+    assert job["if"] == STABLE_GUARD
+    assert job["runs-on"] == "ubuntu-latest"
+    assert job["permissions"] == {"contents": "write"}
+
+
+def test_github_release_pins_its_actions_like_the_existing_jobs():
+    blocks = dict(_release_blocks())
+    lines = [m for line in blocks["github-release"].splitlines() if (m := PINNED_LINE.match(line))]
+    assert [m.group(1).split("@")[0] for m in lines] == ["actions/checkout", "actions/download-artifact"]
+    others = {
+        m.group(1) + m.group(2)
+        for name, block in blocks.items()
+        if name != "github-release"
+        for line in block.splitlines()
+        if (m := PINNED_LINE.match(line))
+    }
+    for m in lines:
+        assert SHA_PIN.fullmatch(m.group(1)) and VERSION_COMMENT.fullmatch(m.group(2)), m.group(0)
+        assert m.group(1) + m.group(2) in others, f"{m.group(1)} is the pin and version the existing jobs use"
+
+
+def test_github_release_checks_out_without_credentials_and_downloads_the_build_artifact():
+    steps = _gh_release()["steps"]
+    assert len(steps) == 4
+    assert steps[0]["uses"].startswith("actions/checkout@")
+    assert steps[0]["with"] == {"persist-credentials": False}, "no token is left in .git/config"
+    assert steps[1]["uses"].startswith("actions/download-artifact@")
+    assert steps[1]["with"] == {"name": "dist", "path": "dist/"}
+    upload = [s for s in _load(RELEASE)["jobs"]["build"]["steps"] if "upload-artifact" in s.get("uses", "")]
+    assert [s["with"] for s in upload] == [{"name": "dist", "path": "dist/"}], "the artifact build uploads"
+
+
+def test_github_release_writes_sha256sums_at_the_root_over_dist():
+    step = _gh_release()["steps"][2]
+    assert set(step) == {"name", "run"}
+    assert step["run"] == "sha256sum dist/* > SHA256SUMS\ncat SHA256SUMS\n", (
+        "entries read dist/<file>, so `sha256sum -c SHA256SUMS` works from the root; the file is outside "
+        "dist/, so it never hashes itself"
+    )
+
+
+def test_github_release_creates_only_a_draft_with_the_tag_notes():
+    step = _gh_release()["steps"][3]
+    assert set(step) == {"name", "env", "run"}
+    assert step["env"] == {"GH_TOKEN": "${{ github.token }}"}, "the token reaches the gh step only"
+    assert step["run"] == GH_RELEASE_RUN
+    run = step["run"]
+    assert run.index('test -f "$NOTES"') < run.index("gh release create"), "notes are checked before gh runs"
+    for arg in (
+        "--draft",
+        "--verify-tag",
+        '--notes-file "$NOTES"',
+        '--title "ModelSaar ${GITHUB_REF_NAME#v}"',
+    ):
+        assert arg in run, arg
+    assert all("env" not in s for s in _gh_release()["steps"][:3]), "no other step sees a token"
+
+
+def test_github_release_runs_no_publishing_or_pushing_command():
+    job = _gh_release()
+    structure = json.dumps(job)  # the parsed job, without comments
+    for forbidden in ("git push", "git tag", "gh release edit", "gh release upload", "gh release delete", "--latest",
+                      "--draft=false", "--prerelease", "publish", "id-token", "packages", "secrets.", "GITHUB_TOKEN",
+                      "write-all", "environment", "curl", "gh api"):  # fmt: skip
+        assert forbidden not in structure, forbidden
+    for step in job["steps"]:
+        assert "${{" not in step.get("run", ""), "no expression is expanded inside a shell script"
+    assert structure.count("${{") == 2, "only the job guard and the gh step's token are expressions"
+
+
+def test_the_release_notes_for_the_package_version_exist():
+    version = re.search(
+        r'^version\s*=\s*"([^"]+)"', (ROOT / "pyproject.toml").read_text(encoding="utf-8"), re.M
+    ).group(1)
+    assert (ROOT / "docs/releases" / f"v{version}.md").is_file(), "the current tag would find its notes"
+    names = sorted(p.name for p in (ROOT / "docs/releases").glob("*.md"))
+    assert names and all(re.fullmatch(r"v\d+\.\d+\.\d+\.md", n) for n in names), names
