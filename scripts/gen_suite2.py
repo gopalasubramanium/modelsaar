@@ -9,17 +9,24 @@ another. Each line is ``json.dumps(task, sort_keys=True, ensure_ascii=False)`` a
 fixed id order. All content is original and synthetic (Apache-2.0): names are invented combinations and email
 addresses use the reserved example.org and example.com domains only.
 
-Strata generated so far: ``general_chat`` and ``strict_json`` (WO 2.2), ``coding_with_tools`` (WO 2.3). Standard library only; nothing is
-fetched and no model is called.
+Strata generated so far: ``general_chat`` and ``strict_json`` (WO 2.2), ``coding_with_tools`` (WO 2.3), ``vision``
+(WO 2.4). Standard library only, except that the vision images are drawn with Pillow (the ``dev`` extra, imported
+only when the vision files are built). Pillow draws only axis-aligned rectangles and a fixed 5x7 glyph table in a
+fixed palette; the PNG bytes come from the standard-library encoder below, never from Pillow's PNG writer, so they
+do not depend on the Pillow or zlib build. Nothing is fetched, nothing is read from outside this repository and no
+model is called.
 """
 
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import json
 import random
+import struct
 import sys
+import zlib
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -32,6 +39,7 @@ PER_FAMILY = 10
 GENERAL_CHAT_BUDGET = {"max_output_tokens": 128}
 STRICT_JSON_BUDGET = {"max_output_tokens": 256}
 CODING_WITH_TOOLS_BUDGET = {"max_output_tokens": 512}
+VISION_BUDGET = {"max_output_tokens": 64}
 
 Task = dict[str, Any]
 
@@ -416,6 +424,204 @@ def ct_code_transform(rng: random.Random) -> list[Task]:
     return _code_family("ct-code-transform", "test", TRANSFORM_FUNCS, rng)
 
 
+# ---------------------------------------------------------------------------------------------- vision
+
+IMAGE_WIDTH, IMAGE_HEIGHT = 128, 64
+# Fixed palette: index -> (name, RGB). Index 0 is the white background and index 1 the black ink of printed text.
+PALETTE = (("white", (255, 255, 255)), ("black", (0, 0, 0)), ("red", (220, 30, 30)), ("green", (30, 160, 60)),
+           ("blue", (30, 70, 210)), ("yellow", (240, 210, 20)), ("orange", (245, 130, 20)),
+           ("purple", (130, 40, 170)))  # fmt: skip
+COLOUR_INDEX = {name: i for i, (name, _) in enumerate(PALETTE)}
+# Answer colours: no word is a substring of another, so the contains scorer cannot confuse two of them.
+ANSWER_COLOURS = ("red", "green", "blue", "yellow", "orange", "purple", "black")
+COLOUR_CHOICES = ", ".join(ANSWER_COLOURS)
+# Printed tokens leave out characters that are easy to confuse (0/O, 1/I, 5/S, 2/Z, 8/B).
+TOKEN_CHARS = "ACDEFGHJKLMNPQRTUVWXY34679"
+LABEL_LETTERS = "ACDEFGHJKLMNPQRTUVWXY"
+GLYPH_SCALE = 3  # each glyph cell is drawn as a 3x3 block: 15x21 pixels per character
+GLYPH_GAP = 3
+# A fixed 5x7 glyph table ("#" = ink). Original to this script; no font file is loaded.
+GLYPHS: dict[str, tuple[str, ...]] = {
+    "A": (".###.", "#...#", "#...#", "#####", "#...#", "#...#", "#...#"),
+    "C": (".####", "#....", "#....", "#....", "#....", "#....", ".####"),
+    "D": ("####.", "#...#", "#...#", "#...#", "#...#", "#...#", "####."),
+    "E": ("#####", "#....", "#....", "####.", "#....", "#....", "#####"),
+    "F": ("#####", "#....", "#....", "####.", "#....", "#....", "#...."),
+    "G": (".####", "#....", "#....", "#..##", "#...#", "#...#", ".####"),
+    "H": ("#...#", "#...#", "#...#", "#####", "#...#", "#...#", "#...#"),
+    "J": ("..###", "...#.", "...#.", "...#.", "...#.", "#..#.", ".##.."),
+    "K": ("#...#", "#..#.", "#.#..", "##...", "#.#..", "#..#.", "#...#"),
+    "L": ("#....", "#....", "#....", "#....", "#....", "#....", "#####"),
+    "M": ("#...#", "##.##", "#.#.#", "#.#.#", "#...#", "#...#", "#...#"),
+    "N": ("#...#", "##..#", "#.#.#", "#..##", "#...#", "#...#", "#...#"),
+    "P": ("####.", "#...#", "#...#", "####.", "#....", "#....", "#...."),
+    "Q": (".###.", "#...#", "#...#", "#...#", "#.#.#", "#..#.", ".##.#"),
+    "R": ("####.", "#...#", "#...#", "####.", "#.#..", "#..#.", "#...#"),
+    "T": ("#####", "..#..", "..#..", "..#..", "..#..", "..#..", "..#.."),
+    "U": ("#...#", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."),
+    "V": ("#...#", "#...#", "#...#", "#...#", "#...#", ".#.#.", "..#.."),
+    "W": ("#...#", "#...#", "#...#", "#.#.#", "#.#.#", "##.##", "#...#"),
+    "X": ("#...#", "#...#", ".#.#.", "..#..", ".#.#.", "#...#", "#...#"),
+    "Y": ("#...#", "#...#", ".#.#.", "..#..", "..#..", "..#..", "..#.."),
+    "0": (".###.", "#...#", "#..##", "#.#.#", "##..#", "#...#", ".###."),
+    "1": ("..#..", ".##..", "..#..", "..#..", "..#..", "..#..", ".###."),
+    "2": (".###.", "#...#", "....#", "...#.", "..#..", ".#...", "#####"),
+    "3": ("#####", "...#.", "..#..", "...#.", "....#", "#...#", ".###."),
+    "4": ("...#.", "..##.", ".#.#.", "#..#.", "#####", "...#.", "...#."),
+    "5": ("#####", "#....", "####.", "....#", "....#", "#...#", ".###."),
+    "6": ("..##.", ".#...", "#....", "####.", "#...#", "#...#", ".###."),
+    "7": ("#####", "....#", "...#.", "..#..", ".#...", ".#...", ".#..."),
+    "8": (".###.", "#...#", "#...#", ".###.", "#...#", "#...#", ".###."),
+    "9": (".###.", "#...#", "#...#", ".####", "....#", "...#.", ".##.."),
+    " ": (".....", ".....", ".....", ".....", ".....", ".....", "....."),
+}
+# Count families: squares sit in a fixed 8x4 grid of 16-pixel cells, 10x10 pixels each, 3 pixels from the cell edge.
+GRID_COLUMNS, GRID_ROWS, CELL, SQUARE, SQUARE_OFFSET = 8, 4, 16, 10, 3
+
+Rect = tuple[int, int, int, int, int]  # x0, y0, x1, y1 (inclusive), palette index
+
+
+def text_origin(text: str) -> tuple[int, int]:
+    """Top-left pixel of a centred line of glyphs."""
+    width = len(text) * 5 * GLYPH_SCALE + (len(text) - 1) * GLYPH_GAP
+    return (IMAGE_WIDTH - width) // 2, (IMAGE_HEIGHT - 7 * GLYPH_SCALE) // 2
+
+
+def _text_rects(text: str) -> list[Rect]:
+    x0, y0 = text_origin(text)
+    rects = []
+    for k, ch in enumerate(text):
+        left = x0 + k * (5 * GLYPH_SCALE + GLYPH_GAP)
+        for row, bits in enumerate(GLYPHS[ch]):
+            for col, bit in enumerate(bits):
+                if bit == "#":
+                    x, y = left + col * GLYPH_SCALE, y0 + row * GLYPH_SCALE
+                    rects.append((x, y, x + GLYPH_SCALE - 1, y + GLYPH_SCALE - 1, COLOUR_INDEX["black"]))
+    return rects
+
+
+def _square_rect(cell: int, colour: str) -> Rect:
+    x = (cell % GRID_COLUMNS) * CELL + SQUARE_OFFSET
+    y = (cell // GRID_COLUMNS) * CELL + SQUARE_OFFSET
+    return (x, y, x + SQUARE - 1, y + SQUARE - 1, COLOUR_INDEX[colour])
+
+
+def _png_chunk(kind: bytes, data: bytes) -> bytes:
+    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+
+
+def encode_png(pixels: bytes, width: int = IMAGE_WIDTH, height: int = IMAGE_HEIGHT) -> bytes:
+    """An 8-bit palette PNG built with the standard library only: filter 0 on every row, one IHDR, PLTE, IDAT and
+    IEND chunk, zlib level 0 (stored blocks, so the bytes depend only on the pixels), CRC32, no metadata."""
+    assert len(pixels) == width * height
+    raw = b"".join(b"\x00" + pixels[y * width:(y + 1) * width] for y in range(height))
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 3, 0, 0, 0)
+    plte = b"".join(bytes(rgb) for _, rgb in PALETTE)
+    return (b"\x89PNG\r\n\x1a\n" + _png_chunk(b"IHDR", ihdr) + _png_chunk(b"PLTE", plte)
+            + _png_chunk(b"IDAT", zlib.compress(raw, 0)) + _png_chunk(b"IEND", b""))  # fmt: skip
+
+
+def render(rects: list[Rect]) -> bytes:
+    """Draw the rectangles with Pillow on a white palette image and return its pixel indices."""
+    from PIL import Image, ImageDraw  # the dev extra; only the vision builder needs it
+
+    image = Image.new("P", (IMAGE_WIDTH, IMAGE_HEIGHT), COLOUR_INDEX["white"])
+    image.putpalette([c for _, rgb in PALETTE for c in rgb])
+    draw = ImageDraw.Draw(image)
+    for x0, y0, x1, y1, index in rects:
+        draw.rectangle((x0, y0, x1, y1), fill=index)
+    return image.tobytes()
+
+
+def _data_url(rects: list[Rect]) -> str:
+    return "data:image/png;base64," + base64.b64encode(encode_png(render(rects))).decode("ascii")
+
+
+def _vision(family: str, split: str, number: int, prompt: str, rects: list[Rect], expected: dict[str, Any]) -> Task:
+    task = _base("vision", "vi", family, split, number, "document_vision", VISION_BUDGET)
+    task["messages"] = [{"role": "user", "content": [{"type": "text", "text": prompt},
+                                                     {"type": "image_url", "image_url": {"url": _data_url(rects)}}]}]  # fmt: skip
+    task["expected"] = expected
+    return task
+
+
+def _counts(rng: random.Random) -> list[int]:
+    counts = list(range(1, 10)) + [rng.randint(1, 9)]
+    rng.shuffle(counts)
+    return counts
+
+
+def _distinct(rng: random.Random, make: Callable[[random.Random], Any]) -> list[Any]:
+    """PER_FAMILY distinct draws from ``make``, in draw order."""
+    seen: list[Any] = []
+    while len(seen) < PER_FAMILY:
+        item = make(rng)
+        if item not in seen:
+            seen.append(item)
+    return seen
+
+
+def vi_count_squares(rng: random.Random) -> list[Task]:
+    tasks = []
+    for i, n in enumerate(_counts(rng), 1):
+        colour = rng.choice(ANSWER_COLOURS)
+        cells = rng.sample(range(GRID_COLUMNS * GRID_ROWS), n)
+        prompt = f"How many {colour} squares are in this image? Reply with the number in digits only."
+        tasks.append(_vision("vi-count-squares", "calib", i, prompt, [_square_rect(c, colour) for c in cells],
+                             {"type": "number", "value": n, "tol": 0}))  # fmt: skip
+    return tasks
+
+
+def vi_colour_block(rng: random.Random) -> list[Task]:
+    picks = _distinct(rng, lambda r: (r.choice(ANSWER_COLOURS), r.randint(0, 6) * 4, r.randint(0, 4) * 2))
+    tasks = []
+    for i, (colour, dx, dy) in enumerate(picks, 1):
+        rect = (24 + dx, 14 + dy, 79 + dx, 41 + dy, COLOUR_INDEX[colour])
+        prompt = f"What colour is the large block in this image? Reply with one word only, from: {COLOUR_CHOICES}."
+        tasks.append(_vision("vi-colour-block", "calib", i, prompt, [rect], {"type": "contains", "value": colour}))
+    return tasks
+
+
+def vi_token_print(rng: random.Random) -> list[Task]:
+    tokens = _distinct(rng, lambda r: "".join(r.choice(TOKEN_CHARS) for _ in range(4)))
+    prompt = "What is the 4-character code printed in this image? Reply with the code only."
+    return [_vision("vi-token-print", "calib", i, prompt, _text_rects(tok), {"type": "contains", "value": tok})
+            for i, tok in enumerate(tokens, 1)]  # fmt: skip
+
+
+def vi_count_mixed(rng: random.Random) -> list[Task]:
+    tasks = []
+    for i, n in enumerate(_counts(rng), 1):
+        target, other = rng.sample(ANSWER_COLOURS, 2)
+        m = rng.randint(1, 5)
+        cells = rng.sample(range(GRID_COLUMNS * GRID_ROWS), n + m)
+        rects = [_square_rect(c, target) for c in cells[:n]] + [_square_rect(c, other) for c in cells[n:]]
+        prompt = (f"How many {target} squares are in this image? Do not count squares of any other colour. "
+                  "Reply with the number in digits only.")  # fmt: skip
+        tasks.append(_vision("vi-count-mixed", "test", i, prompt, rects, {"type": "number", "value": n, "tol": 0}))
+    return tasks
+
+
+def vi_colour_position(rng: random.Random) -> list[Task]:
+    pairs = _distinct(rng, lambda r: tuple(r.sample(ANSWER_COLOURS, 2)))  # distinct pairs: every image differs
+    tasks = []
+    for i, (left, right) in enumerate(pairs, 1):
+        side = rng.choice(("left", "right"))
+        rects = [(8, 12, 55, 51, COLOUR_INDEX[left]), (72, 12, 119, 51, COLOUR_INDEX[right])]
+        prompt = f"What colour is the block on the {side} of this image? Reply with one word only, from: {COLOUR_CHOICES}."
+        answer = left if side == "left" else right
+        tasks.append(_vision("vi-colour-position", "test", i, prompt, rects, {"type": "contains", "value": answer}))
+    return tasks
+
+
+def vi_token_label(rng: random.Random) -> list[Task]:
+    labels = _distinct(rng, lambda r: ("".join(r.choice(LABEL_LETTERS) for _ in range(2)), r.randint(100, 999)))
+    prompt = "What is the 3-digit number printed in this image? Reply with the digits only."
+    return [_vision("vi-token-label", "test", i, prompt, _text_rects(f"{letters} {code}"),
+                    {"type": "number", "value": code, "tol": 0})
+            for i, (letters, code) in enumerate(labels, 1)]  # fmt: skip
+
+
 # ---------------------------------------------------------------------------------------------- files
 
 FAMILIES: dict[str, list[tuple[str, Callable[[random.Random], list[Task]]]]] = {
@@ -426,6 +632,9 @@ FAMILIES: dict[str, list[tuple[str, Callable[[random.Random], list[Task]]]]] = {
     "coding_with_tools": [("ct-shell-call", ct_shell_call), ("ct-read-followup", ct_read_followup),
                           ("ct-code-func", ct_code_func), ("ct-search-call", ct_search_call),
                           ("ct-grep-followup", ct_grep_followup), ("ct-code-transform", ct_code_transform)],
+    "vision": [("vi-count-squares", vi_count_squares), ("vi-colour-block", vi_colour_block),
+               ("vi-token-print", vi_token_print), ("vi-count-mixed", vi_count_mixed),
+               ("vi-colour-position", vi_colour_position), ("vi-token-label", vi_token_label)],
 }  # fmt: skip
 
 

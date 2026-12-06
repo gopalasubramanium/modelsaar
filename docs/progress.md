@@ -6,6 +6,75 @@ Compact state so another session can continue without repeating finished work.
 
 * Branch `feat/phase-2-eval`, created from the Phase 1 tip `2c7c15e` ("Document Phase 1 onboarding changes and
   record the phase"). No other branch was created or changed. Not pushed.
+* **WO 2.4 complete.** It passed independent review and was committed locally on feat/phase-2-eval as "Add
+  synthetic vision evaluation tasks". Not pushed, no remote writes. Attempt 1 of 3. Synthetic vision tasks.
+  * Approved scope (orchestrator, after the read-only audit: G1(a), G2(a), G3; recorded in
+    `docs/work-orders/phase-2-eval.md`):
+    * 60 tasks in six disjoint 10-task families, 30 calib and 30 test; category `document_vision`;
+      `max_output_tokens` 64; one synthetic inline PNG per task;
+    * counts and printed numbers use `number` with `tol` 0; colours and printed codes use `contains`, with
+      sole-word or digits-only instructions and answer sets where no answer is a substring of another;
+    * `score()` and `SCORER_VERSION` unchanged; the docs state the limits of the last-number and substring rules.
+  * `scripts/gen_suite2.py`:
+    * Pillow (the `dev` extra, imported only for vision) draws axis-aligned rectangles and a fixed 5x7 glyph
+      table on 128x64 images with a fixed 8-colour palette;
+    * a standard-library PNG encoder writes the bytes: filter 0 on every row; one IHDR, PLTE, IDAT and IEND
+      chunk; zlib level 0; CRC32; no metadata. Pillow's PNG writer is not used. Nothing is read from outside the
+      repository.
+    * New `suite2-vision.jsonl`: 60 tasks, 697,573 bytes (limit 2 MiB), SHA-256
+      `37dff0a4f0250ad1111f120c85a1f05ac0e5caeb5cd80a0138ea60dfbf299b13`. Calib families: `vi-count-squares`,
+      `vi-colour-block`, `vi-token-print`. Test families: `vi-count-mixed`, `vi-colour-position`,
+      `vi-token-label`.
+    * The three earlier files are byte-identical: general_chat `f4a1959d…2f55`, strict_json `9535161b…d7a7`,
+      coding_with_tools `13383586…643f`.
+  * `src/modelsaar/evaluation/harness.py` (value-free detail handling only): a suite 2 vision task stores and
+    logs `answer: correct` or `answer: incorrect` in place of the scorer's detail, which names the expected
+    colour or code or the answer's number. New SHA-256
+    `9d4914c4eb29c4fbee59f6ea783ed06fced405b65a801124057bbe0b16e0dd1d`.
+  * `tests/test_judge.py`: the exact-hash test is renamed
+    `test_the_judge_leaves_scoring_unchanged_and_the_harness_is_the_reviewed_wo_2_4_version` and re-documented;
+    the harness pin is the value above; the `scoring.py` pin stays
+    `a06604e8236096899d6d45e164427592aa31d07737f51de8da7ae8d7ce000073`; both exact assertions stay.
+  * `tests/test_suite2_schema.py` (additive): an image part (`image_url`, `input_image`, `image`) must carry
+    inline `data:image/png;base64` PNG data, so remote, protocol-relative and `file:` URLs are refused; each task
+    in `suite2-vision.jsonl` needs exactly one image part. 13 new fixture tests. The cross-strata family test's
+    vision task now carries a minimal valid inline PNG part (orchestrator clarification), with its assertion
+    unchanged; a wrong stratum in another file still reports only the mismatch. Docstrings: four files.
+  * `tests/test_suite2_generation.py`: `GENERATED` holds four files; new exact-hash test for the WO 2.3 file.
+  * New `tests/test_suite2_vision.py` (13 tests): data mix; one inline PNG per task, no remote or file
+    reference, every image distinct, at most 2 MiB; every PNG decoded with the standard library (chunk list,
+    CRC32, palette, filter-0 rows, stored blocks) and Pillow, and re-encoded to the same bytes; every image's
+    pixels read back to its answer; gold answers pass and wrong counts, colours and codes fail the real
+    `score()`; the documented scorer limits; HTTP 422 with vision blockers and remedies and no backend request
+    for all 60 tasks with vision `unsupported` and, separately, `unknown`; the image part forwarded byte for
+    byte; no prompt, image data or answer value in decision, checkpoint or log records.
+  * Within attempt 1: two colour-position images were identical (same colours, different side asked); the
+    generator now draws distinct colour pairs, so all 60 images differ. Mutation check: with the vision sanitizer
+    bypassed by a scratch pytest plugin, the records test failed.
+  * `site/facts.py` `TEST_COUNTS.total` 1234 -> 1261, from collection. `PLAN.md`: header and §8 Phase 2 row.
+  * Validation (Claude's run):
+    * `python scripts/gen_suite2.py --check`: exit 0, the four SHA-256 values above.
+    * `pytest -rs -k "suite2 and vision"`: **17 passed**, 1244 deselected. `tests/test_suite2_vision.py`:
+      **13 passed**. The four suite 2 test files: **167 passed**. `tests/test_judge.py`: **4 passed**.
+    * Ruff on `src tests scripts/gen_suite2.py`: clean.
+    * Collection: 1261; the site test-count check passed.
+    * `pytest -rs -p no:cacheprovider`: **1229 passed, 32 skipped** in 392.36s, exit 0. The skips are the
+      baseline: 19 Playwright, 7 isolation, 6 ONNX.
+    * `git diff --check`: clean.
+  * Independent validation (the validator's run, separate from Claude's run above):
+    * `python scripts/gen_suite2.py --check`: exit 0 with the four expected SHA-256 values.
+    * Ruff on `src tests scripts/gen_suite2.py`: clean. Collection: 1261.
+    * `pytest tests/test_judge.py tests/test_suite2_schema.py tests/test_suite2_generation.py
+      tests/test_suite2_vision.py`: **149 passed**.
+    * `pytest -rs -p no:cacheprovider`: **1229 passed, 32 skipped** in 391.43s, exit 0. The validator reported
+      32 skips; Claude's run attributes them to the same baseline (19 Playwright, 7 isolation, 6 ONNX).
+    * `git diff --check`: clean.
+  * Unchanged: `scoring.py`, protocol, routing, eligibility, `fakebackend.py`, `pyproject.toml` and
+    dependencies, `tasks.jsonl`, published reports.
+  * **NOT RUN:** the real-file count check (4 of 6 strata exist); running suite 2 through `modelsaar eval`;
+    real vision accuracy, live or GX10 runs (the fake vision model answers "red" to every image); site build and
+    check (`markdown` absent); push, publish, Actions.
+  * Open: the WO 2.5 per-stratum budget question; the harness still sends `max_tokens` 400.
 * **WO 2.3 complete.** It passed independent review and was committed locally on feat/phase-2-eval as "Add
   coding-with-tools evaluation tasks with pinned follow-ups". Not pushed, no remote writes. Attempt 1 of 3.
   coding_with_tools tasks and the two-request follow-up path.

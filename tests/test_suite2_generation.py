@@ -26,11 +26,15 @@ from modelsaar.evaluation.scoring import score
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "gen_suite2.py"
 FIXTURE_DIR = ROOT / "src" / "modelsaar" / "evaluation" / "fixtures"
-GENERATED = ("suite2-general_chat.jsonl", "suite2-strict_json.jsonl", "suite2-coding_with_tools.jsonl")
+GENERATED = ("suite2-general_chat.jsonl", "suite2-strict_json.jsonl", "suite2-coding_with_tools.jsonl", "suite2-vision.jsonl")
 # The WO 2.2 files stay byte-identical when later strata are added (per-family seeds).
 WO_2_2_SHA256 = {
     "suite2-general_chat.jsonl": "f4a1959d5863af0d79e1bfe4298eb825f8ed81ad591339774cabb70e846d2f55",
     "suite2-strict_json.jsonl": "9535161be2ba076ffb5f4e8a3b416bad91ca409e27c994dee3b5323bff39d7a7",
+}
+# The WO 2.3 file stays byte-identical when the vision stratum is added (WO 2.4).
+WO_2_3_SHA256 = {
+    "suite2-coding_with_tools.jsonl": "13383586acb96d1a55363160a456e89d272da4aaaf605572b16e80fe7164643f",
 }
 SCHEMA_KEYS = {"type", "properties", "required", "additionalProperties", "items"}
 SCHEMA_TYPES = {"object", "array", "string", "integer", "number", "boolean"}
@@ -78,6 +82,13 @@ def test_the_generator_is_deterministic_and_matches_the_files_on_disk() -> None:
 def test_the_wo_2_2_files_keep_their_exact_sha256() -> None:
     gen = _generator().generate()
     for name, digest in WO_2_2_SHA256.items():
+        assert hashlib.sha256((FIXTURE_DIR / name).read_bytes()).hexdigest() == digest
+        assert hashlib.sha256(gen[name]).hexdigest() == digest
+
+
+def test_the_wo_2_3_file_keeps_its_exact_sha256() -> None:
+    gen = _generator().generate()
+    for name, digest in WO_2_3_SHA256.items():
         assert hashlib.sha256((FIXTURE_DIR / name).read_bytes()).hexdigest() == digest
         assert hashlib.sha256(gen[name]).hexdigest() == digest
 

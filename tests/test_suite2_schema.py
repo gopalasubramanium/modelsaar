@@ -1,17 +1,21 @@
 """Suite 2 schema validator (WO 2.1; docs/evaluation-suite2.md).
 
 The validator lives here only and uses the standard library plus the routing task labels. It runs over every
-``src/modelsaar/evaluation/fixtures/suite2-*.jsonl`` that exists (two after WO 2.2), and fixtures check each
+``src/modelsaar/evaluation/fixtures/suite2-*.jsonl`` that exists (four after WO 2.4), and fixtures check each
 refusal and a valid two-task suite. The count rule (>= 50 per stratum, >= 300 in total) applies to the real
 files once all six stratum files exist; until then the real-file count check is NOT RUN.
 """
 
 from __future__ import annotations
 
+import base64
+import binascii
 import copy
 import fnmatch
 import json
 import re
+import struct
+import zlib
 from pathlib import Path
 from typing import Any
 
@@ -33,6 +37,10 @@ FOLLOW_UP_KEYS = {"tool_result", "expected"}
 FOLLOW_UP_SCORERS = ("contains", "contains_any", "number")
 SCHEMA_KEYWORDS = {"type", "properties", "required", "additionalProperties", "items"}
 SCHEMA_TYPES = {"object", "array", "string", "integer", "number", "boolean"}
+# WO 2.4: image parts are inline base64 PNG data; the router treats these part types as images.
+IMAGE_PART_TYPES = ("image_url", "input_image", "image")
+IMAGE_PREFIX = "data:image/png;base64,"
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 MIN_PER_STRATUM = 50
 MIN_TOTAL = 300
 FILE_NAME = re.compile(r"suite2-(.+)\.jsonl")
@@ -116,6 +124,7 @@ def record_errors(where: str, rec: dict[str, Any], stratum_of_file: str) -> list
             errors.append(f"{where}: unknown scorer {kind!r}")
     errors.extend(_tool_errors(where, rec))
     errors.extend(_follow_up_errors(where, rec))
+    errors.extend(_image_errors(where, rec, stratum_of_file))
     return errors
 
 
@@ -183,6 +192,41 @@ def _follow_up_errors(where: str, rec: dict[str, Any]) -> list[str]:
     kind = final.get("type") if isinstance(final, dict) else None
     if kind not in FOLLOW_UP_SCORERS:
         errors.append(f"{where}: follow_up scorer must be one of {', '.join(FOLLOW_UP_SCORERS)}, not {kind!r}")
+    return errors
+
+
+def _image_url(part: dict[str, Any]) -> Any:
+    ref = part.get("image_url")
+    return ref.get("url") if isinstance(ref, dict) else ref
+
+
+def _image_errors(where: str, rec: dict[str, Any], stratum_of_file: str) -> list[str]:
+    """WO 2.4: every image part carries inline base64 PNG data (remote, file and other references are refused),
+    and each task in the vision file has exactly one image part."""
+    messages = rec.get("messages")
+    if not isinstance(messages, list):
+        return []
+    parts = [
+        part
+        for message in messages
+        if isinstance(message, dict) and isinstance(message.get("content"), list)
+        for part in message["content"]
+        if isinstance(part, dict) and part.get("type") in IMAGE_PART_TYPES
+    ]
+    errors: list[str] = []
+    for n, part in enumerate(parts):
+        url = _image_url(part)
+        if not (isinstance(url, str) and url.startswith(IMAGE_PREFIX)):
+            errors.append(f"{where}: image part {n} must be an inline data:image/png;base64 URL; remote and file URLs are refused")
+            continue
+        try:
+            data = base64.b64decode(url[len(IMAGE_PREFIX):], validate=True)
+        except (binascii.Error, ValueError):
+            data = b""
+        if not data.startswith(PNG_SIGNATURE):
+            errors.append(f"{where}: image part {n} is not base64-encoded PNG data")
+    if stratum_of_file == "vision" and len(parts) != 1:
+        errors.append(f"{where}: a vision task needs exactly one image part, not {len(parts)}")
     return errors
 
 
@@ -334,6 +378,8 @@ def test_a_template_family_in_both_splits_is_refused() -> None:
 def test_a_template_family_in_both_splits_across_strata_is_refused() -> None:
     calib, test = _valid_pair()
     test = {**test, "stratum": "vision", "category": "document_vision", "template_family": "chat-greeting"}
+    # WO 2.4: a task in the vision file carries exactly one inline PNG part, so this fixture stays a valid task.
+    test["messages"] = [{"role": "user", "content": [{"type": "text", "text": test["messages"][0]["content"]}, _image(PNG_URL)]}]
     files = {"suite2-general_chat.jsonl": _jsonl(calib), "suite2-vision.jsonl": _jsonl(test)}
     assert validate_files(files) == ["template family 'chat-greeting' appears in both calib and test"]
 
@@ -573,6 +619,84 @@ def test_a_tool_call_naming_an_undeclared_tool_or_a_non_required_argument_is_ref
     ]
 
 
+# ---------------------------------------------------------------------------------------------------- images (WO 2.4)
+
+VI = "suite2-vision.jsonl:1"
+
+
+def _png() -> bytes:
+    """A 1x1 white palette PNG built with the standard library."""
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    return (PNG_SIGNATURE + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 3, 0, 0, 0)) + chunk(b"PLTE", b"\xff\xff\xff")
+            + chunk(b"IDAT", zlib.compress(b"\x00\x00", 0)) + chunk(b"IEND", b""))  # fmt: skip
+
+
+PNG_URL = IMAGE_PREFIX + base64.b64encode(_png()).decode("ascii")
+
+
+def _image(url: Any) -> dict[str, Any]:
+    return {"type": "image_url", "image_url": {"url": url}}
+
+
+def _vision_task(*images: dict[str, Any], **overrides: Any) -> dict[str, Any]:
+    content = [{"type": "text", "text": "What colour is the block? Reply with one word only."}, *images]
+    task = _task(id="s2-vi-block-01", stratum="vision", template_family="vi-block", category="document_vision",
+                 messages=[{"role": "user", "content": content}], expected={"type": "contains", "value": "white"})  # fmt: skip
+    task.update(overrides)
+    return task
+
+
+def _vi(task: dict[str, Any]) -> list[str]:
+    return validate_files({"suite2-vision.jsonl": _jsonl(task)})
+
+
+def test_a_vision_task_with_one_inline_png_part_is_accepted() -> None:
+    assert _vi(_vision_task(_image(PNG_URL))) == []
+
+
+def test_a_vision_task_needs_exactly_one_image_part() -> None:
+    assert _vi(_vision_task()) == [f"{VI}: a vision task needs exactly one image part, not 0"]
+    assert _vi(_vision_task(_image(PNG_URL), _image(PNG_URL))) == [f"{VI}: a vision task needs exactly one image part, not 2"]
+    assert _vi(_vision_task(messages=[{"role": "user", "content": "What colour is the block?"}])) == [
+        f"{VI}: a vision task needs exactly one image part, not 0"
+    ]
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://images.example.com/block.png",
+        "http://169.254.169.254/latest/meta-data",
+        "file:///etc/passwd",
+        "//images.example.com/block.png",
+        "data:image/jpeg;base64," + base64.b64encode(_png()).decode("ascii"),
+        "data:image/png," + "x",
+        "",
+        None,
+    ],
+)
+def test_remote_file_and_other_image_references_are_refused(url: Any) -> None:
+    assert _vi(_vision_task(_image(url))) == [
+        f"{VI}: image part 0 must be an inline data:image/png;base64 URL; remote and file URLs are refused"
+    ]
+
+
+@pytest.mark.parametrize("payload", ["not base64!", base64.b64encode(b"GIF89a....").decode("ascii")])
+def test_an_image_part_that_is_not_base64_png_data_is_refused(payload: str) -> None:
+    assert _vi(_vision_task(_image(IMAGE_PREFIX + payload))) == [f"{VI}: image part 0 is not base64-encoded PNG data"]
+
+
+def test_image_parts_of_other_types_and_in_other_strata_are_checked_too() -> None:
+    remote = {"type": "input_image", "image_url": "https://images.example.com/block.png"}
+    assert _vi(_vision_task(remote)) == [
+        f"{VI}: image part 0 must be an inline data:image/png;base64 URL; remote and file URLs are refused"
+    ]
+    chat = _task(messages=[{"role": "user", "content": [{"type": "text", "text": "Hi"}, _image("https://example.com/a.png")]}])
+    assert _one(chat) == [f"{W}: image part 0 must be an inline data:image/png;base64 URL; remote and file URLs are refused"]
+
+
 # ---------------------------------------------------------------------------------------------------- real files
 
 
@@ -585,7 +709,7 @@ def test_every_real_suite2_file_is_valid() -> None:
 
 
 def test_the_real_suite2_counts_once_every_stratum_file_exists() -> None:
-    """Enforced only when all six stratum files exist. Until then (two exist after WO 2.2) this check is NOT
+    """Enforced only when all six stratum files exist. Until then (four exist after WO 2.4) this check is NOT
     RUN on real files (docs/evaluation-suite2.md), and the test asserts that the file set is a partial one."""
     files = _real_suite_files()
     present = {file_stratum(name) for name in files}

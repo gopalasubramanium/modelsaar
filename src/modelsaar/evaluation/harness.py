@@ -122,6 +122,8 @@ CHECKPOINT_FORMAT = 2  # records carry task_sha256 + conditions_key; format-1 re
 
 # Suite 2 tool tasks record value-free scorer details: the tool_call scorer's own detail names the expected
 # argument substrings, and a final-turn detail quotes the answer's number; neither is kept (score() is unchanged).
+# Suite 2 vision tasks likewise keep only correct/incorrect: a contains or number detail names the expected colour,
+# printed token or count, or the answer's number.
 _TOOL_FAILURES = (
     ("tool_calls is not a list", "tool_calls is not a list"),
     ("has no id", "tool call has no id"),
@@ -150,6 +152,10 @@ def _tool_detail(task: dict[str, Any], ok: bool | None, detail: str) -> str:
 
 def _final_detail(ok: bool | None) -> str:
     return "final answer: correct" if ok else "final answer: incorrect"
+
+
+def _vision_detail(ok: bool | None) -> str:
+    return "answer: correct" if ok else "answer: incorrect"
 
 
 def task_identity(task: dict[str, Any]) -> str:
@@ -324,6 +330,8 @@ class EvalRun:
             ok, detail = score(task, r.json())
             if _value_free(task) and task["expected"]["type"] == "tool_call":
                 detail = _tool_detail(task, ok, detail)
+            elif task.get("stratum") == "vision":
+                detail = _vision_detail(ok)
             rec["ok"], rec["detail"] = ok, detail
             if ok is None:
                 rec["skipped"] = True

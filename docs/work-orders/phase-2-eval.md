@@ -171,6 +171,33 @@ Each order is limited to three attempts.
     and printed text, made with Pillow from the `dev` extra at generation time and stored inline as small
     base64 PNGs.
   * Scorers are exact: a count, a colour word or the printed token.
+* **Scope clarification (orchestrator, after the read-only audit; G1(a), G2(a), G3 approved):**
+  * Dataset: 60 tasks in six disjoint 10-task families, 30 calib and 30 test; category `document_vision`;
+    `max_output_tokens: 64`; one synthetic inline PNG per task. Count tasks use `number` with `tol` 0; colour and
+    token tasks use `contains`, with instructions to answer with the sole word or digits only and answer sets
+    in which no answer is a substring of another. The existing suite 2 files stay byte-identical.
+  * Scorers (G1(a)): `score()` and `SCORER_VERSION` semantics are unchanged. The docs state the limits under
+    the dataset's controlled answers: `number` reads the last number in the answer, and `contains` is a
+    case-insensitive substring test. No stricter scorer is claimed than exists.
+  * Images: Pillow draws only deterministic axis-aligned shapes and a fixed 5x7 glyph table, with a fixed
+    palette. Bytes come from a standard-library PNG encoder (filter-0 rows; fixed IHDR, PLTE, IDAT and IEND
+    chunks; zlib level 0; CRC32; no metadata), never from Pillow's version-dependent PNG save. Nothing is
+    generated from outside the repository. The vision file is at most 2 MiB.
+  * Validator (G3): the suite 2 schema validator is extended additively so a vision task needs exactly one
+    inline `data:image/png;base64` image part and remote or file URLs are refused. The new vision test decodes
+    and verifies every PNG and its answer.
+  * Records (G2(a)): suite 2 vision scorer details are stored and logged value-free (correct or incorrect) in
+    the harness; `scoring.py` is unchanged. Tests show no prompt, base64 data or answer value in decision,
+    checkpoint or log records.
+  * Allowed files: `scripts/gen_suite2.py`; the new fixture `suite2-vision.jsonl`; a new
+    `tests/test_suite2_vision.py`; exact `GENERATED` and hash updates in `tests/test_suite2_generation.py`;
+    additive vision validation and the docstring count in `tests/test_suite2_schema.py`;
+    `docs/evaluation-suite2.md`; this section; `docs/progress.md`; `PLAN.md`; the `site/facts.py` test count;
+    `evaluation/harness.py` (value-free detail handling only); `tests/test_judge.py` (the exact-hash test's name
+    and docstring and its exact harness SHA-256 pin only; the unchanged `scoring.py` pin and both exact-hash
+    assertions stay). No change to `scoring.py`,
+    protocol, routing, eligibility, `fakebackend.py`, `pyproject.toml` or dependencies, `tasks.jsonl` or
+    published reports.
 * **Non-goals:**
   * third-party images
   * remote image URLs (the gateway never fetches them by default)

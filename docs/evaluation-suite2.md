@@ -1,14 +1,14 @@
 # Evaluation suite 2: strata, schema and splits
 
 Suite 2 (`suite2`) is a planned, stratified synthetic task suite for `modelsaar eval`. This page defines its
-schema and lists the generated files. Three of the six strata exist (WO 2.2: `general_chat` and
-`strict_json`; WO 2.3: `coding_with_tools`); the other three are written in WO 2.4–2.6. **No suite 2 task has
-been run against a model.**
+schema and lists the generated files. Four of the six strata exist (WO 2.2: `general_chat` and
+`strict_json`; WO 2.3: `coding_with_tools`; WO 2.4: `vision`); `long_context` and `research` are written in WO
+2.5–2.6. **No suite 2 task has been run against a model.**
 
 The existing 47-task set (`src/modelsaar/evaluation/fixtures/tasks.jsonl`, described in
 [Evaluation](evaluation.md)) and its published results are unchanged. Suite 2 is additive. `modelsaar eval`
 still reads only `tasks.jsonl`, and no command-line option loads suite 2 files yet. The harness can run a suite 2
-task handed to it, including the two-turn tool tasks below (tests do this on fake backends).
+task handed to it, including the two-turn tool tasks and the vision tasks below (tests do this on fake backends).
 
 ## Files
 
@@ -84,7 +84,7 @@ turn-1 answer.
 
 The budget is a per-task declaration that the harness does not read yet. It still sends `max_tokens` 400 on
 every request, including both turns of a two-turn task. WO 2.3 changed the harness only to run two-turn tool
-tasks, not to apply budgets. Realistic per-stratum budgets are set in WO 2.5; making the harness use them is
+tasks, and WO 2.4 only to store value-free vision scorer details, not to apply budgets. Realistic per-stratum budgets are set in WO 2.5; making the harness use them is
 still a later change.
 
 ## Splits
@@ -117,19 +117,22 @@ It refuses:
   has another key;
 * a template family in both splits;
 * an id repeated across files;
-* a `suite2-` file that names no stratum.
+* a `suite2-` file that names no stratum;
+* an image part (`image_url`, `input_image` or `image`) whose URL is not inline `data:image/png;base64` data, such
+  as a remote, protocol-relative or `file:` URL, or whose data is not base64-encoded PNG (WO 2.4);
+* a task in `suite2-vision.jsonl` without exactly one image part (WO 2.4).
 
 Its fixtures check each refusal and accept a valid two-task suite. The same test validates every
 `suite2-*.jsonl` file that exists.
 
 The count rule (at least 50 per stratum and 300 in total) is unit-tested on fixtures. It applies to the real
-files once all six stratum files exist. Until then the real-file count check is **NOT RUN**: after WO 2.3 three
+files once all six stratum files exist. Until then the real-file count check is **NOT RUN**: after WO 2.4 four
 of the six stratum files exist.
 
 ## Generated files
 
 `scripts/gen_suite2.py` writes the suite 2 files from templates and word lists held in the script. It uses the
-standard library only and calls no model.
+standard library, plus Pillow (the `dev` extra) to draw the vision images, and calls no model.
 
 ```bash
 python scripts/gen_suite2.py            # write the files and print their SHA-256
@@ -146,6 +149,7 @@ python scripts/gen_suite2.py --check    # regenerate in memory and compare; writ
 | `suite2-general_chat.jsonl` | 60 (30 calib, 30 test) | `gc-echo-word`, `gc-capital`, `gc-list-count` | `gc-plural`, `gc-opposite`, `gc-word-count` | `contains`, `contains_any`, `number` (no `nonempty`, no LLM judge) | `conversation` | 128 |
 | `suite2-strict_json.jsonl` | 60 (30 calib, 30 test) | `sj-contact`, `sj-order`, `sj-parity` | `sj-event`, `sj-reading`, `sj-colours` | `json_schema` | `extraction` | 256 |
 | `suite2-coding_with_tools.jsonl` | 60 (30 calib, 30 test) | `ct-shell-call`, `ct-read-followup`, `ct-code-func` | `ct-search-call`, `ct-grep-followup`, `ct-code-transform` | `tool_call` (+ `number` for the final turn of the follow-up families), `code_exec` | `agent` (tool tasks), `coding` (`code_exec`) | 512 |
+| `suite2-vision.jsonl` | 60 (30 calib, 30 test) | `vi-count-squares`, `vi-colour-block`, `vi-token-print` | `vi-count-mixed`, `vi-colour-position`, `vi-token-label` | `number` (`tol` 0) for counts and printed numbers, `contains` for colours and printed codes | `document_vision` | 64 |
 
 **Strict JSON tasks:**
 
@@ -226,9 +230,61 @@ skipped rather than scored.
 * no prompt, tool-result text, argument values or completion text in decision records, checkpoint records or
   harness log lines.
 
+### vision (WO 2.4)
+
+The 60 tasks ask about one synthetic image each: how many squares of a colour there are (`vi-count-squares`,
+`vi-count-mixed`, which adds squares of a second colour), the colour of a block (`vi-colour-block`,
+`vi-colour-position`, which asks for the left or right of two blocks), or the printed text (`vi-token-print`, a
+4-character code; `vi-token-label`, a 3-digit number after a two-letter label). The file is 0.7 MB, under the
+2 MiB limit a test enforces.
+
+**Images** are made by the generator; there are no third-party images, fonts or remote URLs.
+
+* Pillow draws axis-aligned rectangles only (squares, blocks, and the cells of a fixed 5x7 glyph table held in the
+  script) on a 128x64 image with a fixed 8-colour palette.
+* The PNG bytes come from a standard-library encoder in the script: filter 0 on every row; one IHDR, PLTE, IDAT
+  and IEND chunk; zlib level 0 (stored blocks); CRC32; no metadata. Pillow's own PNG writer is not used, so the
+  bytes do not depend on the Pillow or zlib build.
+* Each image is embedded in its task as `data:image/png;base64,...` in an `image_url` part after the question.
+
+**Answers and the limits of the scorers.** The scorers are the existing ones; none is stricter than stated here.
+
+* Counts and printed numbers use `number` with `tol` 0: the **last** number in the answer must equal the expected
+  value. "4, no: 5" scores as 5.
+* Colours and printed codes use `contains`, a case-insensitive **substring** test. "It is not red" passes a red
+  task. The prompts ask for the sole word, code or digits; the seven answer colours (red, green, blue, yellow,
+  orange, purple, black) are listed in the prompt, and no colour word is a substring of another. Printed codes
+  leave out easily confused characters (0/O, 1/I, 5/S, 2/Z, 8/B).
+* A test shows both limits on fixture answers.
+
+**Routing:** a vision task needs a deployment whose `vision` capability is `supported`. With vision `unsupported`
+or `unknown` everywhere, the gateway answers HTTP 422 with a vision blocker per deployment and remedies, and no
+backend receives the request, so a task is never answered text-only.
+
+**Records:** for a suite 2 vision task the harness stores and logs `answer: correct` or `answer: incorrect` in
+place of the scorer's detail, which names the expected colour or code, or the answer's number.
+`scoring.py` is unchanged.
+
+**Tests** (`tests/test_suite2_vision.py`, run on fake backends; no model or network):
+
+* the counts, families, budget, category and expected types above; one inline PNG per task; no remote or file
+  reference; every image distinct; the file at most 2 MiB;
+* every PNG decoded with the standard library (exact chunk list, CRC32, palette, filter-0 rows, stored blocks)
+  and with Pillow to the same pixels, and re-encoded by the generator's encoder to the same bytes;
+* every image's pixels read back to its answer: counted squares, block colours, and the printed glyphs;
+* every gold answer passes the real scorer, and a wrong count, colour or code fails it;
+* every task gets 422 with vision blockers and remedies, and reaches no backend, with vision `unsupported` on
+  every deployment and, separately, `unknown`;
+* a positive control: the image part reaches the vision deployment byte for byte;
+* no prompt, image data or answer value in decision records, checkpoint records or harness log lines (numeric
+  answers are checked through the exact value-free detail, since ids and latencies also hold digits).
+
+The fake vision model answers "red" to every image, so a simulated run's vision scores measure nothing beyond
+routing. Real vision accuracy is **NOT RUN**.
+
 ## Not covered here
 
-* Writing the remaining tasks: `vision`, `long_context` and `research` (WO 2.4–2.6).
+* Writing the remaining tasks: `long_context` and `research` (WO 2.5–2.6).
 * Statistics (WO 2.7).
 * The baseline comparison (WO 2.8).
 * The report (WO 2.9).
