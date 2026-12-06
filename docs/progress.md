@@ -11,7 +11,8 @@ Compact state so another session can continue without repeating finished work.
   * Full baseline: `ruff check src tests` clean; `pytest -rs` **790 passed, 32 skipped, 0 failed**.
   * Cited test selectors collect 319 items and match passing cases in the baseline JUnit.
   * Required protocol subset (`tests/test_protocol_translations.py`, `tests/test_responses_store.py`): 44/44 passed.
-* **WO 1.2 passed independent review; commit pending** (not yet committed).
+* **WO 1.2 complete.** It passed independent review and was committed locally as `940a905`
+  ("Correct the roadmap's current release and guard it with a test"). Not pushed.
   * `docs/roadmap.md`: only the "Current release" line changed, from 1.1.0 to
     [1.2.0](releases/v1.2.0.md). R1–R5 are unchanged.
   * New `tests/test_release_facts.py`, a four-test version-consistency guard: `pyproject.toml` version ==
@@ -21,7 +22,24 @@ Compact state so another session can continue without repeating finished work.
   * Pass after: 4 passed.
   * Claude's gate: `ruff check src tests` clean; `pytest -rs` **794 passed, 32 skipped, 0 failed**.
   * Independent validation: `ruff check src tests` clean; `pytest -rs` **794 passed, 32 skipped**.
-* **Next: WO 1.3** (make site claims checkable at build time).
+* **WO 1.3 passed independent review; commit pending** (not yet committed).
+  * Implementation files:
+    * `site/claims.json` (new): the machine-readable claim registry, 388 rows (209 `fixture`, 43 `live`,
+      136 NOT RUN), one per row of `docs/site-claims.md`.
+    * `site/claim_registry.py` (new): standard-library checks for missing evidence paths, `fixture` claims with
+      no test node, `data-claim` ids absent from the registry, and NOT RUN claims without a visible label.
+    * `site/build.py`: renders a visible NOT RUN label on elements tagged with a NOT RUN claim.
+    * `site/check_site.py`: applies the registry and page checks.
+  * Test file: `tests/test_site_claims.py` (new), 13 tests on good and bad fixtures, without `markdown`.
+  * Claude's gate: `ruff check src tests` clean; `pytest -rs` **807 passed, 32 skipped, 0 failed**.
+  * Independent validation: `tests/test_site_claims.py` 13 passed; `ruff check src tests` clean;
+    `pytest -rs` **807 passed, 32 skipped**.
+  * **NOT RUN:** `site/build.py` and `site/check_site.py`. `markdown` is not installed in the external venv and
+    was not installed, so the integration output is unverified.
+* **Observed issue for WO 1.4 (site-copy review):** `site/facts.py` `TEST_COUNTS.total` is 822, while the current
+  non-live collection is 839. `site/check_site.py` compares the two and is expected to fail; it was not run.
+  `site/facts.py` was not edited.
+* **Next: WO 1.4** (outcome-focused copy for the v1.2.0 site).
 
 ## State (2026-12-06, baseline before the five-phase plan)
 

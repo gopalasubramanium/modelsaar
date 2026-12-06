@@ -7,7 +7,9 @@ Checks: every internal link and asset resolves; exactly one <h1>, a <title>, a d
 canonical on every page; JSON-LD parses; the sitemap lists every indexable page and only those; robots
 and 404 exist; no placeholder text; the installer embeds the pinned SHA and passes `sh -n`; the
 commands the pages show match site/facts.py; the CLI commands mentioned in copy exist in the real CLI;
-no page contradicts the recorded release state (stale "nothing is published" claims).
+no page contradicts the recorded release state (stale "nothing is published" claims); the claim registry
+(site/claims.json) cites only existing evidence paths, every `fixture` claim cites a test node, every
+data-claim id on a page is in the registry and every NOT RUN claim on a page shows a visible "NOT RUN" label.
 Exit 1 on any failure. This is the durable regression check for the website.
 """
 
@@ -25,6 +27,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "site"))
+import claim_registry  # noqa: E402
 import facts  # noqa: E402
 
 DIST = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "site/dist"
@@ -149,6 +152,18 @@ for page in pages:
     for href in s.links:
         if href.startswith("//"):
             err(f"{rel}: protocol-relative link {href}")
+
+# claim registry: evidence exists, fixture claims name a test, pages reference only registered claims and
+# label NOT RUN claims visibly (site/claim_registry.py holds the checks; tests/test_site_claims.py covers them)
+try:
+    claims = claim_registry.load()
+except (OSError, ValueError, KeyError) as e:
+    claims = []
+    err(f"claim registry {claim_registry.REGISTRY.relative_to(ROOT)} unreadable: {e}")
+for e in claim_registry.validate_registry(claims, ROOT):
+    err(f"claim registry: {e}")
+for e in claim_registry.validate_pages({"/" + str(p.relative_to(DIST)): p.read_text(encoding="utf-8") for p in pages}, claims):
+    err(e)
 
 # sitemap / robots / 404
 sm = DIST / "sitemap.xml"

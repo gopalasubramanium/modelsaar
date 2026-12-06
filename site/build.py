@@ -28,10 +28,12 @@ import markdown
 ROOT = Path(__file__).resolve().parent.parent
 SITE = ROOT / "site"
 sys.path.insert(0, str(SITE))
+import claim_registry  # noqa: E402  (site/claim_registry.py)
 import components  # noqa: E402  (site/components.py)
 import facts  # noqa: E402  (site/facts.py)
 
 PRODUCTION_URL = "https://modelsaar.com"
+CLAIMS = claim_registry.load()
 
 
 # --------------------------------------------------------------------------- #
@@ -263,14 +265,16 @@ Source: {esc(facts.REPO_URL)}. Licence: {esc(facts.LICENSE)}.
 # content
 # --------------------------------------------------------------------------- #
 def render_fragment(site: Site, name: str, **vars) -> str:  # type: ignore[no-untyped-def]
-    """Content fragments are HTML with {{ expr }} placeholders evaluated against facts + vars."""
+    """Content fragments are HTML with {{ expr }} placeholders evaluated against facts + vars.
+
+    An element tagged data-claim="<id>" whose registry status is NOT RUN gets a visible NOT RUN label."""
     text = (SITE / "content" / name).read_text(encoding="utf-8")
     ctx = {"facts": facts, "c": components, "site": site, "esc": esc, "href": site.href, "cmd": components.cmd, **vars}
 
     def sub(m: re.Match) -> str:
         return str(eval(m.group(1), {}, ctx))  # noqa: S307 - build-time templates authored in this repo
 
-    return re.sub(r"\{\{\s*(.+?)\s*\}\}", sub, text)
+    return claim_registry.render_not_run_labels(re.sub(r"\{\{\s*(.+?)\s*\}\}", sub, text), CLAIMS)
 
 
 DOC_PAGES = [
