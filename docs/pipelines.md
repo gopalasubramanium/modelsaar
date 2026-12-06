@@ -172,6 +172,9 @@ a deployment whose `audio_in` capability is `supported` — from the runtime's o
 `/api/show` lists `audio`), an operator declaration, or the new probe
 `modelsaar probe <id> --which audio_in`, which sends a generated 0.25 s WAV tone and records **protocol
 acceptance** (HTTP 200 and a well-formed answer), not transcription quality. `unknown` never qualifies.
+On one GX10, `auto` selected `gemma4:e2b` and transcribed an inline spoken sentence exactly.
+The same WAV attached in two chat applications did not reach a working transcription path.
+See the [gateway and ZimaOS client tests](live-runs/2026-12-06-zimaos-clients/README.md).
 Remote audio (`audio_url`), `input_video` and file parts are rejected with `400 unsupported_content_type`
 before any backend is contacted.
 
@@ -179,13 +182,17 @@ before any backend is contacted.
 
 vLLM documents `video_url` content parts on its OpenAI-compatible chat API. The gateway accepts such a
 part only **inline** (`data:video/…;base64,…`; a remote URL would be fetched by the backend and is
-refused) and routes the request only to a deployment whose `video_in` capability is `supported`. Nothing
-reports that capability automatically and there is no probe (the gateway bundles no video): declare it for
-the model you verified, `backends[].models[].capabilities.video_in: supported`. The Ollama path is marked
-`unsupported` by the adapter itself (its OpenAI layer documents no video parts), so an Ollama deployment
-is never chosen for video whatever is declared. Each video part adds `routing.token_estimate.video_tokens`
-(default 8192) to the context estimate. Evidence: `tests/test_multimodal.py` (fixture); no real video
-model was run.
+refused) and routes the request only to a deployment whose `video_in` capability is `supported`. To check an OpenAI-compatible deployment, run
+`modelsaar probe <deployment> --which video_in` (1.2+). This sends one bundled 4.5-second MP4
+and checks the order of three colours. A correct answer records support for the deployment fingerprint.
+An inconclusive answer or a transient failure leaves existing evidence untouched. You can also declare
+a model you independently verified under `backends[].models[].capabilities.video_in`.
+
+Ollama chat accepts still images. For an Ollama-only installation, see
+[explicit frame sampling](#sample-a-short-video-as-still-images). Both paths require the client to
+forward the clip. A filename in a text message contains no frames. Each native video part adds
+`routing.token_estimate.video_tokens` (default 8192) to the context estimate.
+[GX10 native video and embedding checks](live-runs/2026-12-05-gateway-capabilities/README.md#native-video-inference-and-video-embeddings-on-vllm).
 
 ## Multimodal embeddings
 
@@ -403,7 +410,22 @@ Supply one `video_url` part with an inline base64 MP4. ModelSaar replaces it in 
 and routes to a vision-capable deployment. The default is up to four frames, including the first and
 last. The response header `X-ModelSaar-Video-Frames` and the decision's `compat.video_frames` report
 the actual count. This mode discards audio and can miss motion between frames. Requests without the
-explicit frame mode use native video routing.
+explicit frame mode use native video routing unless the selected alias opts in.
+
+In 1.2, clients that can send an inline MP4 but have no custom request-body setting can select
+a named model instead. Add this entry to your existing `aliases` mapping, alongside your other aliases:
+
+```yaml
+  auto-video-as-stills:
+    profile: quality
+    require_vision: true
+    sample_video_frames: true
+    description: "Visual questions on short MP4s using ordered stills, without audio"
+```
+
+The decoder still requires the optional dependencies and `pipelines.video_frames.enabled: true`.
+Ordinary text requests on the alias skip decoding. A client that sends only a filename still needs its own
+attachment integration.
 
 Defaults are 8 MiB input, 15 seconds of video, and an 8-second decode deadline. The operator can set
 `frames` (2–12), `max_bytes` (up to 16 MiB), `max_seconds` (up to 30), and `timeout_s` (up to 30).

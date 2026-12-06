@@ -1,10 +1,10 @@
 # Installation, upgrade, rollback, uninstall
 
-## Install version 1.1.0
+## Install version 1.2.0
 
 For a first installation or an upgrade of an installer-managed service, follow the [installation guide](https://modelsaar.com/get-started/). The installer installs the one commit it pins — the page shows which release that is — and preserves existing keys and configuration during upgrades.
 
-To install the [Python distribution](https://pypi.org/project/modelsaar/1.1.0/) inside a virtual environment, run `python -m pip install modelsaar==1.1.0`. To download the public container for Linux amd64 or arm64, run `docker pull ghcr.io/gopalasubramanium/modelsaar:v1.1.0`. [What 1.1 adds](releases/v1.1.0.md).
+To install the [Python distribution](https://pypi.org/project/modelsaar/1.2.0/) inside a virtual environment, run `python -m pip install modelsaar==1.2.0`. To download the public container for Linux amd64 or arm64, run `docker pull ghcr.io/gopalasubramanium/modelsaar:v1.2.0`. [What 1.2 adds](releases/v1.2.0.md).
 
 ## Windows native installation
 
@@ -12,7 +12,7 @@ With Python 3.12 installed (any Python from 3.10 works; adjust the number), open
 
 ```powershell
 py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install modelsaar==1.1.0
+.\.venv\Scripts\python.exe -m pip install modelsaar==1.2.0
 .\.venv\Scripts\modelsaar.exe init
 .\.venv\Scripts\modelsaar.exe serve
 ```
@@ -27,7 +27,7 @@ for you: bring them with your runtime's own tools. (After 0.2.0 an administrator
 managed runtime for an allow-listed model — [lifecycle.md](lifecycle.md); off by default.)
 
 ```bash
-git clone --branch v1.1.0 https://github.com/gopalasubramanium/modelsaar.git && cd modelsaar
+git clone --branch v1.2.0 https://github.com/gopalasubramanium/modelsaar.git && cd modelsaar
 python3 -m venv .venv && . .venv/bin/activate
 pip install -e .            # editable install from source; `pip install .` for a plain install
 modelsaar init              # discovers Ollama on 127.0.0.1:11434 or pass --endpoint/--type
@@ -54,9 +54,9 @@ Files created by `init` (default `~/.modelsaar`, override with `MODELSAAR_HOME` 
 ~/.modelsaar/state/modelsaar.db   probe evidence, measurements, decision log (metadata only)
 ```
 
-From `v0.2.0` the release workflow also publishes `modelsaar` to PyPI (`pip install modelsaar==1.1.0`) and a
-multi-architecture image (`ghcr.io/gopalasubramanium/modelsaar:v1.1.0`, linux/amd64 and linux/arm64). Check
-that the version exists there before relying on it; installing from the tag (`git checkout v1.1.0 && pip
+From `v0.2.0` the release workflow also publishes `modelsaar` to PyPI (`pip install modelsaar==1.2.0`) and a
+multi-architecture image (`ghcr.io/gopalasubramanium/modelsaar:v1.2.0`, linux/amd64 and linux/arm64). Check
+that the version exists there before relying on it; installing from the tag (`git checkout v1.2.0 && pip
 install .`) always works and gives the same package.
 
 Once the gateway runs, `http://127.0.0.1:8484/admin/ui` is the [admin console](admin-console.md): health,
@@ -102,13 +102,13 @@ configuration that binds inside the container and points at the host's server �
 [`examples/config.docker.yaml`](../examples/config.docker.yaml) is exactly that for Ollama.
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/gopalasubramanium/modelsaar/v1.1.0/examples/config.docker.yaml
+curl -fsSLO https://raw.githubusercontent.com/gopalasubramanium/modelsaar/v1.2.0/examples/config.docker.yaml
 docker run -d --name modelsaar \
   -p 127.0.0.1:8484:8484 \
   -v modelsaar-data:/data \
   -v "$(pwd)/config.docker.yaml:/data/config.yaml:ro" \
   --add-host host.docker.internal:host-gateway \
-  ghcr.io/gopalasubramanium/modelsaar:v1.1.0
+  ghcr.io/gopalasubramanium/modelsaar:v1.2.0
 docker exec modelsaar modelsaar keys show --reveal     # the API key and the admin key, created on first start
 curl -s http://127.0.0.1:8484/healthz
 ```

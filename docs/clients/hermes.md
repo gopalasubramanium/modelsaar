@@ -47,6 +47,24 @@ MODELSAAR_API_KEY=<first line of ~/.modelsaar/keys/api_keys>
 Interactive alternative: `hermes model` → *Custom endpoint* → URL `http://127.0.0.1:8484/v1`, key,
 model `auto`, context length, API mode *chat completions*.
 
+## Images on a self-hosted gateway
+
+A working text chat does not establish that Telegram forwards photo pixels. If Hermes reports that
+its auxiliary vision model is unconfigured, use the already configured main provider for vision and
+select ModelSaar’s vision alias. Verify that `auto-vision` appears in this gateway’s model list first.
+
+```yaml
+auxiliary:
+  vision:
+    provider: main
+    model: auto-vision
+```
+
+Merge those two fields into your existing configuration. Send a new photo with a question whose answer
+is absent from the caption. A gateway decision with image input and a correct visible answer verifies the
+path. Audio documents and video attachments have separate client handlers. A model can receive a filename
+even when Telegram shows a playable attachment. [Hermes vision configuration](https://hermes-agent.nousresearch.com/docs/user-guide/features/vision)
+
 ## Tools
 
 Hermes uses native tools over Chat Completions and documents backend requirements (llama.cpp

@@ -219,7 +219,7 @@ async def chat_completions(request: Request) -> Response:
         caller = _require_caller(state, request)
         body = await _read_json(request, state.cfg.server.max_request_bytes)
         req = parse_chat_request(body)
-        frame_count = await sample_request(body, state.cfg.pipelines.video_frames, state.video_decoder)
+        frame_count = await sample_request(body, state.cfg.pipelines.video_frames, state.video_decoder, alias=state.cfg.aliases.get(req.model))
         if frame_count:
             req = parse_chat_request(body)
     except ProtocolError as e:
@@ -273,7 +273,7 @@ async def cluster_job_endpoint(request: Request) -> Response:
             return _json(202 if view["state"] in ("queued", "submitted") else 200, view, job_headers)
         renew = asyncio.create_task(job.renew())
         try:
-            frames = await sample_request(body, state.cfg.pipelines.video_frames, state.video_decoder)
+            frames = await sample_request(body, state.cfg.pipelines.video_frames, state.video_decoder, alias=state.cfg.aliases.get(req.model))
             if frames:
                 req = parse_chat_request(body)
             response = await _chat_core(

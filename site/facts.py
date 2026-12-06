@@ -39,7 +39,7 @@ SOURCE_IS_RELEASED = SOURCE_VERSION == PYPI_VERSION
 SOURCE_MINOR = ".".join(SOURCE_VERSION.split(".")[:2])
 SOURCE_NOTES_PATH = f"/docs/releases/v{SOURCE_VERSION}/"
 # What SOURCE_VERSION adds over the previous release, as the pages name it (one phrase; edit per release).
-SOURCE_ADDS = "the admin console and research routing"
+SOURCE_ADDS = "named video frame-sampling aliases and a native video capability probe"
 ADMIN_CONSOLE_URL = "http://127.0.0.1:8484/admin/ui"
 ADMIN_KEY_COMMAND = "cat ~/.modelsaar/keys/admin_key"
 
@@ -140,7 +140,7 @@ class _Counts(dict):
     __getattr__ = dict.__getitem__
 
 
-TEST_COUNTS = _Counts(total=810, reviewer=29, sandbox=7)  # Non-live tests collected at the built revision.
+TEST_COUNTS = _Counts(total=822, reviewer=29, sandbox=7)  # Non-live tests collected at the built revision.
 
 
 # ---- support matrix: one row per claim, with the kind of evidence behind it ------------------------
@@ -446,7 +446,7 @@ def llms_txt(site_url: str, pages: list[tuple[str, str, str]]) -> str:
         "",
         f"The source tree this site is built from is version {SOURCE_VERSION}"
         + (f", the current release. Version {SOURCE_MINOR} adds {SOURCE_ADDS}" if SOURCE_IS_RELEASED else f", which adds {SOURCE_ADDS} and is being released; until the release facts above name it, the installer and the package index provide {PYPI_VERSION} without them")
-        + ": an admin console at /admin/ui (health, recent requests with a plain-language explanation of each routing decision, an allowlist of routing settings with preview, apply and undo) and research requests "
+        + ". Short MP4s can be sampled into still frames on a vision deployment when enabled. The gateway also includes the admin console at /admin/ui and research requests "
         "recognised from the current user message and ranked on trial counts the operator imports. ModelSaar does not judge the quality of individual answers and does not check citations.",
         "",
         "## Pages",

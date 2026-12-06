@@ -468,6 +468,7 @@ class CascadeConfig(StrictModel):
 
 class AliasConfig(StrictModel):
     profile: Literal["quality", "balanced", "fast"] = "quality"
+    sample_video_frames: bool = False  # opt-in for chat clients that cannot send per-request hints
     cascade: CascadeConfig = CascadeConfig()
     # Default time budget for requests of this alias (see BudgetConfig). None = no budget.
     budget: BudgetConfig | None = None

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.0
+
+* Clients that can upload an MP4 can select a configured `auto-video-as-stills` alias to sample it
+  with a vision model. A new `video_in` probe checks whether a deployment can identify three
+  successive colours in a native video request. [Video setup and usage](docs/pipelines.md#video-input-for-chat).
+
 ## 1.1.0
 
 Two additions, both backward compatible; a 1.0 configuration runs unchanged. An admin console shows
