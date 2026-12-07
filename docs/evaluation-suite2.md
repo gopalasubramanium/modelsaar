@@ -1,14 +1,14 @@
 # Evaluation suite 2: strata, schema and splits
 
 Suite 2 (`suite2`) is a planned, stratified synthetic task suite for `modelsaar eval`. This page defines its
-schema and lists the generated files. Five of the six strata exist (WO 2.2: `general_chat` and
-`strict_json`; WO 2.3: `coding_with_tools`; WO 2.4: `vision`; WO 2.5: `long_context`); `research` is written in
-WO 2.6. **No suite 2 task has been run against a model.**
+schema and lists the generated files. All six strata exist (WO 2.2: `general_chat` and `strict_json`; WO 2.3:
+`coding_with_tools`; WO 2.4: `vision`; WO 2.5: `long_context`; WO 2.6: `research`), 360 tasks in all. **No suite 2
+task has been run against a model.**
 
 The existing 47-task set (`src/modelsaar/evaluation/fixtures/tasks.jsonl`, described in
 [Evaluation](evaluation.md)) and its published results are unchanged. Suite 2 is additive. `modelsaar eval`
 still reads only `tasks.jsonl`, and no command-line option loads suite 2 files yet. The harness can run a suite 2
-task handed to it, including the two-turn tool tasks, the vision tasks and the long_context tasks below (tests
+task handed to it, including the two-turn tool tasks, the vision, long_context and research tasks below (tests
 do this on fake backends).
 
 ## Files
@@ -35,7 +35,7 @@ There are six strata, spelled exactly as below. Each stratum needs **at least 50
 | `vision` | questions about an image in the request | `contains`, `contains_any`, `number` |
 | `strict_json` | answers that must be JSON matching a schema | `json_schema` |
 | `long_context` | questions over a long supplied text | `contains`, `contains_any`, `number`, `json_schema` |
-| `research` | questions answered from supplied offline source snapshots | `contains`, `contains_any`, `number` |
+| `research` | questions answered from supplied offline source snapshots | `contains`, `contains_any`, `number`, `json_schema` |
 
 The scorers are the seven that exist in `src/modelsaar/evaluation/scoring.py`: `nonempty`, `contains`,
 `contains_any`, `number`, `json_schema`, `tool_call` and `code_exec`. Their rules are in
@@ -46,7 +46,8 @@ seven, not this column.
 **Validation boundary:** the WO 2.1 validator checks only the scorer type, `expected.type`. The fields each
 scorer needs (`value`, `tol`, `schema`, `checks`, `name`, `args_contains`, `harness`, `stdout`, `timeout_s`) follow
 `src/modelsaar/evaluation/scoring.py`. The validator does not check them; the task fixtures written in later
-orders exercise them. WO 2.3 added two checks, for tool tasks only: `tools` and `follow_up` (below).
+orders exercise them. WO 2.3 added two checks, for tool tasks only: `tools` and `follow_up` (below). WO 2.6 adds
+one for research tasks only: the `json_schema` scorer, its exact schema and its two checks (below).
 
 ## Record schema
 
@@ -87,6 +88,11 @@ A `long_context` task (WO 2.5) also carries `input_size_class`: `8k`, `16k`, `32
 gateway's input estimate (see [long_context](#long_context-wo-25)). Its `budget.max_input_tokens` must be that
 class's ceiling (8192, 16384, 32768 or 65536). Other strata may omit the field; when present it follows the same
 rules.
+
+A `research` task (WO 2.6) also carries `answerable`, a JSON boolean (`true` or `false`, not a string or number).
+When it is `false`, `expected` must be a `json_schema` expectation whose `checks` are exactly the abstention pair
+`{"answer": "UNANSWERABLE", "source_id": "NONE"}`. When it is `true`, the checks must name a gold answer and
+source id other than that pair.
 
 The budget is a per-task declaration that the harness does not read yet. It still sends `max_tokens` 400 on
 every request, including both turns of a two-turn task. WO 2.3 changed the harness only to run two-turn tool
@@ -136,14 +142,18 @@ It refuses:
 * a `suite2-` file that names no stratum;
 * an image part (`image_url`, `input_image` or `image`) whose URL is not inline `data:image/png;base64` data, such
   as a remote, protocol-relative or `file:` URL, or whose data is not base64-encoded PNG (WO 2.4);
-* a task in `suite2-vision.jsonl` without exactly one image part (WO 2.4).
+* a task in `suite2-vision.jsonl` without exactly one image part (WO 2.4);
+* a `research` task without `answerable`, with a non-boolean `answerable`, or whose `answerable` does not match
+  its gold (the abstention pair exactly when `false`, never when `true`) (WO 2.6);
+* a `research` task whose scorer is not `json_schema`, whose schema is not exactly an object of the two string
+  properties `answer` and `source_id`, both required, with `additionalProperties` false, or whose `checks` do not
+  compare exactly `answer` and `source_id`, each a string (WO 2.6).
 
 Its fixtures check each refusal and accept a valid two-task suite. The same test validates every
 `suite2-*.jsonl` file that exists.
 
-The count rule (at least 50 per stratum and 300 in total) is unit-tested on fixtures. It applies to the real
-files once all six stratum files exist. Until then the real-file count check is **NOT RUN**: after WO 2.5 five
-of the six stratum files exist.
+The count rule (at least 50 per stratum and 300 in total) is unit-tested on fixtures. Since WO 2.6 all six
+stratum files exist, and a test applies the rule to the real files: 60 tasks per stratum, 360 in total.
 
 ## Generated files
 
@@ -167,6 +177,7 @@ python scripts/gen_suite2.py --check    # regenerate in memory and compare; writ
 | `suite2-coding_with_tools.jsonl` | 60 (30 calib, 30 test) | `ct-shell-call`, `ct-read-followup`, `ct-code-func` | `ct-search-call`, `ct-grep-followup`, `ct-code-transform` | `tool_call` (+ `number` for the final turn of the follow-up families), `code_exec` | `agent` (tool tasks), `coding` (`code_exec`) | 512 |
 | `suite2-vision.jsonl` | 60 (30 calib, 30 test) | `vi-count-squares`, `vi-colour-block`, `vi-token-print` | `vi-count-mixed`, `vi-colour-position`, `vi-token-label` | `number` (`tol` 0) for counts and printed numbers, `contains` for colours and printed codes | `document_vision` | 64 |
 | `suite2-long_context.jsonl` | 60 (30 calib, 30 test) | `lc-code-lookup`, `lc-number-lookup`, `lc-two-hop` | `lc-serial-lookup`, `lc-reading-lookup`, `lc-chain-lookup` | `contains` for codes, `number` (`tol` 0) for numbers | `rag` | 64 (as `max_tokens`) |
+| `suite2-research.jsonl` | 60 (30 calib, 30 test) | `rs-permit-office`, `rs-lab-sample`, `rs-ship-berth` | `rs-shelf-mark`, `rs-sensor-unit`, `rs-orchard-plot` | `json_schema` with exact `checks` on `answer` and `source_id` | `rag` | 64 |
 
 **Strict JSON tasks:**
 
@@ -391,9 +402,84 @@ scorer's detail, which names the expected value. `scoring.py` is unchanged.
 The fake backend decides an answer from the simulated eval marker and its own task list, not by reading the
 document, so a simulated run's long_context scores measure nothing beyond routing. Real long-context accuracy is **NOT RUN**.
 
+### research (WO 2.6)
+
+The 60 tasks each hold one user message: an instruction, three to five short synthetic passages labelled `[S1]`,
+`[S2]` and so on, and a question. The passages are the task's offline source snapshot: the whole source is in the
+request, nothing is fetched, and no task carries a URL, `tools` or `response_format`. Messages are 987 to 1,547
+characters; the file is 105,825 bytes. The families ask for a licence code issued by a permit office, a laboratory's
+sample label, a vessel's berth, an archive ledger's shelf mark, a sensor unit's call sign and an orchard plot's
+parcel number. Names are invented syllable combinations, and every passage states a fact about a different name.
+
+* **Answerable tasks** (8 per family, 48 in all, 24 per split): exactly one passage names the asked key, and it
+  states the answer, which occurs exactly once in the request. Gold is that answer and that passage's id.
+* **Unanswerable tasks** (2 per family, 12 in all, 6 per split): no passage names the asked key. Gold is the
+  abstention pair `{"answer": "UNANSWERABLE", "source_id": "NONE"}`, which the instruction spells out.
+
+**Scoring** uses the existing `json_schema` scorer; `scoring.py` and `SCORER_VERSION` are unchanged. The schema is
+an object with two required strings, `answer` and `source_id`, and no other key. The checks compare both exactly,
+so:
+
+* the right answer attributed to the wrong passage fails;
+* a list of passage ids, an extra key, a code fence around the JSON, or a change of case fails;
+* abstaining on an answerable task fails, and any answer on an unanswerable task fails.
+
+The prompt asks for JSON in words only. The request sends no `response_format`, so routing does not need a
+`json_schema`-capable deployment.
+
+**Routing label:** `rag`. No task's text matches the gateway's research-intent phrases (`research_intent`), so the
+tasks do not ask for hosted search; a test checks every prompt.
+
+**Abstention.** Each research record carries a boolean `abstained`. It is true exactly when the reply's whole
+content parses as a JSON object equal to the abstention pair, and false otherwise, including replies that are not
+JSON and requests that got no HTTP 200 answer. It is computed in memory from the reply; no answer text is
+stored. Records of other strata carry no `abstained`. A research record reused by `--resume` from a checkpoint
+without a boolean `abstained` (one written before WO 2.6, or a corrupt value) gets `false` in memory: the earlier
+reply cannot be recovered. No request is sent and the checkpoint file is not rewritten, so `research_outcomes`
+counts every record.
+
+**Outcomes.** Every research task stays in the overall totals. When `evaluate` receives research tasks, the
+report also gains `research_outcomes`: for each policy, the answerable and the unanswerable test tasks with
+separate denominators. Each group gives its task, scored, skipped and correct counts, the accuracy with its 95%
+Wilson interval, the number of records that carry `abstained`, and how many abstained. The answerable group adds
+`false_abstention_rate` (abstentions over its records that carry `abstained`) and the unanswerable group
+`correct_abstention_rate` (the same over its own records). The oracle's entries carry no `abstained`, so
+its abstention rates are `null`. These are counts and rates only.
+
+**Records:** the value-free details of WO 2.5a: `json: correct`, `json: not JSON`, `json: schema mismatch` or
+`json: a checked field differs`.
+
+**Tests** (`tests/test_suite2_research.py`, plus the schema, generation and record-privacy tests):
+
+* the counts, families, splits, category, budget and schema above; one user message; no tools, `response_format`
+  or URL;
+* reading the passages alone resolves every answer and source, and the asked key appears in no passage of an
+  unanswerable task;
+* no prompt matches a research-intent phrase;
+* every gold reply passes the real scorer, and each failure above fails it;
+* the `abstained` rule on the exact pair, reordered keys, list content, a fence, an extra key, a change of case,
+  plain text and malformed responses;
+* **no network:** all 60 tasks run through a test gateway and a loopback fake backend with
+  `socket.socket.connect` and `connect_ex` guarded. A guarded connection to any non-loopback address raises
+  before the real connect runs, and a negative control to 192.0.2.1 (a reserved documentation address) is refused
+  before any traffic. Only the gateway's and the fake's loopback ports are contacted; the fake receives all 60
+  requests; hosted tools are off;
+* `research_outcomes` with exact counts and rates from scripted replies; `abstained` on 422 and transport
+  failures; a resumed run over a checkpoint whose `abstained` is missing, a string, `null` or a number: no request
+  is sent, every record gets `false`, the checkpoint bytes are unchanged and the outcomes count every record;
+* the record-privacy test with research tasks in every sweep: research records and checkpoint lines gain only
+  the boolean `abstained`, `research_outcomes` holds only numbers, and no passage, question, gold answer or reply
+  text reaches a record, checkpoint, report, rendered report or log;
+* the validator refuses a missing or non-boolean `answerable` and a marker that contradicts the gold, and any
+  other scorer, a missing or extra check key, a non-string property, a missing required key and
+  `additionalProperties` other than false, including in corrupted copies of the real file written to a
+  temporary directory (the fixture itself is unchanged).
+
+The fake backend does not read the passages, so a simulated run's research scores measure nothing beyond routing.
+Real research accuracy and abstention are **NOT RUN**.
+
 ## Not covered here
 
-* Writing the remaining tasks: `research` (WO 2.6).
 * Statistics (WO 2.7).
 * The baseline comparison (WO 2.8).
 * The report (WO 2.9).

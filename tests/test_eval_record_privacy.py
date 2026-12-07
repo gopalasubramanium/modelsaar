@@ -7,6 +7,10 @@ and tasks from every suite 2 stratum, with replies that carry unique sentinel wo
 reaches a record, the checkpoint file, the report, ``skip_reasons``, the rendered report or stderr. They also show
 that only the detail changed: ``ok`` and every summary number are identical to a run that keeps raw details.
 
+Research tasks (WO 2.6) add exactly two things: a boolean ``abstained`` on each research record and the aggregate
+``research_outcomes`` (counts, denominators, rates and intervals). Neither carries a passage, question, expected
+answer, source id or reply text.
+
 The gateway is replaced by ``httpx.MockTransport`` on both harness clients and the sandbox by a stub, so nothing
 listens, connects or runs model code.
 """
@@ -27,7 +31,7 @@ from modelsaar.evaluation.harness import EvalRun, evaluate, load_tasks, render_r
 from modelsaar.evaluation.scoring import SCORER_VERSION
 
 FIXTURES = Path(harness.__file__).parent / "fixtures"
-SUITE2 = ("general_chat", "strict_json", "coding_with_tools", "vision", "long_context")
+SUITE2 = ("general_chat", "strict_json", "coding_with_tools", "vision", "long_context", "research")
 DEP = "local/a"
 # Sentinel words: letters only, so the number scorer never reads them and no id or latency can contain them.
 WRONG, RIGHT, NEAR, UPSTREAM, OUTPUT, STDERR, RUNNER = (
@@ -47,14 +51,14 @@ VALUE_FREE = re.compile(
 
 
 def _tasks() -> list[dict[str, Any]]:
-    """All 47 legacy tasks, plus per suite 2 stratum and scorer (and follow-up kind) two calib and two test
-    tasks, so every scorer and both turn kinds run in each sweep."""
+    """All 47 legacy tasks, plus per suite 2 stratum and scorer (and follow-up kind, and research answerability)
+    two calib and two test tasks, so every scorer, both turn kinds and both research groups run in each sweep."""
     picked = list(load_tasks())
     for stratum in SUITE2:
         rows = load_tasks(FIXTURES / f"suite2-{stratum}.jsonl")
-        groups: dict[tuple[str, bool, str], list[dict[str, Any]]] = {}
+        groups: dict[tuple[str, bool, str, Any], list[dict[str, Any]]] = {}
         for t in rows:
-            groups.setdefault((t["expected"]["type"], "follow_up" in t, t["split"]), []).append(t)
+            groups.setdefault((t["expected"]["type"], "follow_up" in t, t["split"], t.get("answerable")), []).append(t)
         for group in groups.values():
             picked += group[:2]
     return picked
@@ -197,7 +201,44 @@ def _forbidden(mode: str) -> list[str]:
                 out.append(value)
         if t["expected"]["type"] == "code_exec":
             out.append(str(t["expected"]["stdout"]).strip()[:30])
+        if t.get("stratum") == "research":  # every passage line, the question and a gold answer
+            content = t["messages"][0]["content"]
+            out += re.findall(r"^\[S\d+\] (.{30})", content, re.MULTILINE) + [content.rsplit("Question: ", 1)[1][:30]]
+            if t["answerable"]:
+                out.append(t["expected"]["checks"]["answer"])
     return [x for x in out if x.strip()]
+
+
+RESEARCH_GROUP_KEYS = {"tasks", "scored", "skipped", "correct", "accuracy", "ci95", "abstention_records", "abstained"}
+
+
+def _assert_research_adds_only_flags_and_counts(rep: dict[str, Any], checkpoint: str, mode: str) -> None:
+    research = {t["id"]: t for t in TASKS if t.get("stratum") == "research"}
+    assert {t["answerable"] for t in research.values()} == {True, False}
+    records = rep["records"]
+    other_keys = set().union(*(set(r) for r in records if r["task"] not in research))
+    assert "abstained" not in other_keys, "only research records carry abstained"
+    for rec in records:
+        if rec["task"] in research:
+            assert set(rec) - other_keys == {"abstained"} and isinstance(rec["abstained"], bool), rec
+            want = mode == "right" and not research[rec["task"]]["answerable"]
+            assert rec["abstained"] is want, (mode, rec["task"])
+    lines = [json.loads(x) for x in checkpoint.splitlines() if x.strip()]
+    assert all(isinstance(x["abstained"], bool) for x in lines if x["task"] in research)
+    assert all("abstained" not in x for x in lines if x["task"] not in research)
+    outcomes = rep["research_outcomes"]
+    assert set(outcomes) == set(rep["results"])
+    for groups in outcomes.values():
+        assert set(groups) == {"answerable", "unanswerable"}
+        assert set(groups["answerable"]) == RESEARCH_GROUP_KEYS | {"false_abstention_rate"}
+        assert set(groups["unanswerable"]) == RESEARCH_GROUP_KEYS | {"correct_abstention_rate"}
+        for group in groups.values():
+            for k, v in group.items():
+                if k == "ci95":
+                    assert v is None or (isinstance(v, list) and all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in v)), (k, v)
+                else:
+                    assert v is None or (isinstance(v, (int, float)) and not isinstance(v, bool)), (k, v)
+    assert outcomes["auto (live routing)"]["answerable"]["tasks"] == sum(1 for t in research.values() if t["split"] == "test" and t["answerable"])
 
 
 @pytest.mark.parametrize("mode", ["right", "wrong", "near", "upstream"])
@@ -214,6 +255,7 @@ def test_no_task_or_answer_text_reaches_records_checkpoints_reports_or_logs(tmp_
     for where, blob in blobs.items():
         for text in _forbidden(mode):
             assert text not in blob, (mode, where, text)
+    _assert_research_adds_only_flags_and_counts(rep, checkpoint, mode)
     kinds = {(t["expected"]["type"], "follow_up" in t) for t in TASKS}
     assert {("contains", False), ("contains_any", False), ("number", False), ("nonempty", False), ("json_schema", False),
             ("tool_call", False), ("tool_call", True), ("code_exec", False)} <= kinds  # fmt: skip

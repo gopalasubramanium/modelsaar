@@ -10,7 +10,7 @@ fixed id order. All content is original and synthetic (Apache-2.0): names are in
 addresses use the reserved example.org and example.com domains only.
 
 Strata generated so far: ``general_chat`` and ``strict_json`` (WO 2.2), ``coding_with_tools`` (WO 2.3), ``vision``
-(WO 2.4), ``long_context`` (WO 2.5). Standard library only, except that the vision images are drawn with Pillow (the ``dev`` extra, imported
+(WO 2.4), ``long_context`` (WO 2.5), ``research`` (WO 2.6). Standard library only, except that the vision images are drawn with Pillow (the ``dev`` extra, imported
 only when the vision files are built). Pillow draws only axis-aligned rectangles and a fixed 5x7 glyph table in a
 fixed palette; the PNG bytes come from the standard-library encoder below, never from Pillow's PNG writer, so they
 do not depend on the Pillow or zlib build. Nothing is fetched, nothing is read from outside this repository and no
@@ -42,6 +42,7 @@ STRICT_JSON_BUDGET = {"max_output_tokens": 256}
 CODING_WITH_TOOLS_BUDGET = {"max_output_tokens": 512}
 VISION_BUDGET = {"max_output_tokens": 64}
 LONG_CONTEXT_MAX_TOKENS = 64  # declared output allowance (budget.max_tokens); the harness does not apply it
+RESEARCH_BUDGET = {"max_output_tokens": 64}
 
 Task = dict[str, Any]
 
@@ -813,6 +814,100 @@ def lc_chain_lookup(rng: random.Random) -> list[Task]:
 
 # ---------------------------------------------------------------------------------------------- files
 
+# ---------------------------------------------------------------------------------------------- research
+# WO 2.6: questions over short synthetic passages supplied in the request, each passage labelled with an id. The
+# reply is a JSON object naming the answer and the passage that states it; when no passage states it, the reply
+# is the fixed abstention pair. Scored by the existing json_schema scorer with exact checks on both keys. The
+# wording avoids research-intent phrases, so the requests are routed as questions over supplied text (rag).
+
+ABSTAIN = {"answer": "UNANSWERABLE", "source_id": "NONE"}
+RESEARCH_SCHEMA = {
+    "type": "object",
+    "properties": {"answer": {"type": "string"}, "source_id": {"type": "string"}},
+    "required": ["answer", "source_id"],
+    "additionalProperties": False,
+}
+RESEARCH_INSTRUCTION = (
+    "Read the passages below and answer the question using only what they say. Reply with only a JSON object "
+    'with two keys: "answer", the value exactly as a passage writes it, and "source_id", the id of the passage '
+    'that states it, such as "S2". If no passage states the answer, reply with exactly '
+    '{"answer": "UNANSWERABLE", "source_id": "NONE"}.'
+)
+PASSAGE_OPENERS = ["According to the quarterly register,", "In the latest site notes,", "The operations bulletin says that",
+                   "A short entry in the logbook records that", "The handover memo states that",
+                   "The audit summary notes that"]  # fmt: skip
+UNANSWERABLE_PER_FAMILY = 2
+
+
+def _passages(rng: random.Random, facts: list[str]) -> list[str]:
+    """One passage per fact: a filler sentence, the fact with an opener, and another filler sentence."""
+    return [f"{_filler(rng)} {rng.choice(PASSAGE_OPENERS)} {fact[0].lower()}{fact[1:]} {_filler(rng)}" for fact in facts]
+
+
+def _research_family(family: str, split: str, rng: random.Random, sentence: str, question: str,
+                     value: Callable[[random.Random], str]) -> list[Task]:  # fmt: skip
+    """Ten tasks: eight answerable (one passage states the asked key's value) and two unanswerable (the asked key
+    is in no passage). Every key and value in a task is distinct and no substring of another."""
+    abstain_at = set(rng.sample(range(1, PER_FAMILY + 1), UNANSWERABLE_PER_FAMILY))
+    tasks = []
+    for i in range(1, PER_FAMILY + 1):
+        n = rng.randint(3, 5)
+        keys = _names(rng, n + 1, set())
+        values: list[str] = []
+        while len(values) < n:
+            v = value(rng)
+            if all(v not in u and u not in v for u in values):
+                values.append(v)
+        asked, listed = keys[0], keys[1:]
+        answerable = i not in abstain_at
+        if answerable:
+            listed[0] = asked  # the asked key, placed below at a seeded position
+        facts = [sentence.format(key=k, value=v) for k, v in zip(listed, values, strict=True)]
+        order = list(range(n))
+        rng.shuffle(order)
+        passages = _passages(rng, [facts[j] for j in order])
+        source = f"S{order.index(0) + 1}"
+        body = "\n".join(f"[S{j + 1}] {text}" for j, text in enumerate(passages))
+        content = f"{RESEARCH_INSTRUCTION}\n\nPassages:\n{body}\n\nQuestion: {question.format(key=asked)}"
+        checks = {"answer": values[0], "source_id": source} if answerable else dict(ABSTAIN)
+        task = _base("research", "rs", family, split, i, "rag", RESEARCH_BUDGET)
+        task["messages"] = _user(content)
+        task["answerable"] = answerable
+        task["expected"] = {"type": "json_schema", "schema": json.loads(json.dumps(RESEARCH_SCHEMA)), "checks": checks}
+        tasks.append(task)
+    return tasks
+
+
+def rs_permit_office(rng: random.Random) -> list[Task]:
+    return _research_family("rs-permit-office", "calib", rng, "The permit office in {key} issued licence code {value}.",
+                            "Which licence code did the permit office in {key} issue?", lambda r: _lc_code(r, 2, 4))  # fmt: skip
+
+
+def rs_lab_sample(rng: random.Random) -> list[Task]:
+    return _research_family("rs-lab-sample", "calib", rng, "Laboratory {key} labelled its reference sample {value}.",
+                            "What label did laboratory {key} give its reference sample?", lambda r: _lc_code(r, 3, 3))  # fmt: skip
+
+
+def rs_ship_berth(rng: random.Random) -> list[Task]:
+    return _research_family("rs-ship-berth", "calib", rng, "The vessel {key} was assigned berth {value}.",
+                            "Which berth was the vessel {key} assigned?", lambda r: _lc_code(r, 1, 3))  # fmt: skip
+
+
+def rs_shelf_mark(rng: random.Random) -> list[Task]:
+    return _research_family("rs-shelf-mark", "test", rng, "The archive copy of the {key} ledger carries shelf mark {value}.",
+                            "What shelf mark does the archive copy of the {key} ledger carry?", lambda r: _lc_code(r, 4, 2, sep=""))  # fmt: skip
+
+
+def rs_sensor_unit(rng: random.Random) -> list[Task]:
+    return _research_family("rs-sensor-unit", "test", rng, "Sensor unit {key} reports under the call sign {value}.",
+                            "Under which call sign does sensor unit {key} report?", lambda r: _lc_code(r, 2, 2) + "-" + _lc_code(r, 2, 2))  # fmt: skip
+
+
+def rs_orchard_plot(rng: random.Random) -> list[Task]:
+    return _research_family("rs-orchard-plot", "test", rng, "Orchard plot {key} is registered under parcel number {value}.",
+                            "Under which parcel number is orchard plot {key} registered?", lambda r: _lc_code(r, 3, 4, sep="/"))  # fmt: skip
+
+
 FAMILIES: dict[str, list[tuple[str, Callable[[random.Random], list[Task]]]]] = {
     "general_chat": [("gc-echo-word", gc_echo_word), ("gc-capital", gc_capital), ("gc-list-count", gc_list_count),
                      ("gc-plural", gc_plural), ("gc-opposite", gc_opposite), ("gc-word-count", gc_word_count)],
@@ -827,6 +922,9 @@ FAMILIES: dict[str, list[tuple[str, Callable[[random.Random], list[Task]]]]] = {
     "long_context": [("lc-code-lookup", lc_code_lookup), ("lc-number-lookup", lc_number_lookup),
                      ("lc-two-hop", lc_two_hop), ("lc-serial-lookup", lc_serial_lookup),
                      ("lc-reading-lookup", lc_reading_lookup), ("lc-chain-lookup", lc_chain_lookup)],
+    "research": [("rs-permit-office", rs_permit_office), ("rs-lab-sample", rs_lab_sample),
+                 ("rs-ship-berth", rs_ship_berth), ("rs-shelf-mark", rs_shelf_mark),
+                 ("rs-sensor-unit", rs_sensor_unit), ("rs-orchard-plot", rs_orchard_plot)],
 }  # fmt: skip
 
 

@@ -425,6 +425,26 @@ its own atomic order with its own three-attempt limit and commit; it is not fold
     gateway and fake-backend ports are contacted; the fake backend saw every request; no task has tools or a
     URL; hosted tools are off; and a reserved external address (TEST-NET, 192.0.2.1) as a negative control is
     refused by the guard before any traffic.
+  * Record privacy (orchestrator, during attempt 1): `tests/test_eval_record_privacy.py` includes
+    `suite2-research` in its sweeps and checks that the saved report and checkpoint gain only the boolean
+    `abstained` and the aggregate `research_outcomes` counts, denominators and rates, with no passage, question,
+    expected answer, source or model reply text. Its existing all-strata privacy assertion stays active.
+  * Answerability marker (orchestrator, during attempt 1): the validator requires `answerable` as a real
+    boolean on every research task and refuses a missing or non-boolean marker; `answerable=false` requires
+    exactly the UNANSWERABLE/NONE gold pair, `answerable=true` a gold answer and source that are not that pair.
+    Tests assert exactly 8 answerable and 2 unanswerable per family, 48/12 in total, and refuse a corrupted copy
+    of the real file written to `tmp_path`, leaving the generated fixture unchanged.
+  * Research scorer and schema (orchestrator, independent review of attempt 1): the validator requires every
+    research task's `expected.type` to be `json_schema`, its schema to be exactly an object of two string
+    properties `answer` and `source_id`, both required, with `additionalProperties` false (no other schema key),
+    and its `checks` to compare exactly `answer` and `source_id`, each a string. The real fixture is unchanged.
+* **Allowed files (WO 2.6):**
+  * `scripts/gen_suite2.py`, new `src/modelsaar/evaluation/fixtures/suite2-research.jsonl`
+  * `src/modelsaar/evaluation/harness.py` (`abstained`, `research_outcomes`; `scoring.py` unchanged)
+  * new `tests/test_suite2_research.py`; `tests/test_suite2_schema.py`, `tests/test_suite2_generation.py`,
+    `tests/test_eval_record_privacy.py`, `tests/test_judge.py` (exact harness pin only)
+  * `docs/evaluation-suite2.md`, `docs/work-orders/phase-2-eval.md`, `docs/progress.md`, `PLAN.md`,
+    `site/facts.py` (test count only)
 * **Non-goals:**
   * live web search
   * R1 receipts
@@ -432,6 +452,10 @@ its own atomic order with its own three-attempt limit and commit; it is not fold
 * **Acceptance criteria:**
   * No network access: a test asserts the fixture transport is used (as expanded by clarification 2 above).
   * Abstention tasks are scored separately and reported with their own denominator.
+  * The validator refuses a research task with a scorer other than `json_schema`, a missing source check, an
+    extra check key, a property type other than string, a missing required key, `additionalProperties` other
+    than false, or any other schema change; tests show each refusal, including in a corrupted copy of the real
+    file in `tmp_path`, with the fixture unchanged.
 * **Commands:**
   * `$V/bin/python scripts/gen_suite2.py --check`
   * `$V/bin/pytest -rs -k "suite2 and research"`

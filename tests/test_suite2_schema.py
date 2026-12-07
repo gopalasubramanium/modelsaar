@@ -1,9 +1,9 @@
 """Suite 2 schema validator (WO 2.1; docs/evaluation-suite2.md).
 
 The validator lives here only and uses the standard library plus the routing task labels. It runs over every
-``src/modelsaar/evaluation/fixtures/suite2-*.jsonl`` that exists (five after WO 2.5), and fixtures check each
+``src/modelsaar/evaluation/fixtures/suite2-*.jsonl`` that exists (all six after WO 2.6), and fixtures check each
 refusal and a valid two-task suite. The count rule (>= 50 per stratum, >= 300 in total) applies to the real
-files once all six stratum files exist; until then the real-file count check is NOT RUN.
+files once all six stratum files exist, which they do from WO 2.6.
 """
 
 from __future__ import annotations
@@ -44,6 +44,13 @@ SCHEMA_TYPES = {"object", "array", "string", "integer", "number", "boolean"}
 IMAGE_PART_TYPES = ("image_url", "input_image", "image")
 IMAGE_PREFIX = "data:image/png;base64,"
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+# WO 2.6: every research task says whether its passages answer the question; an unanswerable task's gold is the
+# fixed abstention pair, and an answerable task's gold is a real answer and passage id, never that pair.
+ABSTAIN = {"answer": "UNANSWERABLE", "source_id": "NONE"}
+# WO 2.6 (review): a research task is scored by json_schema on exactly this object, with exact checks on both keys.
+RESEARCH_KEYS = ("answer", "source_id")
+RESEARCH_SCHEMA = {"type": "object", "properties": {k: {"type": "string"} for k in RESEARCH_KEYS},
+                   "required": list(RESEARCH_KEYS), "additionalProperties": False}  # fmt: skip
 MIN_PER_STRATUM = 50
 MIN_TOTAL = 300
 FILE_NAME = re.compile(r"suite2-(.+)\.jsonl")
@@ -131,6 +138,8 @@ def record_errors(where: str, rec: dict[str, Any], stratum_of_file: str) -> list
     errors.extend(_follow_up_errors(where, rec))
     errors.extend(_image_errors(where, rec, stratum_of_file))
     errors.extend(_size_class_errors(where, rec, stratum_of_file))
+    errors.extend(_research_scorer_errors(where, rec, stratum_of_file))
+    errors.extend(_answerable_errors(where, rec, stratum_of_file))
     return errors
 
 
@@ -248,6 +257,54 @@ def _size_class_errors(where: str, rec: dict[str, Any], stratum_of_file: str) ->
     ceiling = SIZE_CLASSES[size_class]
     if isinstance(budget, dict) and budget.get("max_input_tokens") != ceiling:
         return [f"{where}: budget max_input_tokens must be the {size_class} class ceiling {ceiling}"]
+    return []
+
+
+def _research_scorer_errors(where: str, rec: dict[str, Any], stratum_of_file: str) -> list[str]:
+    """WO 2.6 (review): in the research file, ``expected`` must be the ``json_schema`` scorer on an object of exactly
+    two string properties, ``answer`` and ``source_id``, both required, with ``additionalProperties`` false; and
+    its ``checks`` must compare exactly those two keys, each a string."""
+    if stratum_of_file != "research" or "expected" not in rec:
+        return []
+    expected = rec["expected"]
+    kind = expected.get("type") if isinstance(expected, dict) else None
+    if kind != "json_schema":
+        return [f"{where}: a research task must use the json_schema scorer, not {kind!r}"]
+    errors = []
+    schema = expected.get("schema")
+    schema = schema if isinstance(schema, dict) else {}
+    if schema.get("type") != "object" or schema.get("properties") != RESEARCH_SCHEMA["properties"]:
+        errors.append(f"{where}: a research schema must be an object with only the string properties answer and source_id")
+    required = schema.get("required")
+    if not (isinstance(required, list) and len(required) == len(RESEARCH_KEYS) and set(required) == set(RESEARCH_KEYS)):
+        errors.append(f"{where}: a research schema must require both answer and source_id")
+    if schema.get("additionalProperties") is not False:
+        errors.append(f"{where}: a research schema must set additionalProperties to false")
+    if set(schema) - set(RESEARCH_SCHEMA):
+        errors.append(f"{where}: a research schema has keys beyond type, properties, required and additionalProperties")
+    checks = expected.get("checks")
+    if not (isinstance(checks, dict) and set(checks) == set(RESEARCH_KEYS) and all(isinstance(v, str) for v in checks.values())):
+        errors.append(f"{where}: a research task must check exactly answer and source_id, each a string")
+    return errors
+
+
+def _answerable_errors(where: str, rec: dict[str, Any], stratum_of_file: str) -> list[str]:
+    """WO 2.6: ``answerable`` is required in the research file and must be a real boolean wherever it appears;
+    false needs the exact abstention pair as the gold checks, true needs gold that is not that pair."""
+    if "answerable" not in rec:
+        return [f"{where}: a research task needs a boolean answerable"] if stratum_of_file == "research" else []
+    answerable = rec["answerable"]
+    if not isinstance(answerable, bool):
+        return [f"{where}: answerable must be true or false, not {answerable!r}"]
+    expected = rec.get("expected")
+    checks = expected.get("checks") if isinstance(expected, dict) else None
+    if not answerable and checks != ABSTAIN:
+        return [f"{where}: an unanswerable task's gold must be exactly the abstention pair UNANSWERABLE/NONE"]
+    if answerable:
+        ok = (isinstance(checks, dict) and _nonempty_str(checks.get("answer")) and _nonempty_str(checks.get("source_id"))
+              and checks.get("answer") != ABSTAIN["answer"] and checks.get("source_id") != ABSTAIN["source_id"])  # fmt: skip
+        if not ok:
+            return [f"{where}: an answerable task needs a gold answer and source id, not the abstention pair"]
     return []
 
 
@@ -480,7 +537,8 @@ def test_a_malformed_budget_is_refused(budget: Any, messages: list[str]) -> None
 
 def test_an_id_repeated_across_files_is_refused() -> None:
     chat, other = _valid_pair()
-    other = {**other, "id": chat["id"], "stratum": "research", "category": "research"}
+    other = {**other, "id": chat["id"], "stratum": "research", "category": "research", "answerable": True,
+             "expected": {"type": "json_schema", "schema": RESEARCH_SCHEMA, "checks": {"answer": "pineapple", "source_id": "S1"}}}  # fmt: skip
     files = {"suite2-general_chat.jsonl": _jsonl(chat), "suite2-research.jsonl": _jsonl(other)}
     assert validate_files(files) == [
         "suite2-research.jsonl:1: id 's2-chat-calib-01' already used at suite2-general_chat.jsonl:1"
@@ -779,7 +837,7 @@ def test_every_real_suite2_file_is_valid() -> None:
 
 
 def test_the_real_suite2_counts_once_every_stratum_file_exists() -> None:
-    """Enforced only when all six stratum files exist. Until then (five exist after WO 2.5) this check is NOT
+    """Enforced only when all six stratum files exist. Until then (five existed after WO 2.5) this check is NOT
     RUN on real files (docs/evaluation-suite2.md), and the test asserts that the file set is a partial one."""
     files = _real_suite_files()
     present = {file_stratum(name) for name in files}
@@ -800,3 +858,191 @@ def test_suite2_files_ship_with_the_existing_package_data_glob_and_the_harness_s
         assert fnmatch.fnmatch(f"evaluation/fixtures/suite2-{stratum}.jsonl", "evaluation/fixtures/*.jsonl")
         assert file_stratum(f"suite2-{stratum}.jsonl") == stratum
     assert harness.FIXTURES == FIXTURE_DIR / "tasks.jsonl"
+
+
+# ---------------------------------------------------------------------------------------------------- research (WO 2.6)
+
+RS = "suite2-research.jsonl:1"
+
+
+def _rs_task(**overrides: Any) -> dict[str, Any]:
+    task = _task(id="s2-rs-calib-01", stratum="research", template_family="rs-sample", category="rag", answerable=True,
+                 expected={"type": "json_schema", "schema": RESEARCH_SCHEMA, "checks": {"answer": "RX-2065", "source_id": "S1"}})  # fmt: skip
+    task.update(overrides)
+    return task
+
+
+def _rs(task: dict[str, Any]) -> list[str]:
+    return validate_files({"suite2-research.jsonl": _jsonl(task)})
+
+
+def test_research_tasks_with_a_consistent_answerable_marker_are_accepted() -> None:
+    assert _rs(_rs_task()) == []
+    abstain = {"type": "json_schema", "schema": RESEARCH_SCHEMA, "checks": dict(ABSTAIN)}
+    assert _rs(_rs_task(answerable=False, expected=abstain)) == []
+
+
+def test_a_research_task_without_a_real_boolean_answerable_is_refused() -> None:
+    missing = _rs_task()
+    del missing["answerable"]
+    assert _rs(missing) == [f"{RS}: a research task needs a boolean answerable"]
+    for value in ("true", 1, 0, None, "no"):
+        assert _rs(_rs_task(answerable=value)) == [f"{RS}: answerable must be true or false, not {value!r}"], value
+    assert _one(_task()) == [], "outside the research file the marker is optional"
+    assert _one(_task(answerable="yes")) == [f"{W}: answerable must be true or false, not 'yes'"]
+
+
+def test_the_answerable_marker_must_match_the_gold() -> None:
+    unanswerable = f"{RS}: an unanswerable task's gold must be exactly the abstention pair UNANSWERABLE/NONE"
+    answerable = f"{RS}: an answerable task needs a gold answer and source id, not the abstention pair"
+    exp = lambda checks: {"type": "json_schema", "schema": RESEARCH_SCHEMA, "checks": checks}  # noqa: E731
+    exactly = f"{RS}: a research task must check exactly answer and source_id, each a string"
+    assert _rs(_rs_task(answerable=False)) == [unanswerable]
+    assert _rs(_rs_task(answerable=False, expected=exp({"answer": "UNANSWERABLE", "source_id": "S1"}))) == [unanswerable]
+    assert _rs(_rs_task(answerable=False, expected=exp({**ABSTAIN, "note": "x"}))) == [exactly, unanswerable]
+    assert _rs(_rs_task(answerable=True, expected=exp(dict(ABSTAIN)))) == [answerable]
+    assert _rs(_rs_task(answerable=True, expected=exp({"answer": "UNANSWERABLE", "source_id": "S2"}))) == [answerable]
+    assert _rs(_rs_task(answerable=True, expected=exp({"answer": "RX-2065", "source_id": "NONE"}))) == [answerable]
+    assert _rs(_rs_task(answerable=True, expected=exp({"answer": ""}))) == [exactly, answerable]
+
+
+SCORER_MSG = {
+    "scorer": f"{RS}: a research task must use the json_schema scorer, not 'contains'",
+    "shape": f"{RS}: a research schema must be an object with only the string properties answer and source_id",
+    "required": f"{RS}: a research schema must require both answer and source_id",
+    "additional": f"{RS}: a research schema must set additionalProperties to false",
+    "keys": f"{RS}: a research schema has keys beyond type, properties, required and additionalProperties",
+    "checks": f"{RS}: a research task must check exactly answer and source_id, each a string",
+}
+
+
+def _rs_expected(schema: Any = None, checks: Any = None) -> dict[str, Any]:
+    schema = copy.deepcopy(RESEARCH_SCHEMA) if schema is None else schema
+    return {"type": "json_schema", "schema": schema, "checks": {"answer": "RX-2065", "source_id": "S1"} if checks is None else checks}
+
+
+def _schema(**changes: Any) -> dict[str, Any]:
+    schema = copy.deepcopy(RESEARCH_SCHEMA)
+    for k, v in changes.items():
+        if v is _DROP:
+            del schema[k]
+        else:
+            schema[k] = v
+    return schema
+
+
+_DROP = object()
+
+
+def test_a_research_task_with_another_scorer_is_refused() -> None:
+    contains = {"type": "contains", "value": "RX-2065"}
+    assert _rs(_rs_task(expected=contains)) == [
+        SCORER_MSG["scorer"], f"{RS}: an answerable task needs a gold answer and source id, not the abstention pair"
+    ]
+    for kind in ("number", "contains_any", "nonempty", "tool_call", "code_exec"):
+        errors = _rs(_rs_task(expected={"type": kind, "value": 1}))
+        assert errors[0] == f"{RS}: a research task must use the json_schema scorer, not {kind!r}", kind
+    assert _one(_task(expected={"type": "contains", "value": "x"})) == [], "other strata keep their own scorers"
+
+
+def test_a_research_task_whose_checks_are_not_exactly_answer_and_source_id_is_refused() -> None:
+    no_source = _rs(_rs_task(expected=_rs_expected(checks={"answer": "RX-2065"})))
+    assert no_source == [SCORER_MSG["checks"], f"{RS}: an answerable task needs a gold answer and source id, not the abstention pair"]
+    assert _rs(_rs_task(expected=_rs_expected(checks={"answer": "RX-2065", "source_id": "S1", "note": "x"}))) == [SCORER_MSG["checks"]]
+    assert _rs(_rs_task(expected=_rs_expected(checks={"answer": "RX-2065", "source_id": ["S1", "S2"]}))) == [
+        SCORER_MSG["checks"], f"{RS}: an answerable task needs a gold answer and source id, not the abstention pair"
+    ]
+    no_checks = _rs_task(expected={"type": "json_schema", "schema": copy.deepcopy(RESEARCH_SCHEMA)})
+    assert SCORER_MSG["checks"] in _rs(no_checks)
+
+
+@pytest.mark.parametrize(
+    ("schema", "messages"),
+    [
+        (_schema(properties={"answer": {"type": "string"}, "source_id": {"type": "integer"}}), ["shape"]),  # wrong property type
+        (_schema(properties={"answer": {"type": "string"}}, required=["answer"]), ["shape", "required"]),  # source dropped
+        (_schema(properties={"answer": {"type": "string"}, "source_id": {"type": "string"}, "note": {"type": "string"}}), ["shape"]),
+        (_schema(type="array"), ["shape"]),
+        (_schema(required=["answer"]), ["required"]),  # missing required key
+        (_schema(required=_DROP), ["required"]),
+        (_schema(required=["answer", "source_id", "source_id"]), ["required"]),
+        (_schema(additionalProperties=True), ["additional"]),  # additionalProperties not false
+        (_schema(additionalProperties=_DROP), ["additional"]),
+        (_schema(additionalProperties=0), ["additional"]),
+        (_schema(items={"type": "string"}), ["keys"]),
+        ({"type": "object"}, ["shape", "required", "additional"]),  # the weak schema the review named
+        ("object", ["shape", "required", "additional"]),
+    ],
+)
+def test_a_research_schema_other_than_the_declared_two_string_object_is_refused(schema: Any, messages: list[str]) -> None:
+    assert _rs(_rs_task(expected=_rs_expected(schema=schema))) == [SCORER_MSG[m] for m in messages]
+
+
+def test_the_declared_research_schema_is_accepted_in_any_required_order_and_is_the_one_every_fixture_task_uses() -> None:
+    assert _rs(_rs_task(expected=_rs_expected(schema=_schema(required=["source_id", "answer"])))) == []
+    rows = [json.loads(line) for line in (FIXTURE_DIR / "suite2-research.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert all(r["expected"]["type"] == "json_schema" and r["expected"]["schema"] == RESEARCH_SCHEMA for r in rows)
+
+
+def test_a_corrupt_copy_of_the_research_file_with_weak_scoring_is_refused_and_the_fixture_is_unchanged(tmp_path: Path) -> None:
+    real = FIXTURE_DIR / "suite2-research.jsonl"
+    before = real.read_bytes()
+    records = [json.loads(line) for line in before.decode("utf-8").splitlines()]
+    records[0]["expected"] = {"type": "contains", "value": records[0]["expected"]["checks"]["answer"]}
+    del records[1]["expected"]["checks"]["source_id"]
+    records[2]["expected"]["schema"]["additionalProperties"] = True
+    copy_path = tmp_path / "suite2-research.jsonl"
+    copy_path.write_text("".join(json.dumps(r) + "\n" for r in records), encoding="utf-8")
+    errors = validate_files({copy_path.name: copy_path.read_text(encoding="utf-8")})
+    assert "suite2-research.jsonl:1: a research task must use the json_schema scorer, not 'contains'" in errors
+    assert "suite2-research.jsonl:2: a research task must check exactly answer and source_id, each a string" in errors
+    assert errors[-1] == "suite2-research.jsonl:3: a research schema must set additionalProperties to false"
+    assert {e.split(":")[1] for e in errors} == {"1", "2", "3"}
+    assert real.read_bytes() == before and validate_files(_real_suite_files()) == []
+
+
+def test_a_corrupt_copy_of_the_research_file_is_refused_and_the_fixture_is_unchanged(tmp_path: Path) -> None:
+    real = FIXTURE_DIR / "suite2-research.jsonl"
+    before = real.read_bytes()
+    copy_path = tmp_path / "suite2-research.jsonl"
+    copy_path.write_bytes(before)
+    records = [json.loads(line) for line in copy_path.read_text(encoding="utf-8").splitlines()]
+    first_true = next(i for i, r in enumerate(records) if r["answerable"])
+    first_false = next(i for i, r in enumerate(records) if not r["answerable"])
+    del records[first_true]["answerable"]
+    records[first_false]["answerable"] = True  # an abstention pair marked answerable
+    second_true = next(i for i, r in enumerate(records) if r.get("answerable") is True and i != first_false)
+    records[second_true]["answerable"] = "yes"
+    copy_path.write_text("".join(json.dumps(r) + "\n" for r in records), encoding="utf-8")
+    errors = validate_files({copy_path.name: copy_path.read_text(encoding="utf-8")})
+    assert errors == sorted(
+        [
+            f"suite2-research.jsonl:{first_true + 1}: a research task needs a boolean answerable",
+            f"suite2-research.jsonl:{first_false + 1}: an answerable task needs a gold answer and source id, not the abstention pair",
+            f"suite2-research.jsonl:{second_true + 1}: answerable must be true or false, not 'yes'",
+        ],
+        key=lambda e: int(e.split(":")[1]),
+    )
+    assert real.read_bytes() == before and validate_files(_real_suite_files()) == []
+
+
+def test_the_research_file_has_eight_answerable_and_two_unanswerable_tasks_per_family() -> None:
+    records, _ = parse_lines("suite2-research.jsonl", (FIXTURE_DIR / "suite2-research.jsonl").read_text(encoding="utf-8"))
+    tasks = [r for _, r in records]
+    per_family: dict[str, list[bool]] = {}
+    for t in tasks:
+        per_family.setdefault(t["template_family"], []).append(t["answerable"])
+    assert len(per_family) == 6
+    for family, marks in per_family.items():
+        assert (marks.count(True), marks.count(False)) == (8, 2), family
+    assert sum(t["answerable"] for t in tasks) == 48 and sum(not t["answerable"] for t in tasks) == 12
+    for split in SPLITS:
+        marks = [t["answerable"] for t in tasks if t["split"] == split]
+        assert (marks.count(True), marks.count(False)) == (24, 6), split
+
+
+def test_all_six_stratum_files_exist_and_meet_the_count_rule() -> None:
+    files = _real_suite_files()
+    assert {file_stratum(name) for name in files} == set(STRATA)
+    counts = {file_stratum(name): len(parse_lines(name, text)[0]) for name, text in files.items()}
+    assert counts == {s: 60 for s in STRATA} and count_errors(counts) == []  # type: ignore[arg-type]

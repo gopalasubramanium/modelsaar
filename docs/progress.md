@@ -6,13 +6,65 @@ Compact state so another session can continue without repeating finished work.
 
 * Branch `feat/phase-2-eval`, created from the Phase 1 tip `2c7c15e` ("Document Phase 1 onboarding changes and
   record the phase"). No other branch was created or changed. Not pushed.
+* **WO 2.6 complete.** It passed independent review in attempt 1 of 3 and was committed locally on
+  feat/phase-2-eval as "Add offline research evaluation tasks with source checks". Not pushed, no remote
+  writes. Research tasks over
+  offline passages in the request (decisions D1–D6 and clarifications in the WO 2.6 section of
+  `docs/work-orders/phase-2-eval.md`).
+  * `suite2-research.jsonl` (sha256 `f5135c901861e29d194981e3ba2567da9a8da22662fbce749c8ae174f5a085d3`, 105,825
+    bytes): 60 tasks, six families, 48 answerable and 12 unanswerable (8/2 per family, 24/6 per split); 3–5
+    passages per task; `json_schema` with exact checks on `answer` and `source_id`; category `rag`; no
+    research-intent phrase; no tools, `response_format` or URL. The five earlier fixture hashes are unchanged.
+  * `harness.py` (sha256 `d545f3f49f0da168cf77efa6efa5744509848339e0c06107d7f01f8dc33e3fed`): boolean `abstained`
+    on research records (in memory from the reply; false on non-JSON, non-200 and transport failures) and the
+    report's `research_outcomes` (separate answerable/unanswerable denominators, false- and correct-abstention
+    counts and rates). `scoring.py` and `SCORER_VERSION` unchanged; `tests/test_judge.py` pin updated exactly.
+  * Validator: `answerable` must be a real boolean and match the gold (the UNANSWERABLE/NONE pair exactly when
+    false); a corrupted copy in `tmp_path` is refused and the fixture is unchanged. The real-file count rule now
+    runs (six strata, 60 each, 360). One existing id-duplicate test's research record gained `answerable: true`
+    and a `json_schema` expectation (fixture data only; its assertion is unchanged).
+  * Independent review of attempt 1 (orchestrator) found a validator gap: research tasks were not required to
+    use `json_schema` with the declared schema, so `contains` or a weak schema could pass. Fixed in attempt 1:
+    research tasks must use `json_schema`, exactly the two-string `answer`/`source_id` object (both required,
+    `additionalProperties` false, no other schema key) and checks on exactly those two keys, each a string.
+    17 new schema-test cases cover another scorer, a missing or extra check key, a non-string check, a wrong
+    property type, an extra or missing property, a missing or duplicated required key, `additionalProperties`
+    true, missing or non-boolean, an extra schema key, the weak `{"type": "object"}` schema, and a corrupted copy
+    of the real file in `tmp_path` (fixture unchanged). Test helpers now carry the declared schema (fixture data
+    only), and two existing exact error lists each gained the new checked-fields error (nothing removed).
+    Mutation checks on the new validator: disabling it (17 failures) or each branch (scorer 2, property types 4,
+    required 6, additionalProperties 6, checks as a subset 2).
+  * Second review finding (orchestrator), fixed in attempt 1: `run_one`'s resume branch returned before `_bind`,
+    so a reused research record from a checkpoint without the field had no boolean `abstained`. A resumed
+    research record without a boolean `abstained` (missing, or a non-boolean value) now gets `false` in memory
+    only; the checkpoint is not rewritten. A regression in `tests/test_suite2_research.py` (4 cases: missing,
+    a string, `null`, a number) resumes a full `evaluate` run: no request sent, every record resumed with
+    `abstained` false, checkpoint bytes unchanged, `research_outcomes` abstention records equal to the task
+    counts (24 and 6). Mutation checks: removing the default (4 failures) or applying it only when the key is
+    missing (3).
+  * `tests/test_suite2_research.py` (13 tests, including the 4 resume cases), including the guarded all-loopback run of all 60 tasks with the
+    192.0.2.1 negative control. `tests/test_eval_record_privacy.py` sweeps research tasks too. Mutation checks:
+    storing reply text in `abstained` (6 failures), treating any JSON object as abstention (4), and a wrong rate
+    denominator (1).
+  * Gates (Claude, before the review fix): full suite 1277 passed, 32 skipped in 416.17s.
+  * Gates (Claude, after both review fixes): `ruff check src tests` passed (`ruff check .` reports 3 existing
+    errors in the unchanged `site/build.py`); generator `--check` exit 0 (research sha256 unchanged);
+    `-k "suite2 and research"` 35 passed; the five touched test files 191 passed; suite 2, evaluation and judge
+    281 passed, 6 skipped; site claims 18 passed; frozen review tests 29 passed; collection 1330
+    (`site/facts.py` 1293 → 1330); `git diff --check` clean; full suite 1298 passed, 32 skipped in 415.91s (the same 32 baseline skips), run on the final code and tests;
+    only this result line was written afterwards.
+  * Independent review (orchestrator), green on the final code and tests: full suite 1298 passed, 32 skipped
+    in 418.04s; focused suite 2, evaluation and judge tests 281 passed, 6 skipped; Ruff and generator `--check`
+    passed; `git diff --check` clean. The only changes after that review were the progress result updates.
+  * NOT RUN: the site build/check (`markdown` absent); suite 2 through `modelsaar eval`; live evaluation (no
+    model, network or GX10).
 * **WO 2.5a complete.** It passed independent review in attempt 1 of 3 and was committed locally on
   feat/phase-2-eval as "Keep evaluator outcome details free of task and answer text". Not pushed, no remote
   writes.
   Value-free evaluator outcome details (invariant 1 remediation, inserted by the orchestrator after the WO 2.6
   audit; its own order and commit, before WO 2.6). Scope and audit: the WO 2.5a section of
   `docs/work-orders/phase-2-eval.md`. The two WO 2.6 clarifications (required `abstained` boolean with
-  false/correct-abstention counts; the expanded no-network criterion) are recorded there; WO 2.6 is not started.
+  false/correct-abstention counts; the expanded no-network criterion) are recorded there.
   * Confirmed raw paths before the fix: `general_chat` (contains, contains_any, number), `strict_json`
     (json_schema field values), `coding_with_tools` `code_exec` (captured output, stderr, runner errors), and
     every legacy `tasks.jsonl` scorer; possible path: relayed `upstream_*` error text in non-200 details.

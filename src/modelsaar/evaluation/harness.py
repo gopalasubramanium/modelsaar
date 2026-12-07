@@ -240,6 +240,60 @@ def _resumed_detail(task: dict[str, Any], rec: dict[str, Any]) -> str:
     return _record_detail(task, rec.get("ok"), d)
 
 
+# WO 2.6: research tasks answer from passages in the request with a JSON object; an unanswerable task's gold is
+# this fixed pair. Each research record carries ``abstained`` (a boolean computed in memory from the reply; no
+# reply text is kept), and the report adds ``research_outcomes`` with separate answerable and unanswerable
+# denominators.
+ABSTENTION = {"answer": "UNANSWERABLE", "source_id": "NONE"}
+
+
+def _is_research(task: dict[str, Any]) -> bool:
+    return task.get("stratum") == "research"
+
+
+def abstained(response: Any) -> bool:
+    """True exactly when the reply's content parses as a JSON object equal to the abstention pair."""
+    try:
+        content = response["choices"][0]["message"].get("content")
+        if isinstance(content, list):
+            content = "".join(p.get("text", "") for p in content if isinstance(p, dict))
+        return json.loads((content or "").strip()) == ABSTENTION
+    except (KeyError, IndexError, TypeError, AttributeError, ValueError):
+        return False
+
+
+def _rate(k: int, n: int) -> float | None:
+    return round(k / n, 3) if n else None
+
+
+def research_outcomes(records_by_task: dict[str, dict[str, Any]], tasks: list[dict[str, Any]]) -> dict[str, Any]:
+    """Answerable and unanswerable research tasks, each with its own denominators. ``scored`` counts tasks with a
+    record that was not skipped (as in ``summarize``); accuracy is ``correct / scored``. The abstention rates use
+    only records that carry ``abstained`` (``abstention_records``): the false-abstention rate over answerable
+    tasks, the correct-abstention rate over unanswerable tasks. Counts only; no task or reply text."""
+    out: dict[str, Any] = {}
+    for group, answerable in (("answerable", True), ("unanswerable", False)):
+        members = [t for t in tasks if _is_research(t) and bool(t.get("answerable")) is answerable]
+        recs = [records_by_task[t["id"]] for t in members if t["id"] in records_by_task]
+        scored = [r for r in recs if not _is_skipped(r)]
+        correct = sum(1 for r in scored if r.get("ok") is True)
+        flagged = [r for r in recs if isinstance(r.get("abstained"), bool)]
+        n_abstained = sum(1 for r in flagged if r["abstained"])
+        lo, hi = _wilson(correct, len(scored))
+        out[group] = {
+            "tasks": len(members),
+            "scored": len(scored),
+            "skipped": len(recs) - len(scored),
+            "correct": correct,
+            "accuracy": _rate(correct, len(scored)),
+            "ci95": [round(lo, 3), round(hi, 3)],
+            "abstention_records": len(flagged),
+            "abstained": n_abstained,
+            ("false_abstention_rate" if answerable else "correct_abstention_rate"): _rate(n_abstained, len(flagged)),
+        }
+    return out
+
+
 def long_context_conditions(tasks: list[dict[str, Any]]) -> dict[str, Any]:
     """Report metadata for suite 2 ``long_context`` tasks: per input-size class, the task count, the declared
     input ceiling and the declared output allowances (``budget.max_tokens``). The requests themselves still carry
@@ -405,6 +459,10 @@ class EvalRun:
             rec = dict(prev)
             rec["detail"] = _resumed_detail(task, rec) if isinstance(task, dict) else rec.get("detail")
             rec["resumed"] = True
+            if isinstance(task, dict) and _is_research(task) and not isinstance(rec.get("abstained"), bool):
+                # A checkpoint written before WO 2.6 (or a corrupt one) has no boolean flag, and the earlier reply
+                # cannot be recovered: mark it not abstained in memory only; the checkpoint file is not rewritten.
+                rec["abstained"] = False
             self.records.append(rec)  # already in the checkpoint file
             return rec
         body = _request_body(task, model, self.simulated)
@@ -434,6 +492,8 @@ class EvalRun:
         elif r.status_code == 200:
             ok, detail = score(task, r.json())
             rec["ok"], rec["detail"] = ok, _record_detail(task, ok, detail)
+            if _is_research(task):
+                rec["abstained"] = abstained(r.json())
             if ok is None:
                 rec["skipped"] = True
         else:
@@ -508,6 +568,8 @@ class EvalRun:
         rec["task_sha256"] = task_identity(task)
         rec["conditions_key"] = self._conditions_key(policy)
         rec["scorer_version"] = SCORER_VERSION
+        if _is_research(task):
+            rec.setdefault("abstained", False)  # not a 200 answer, or a transport failure: no abstention
         return rec
 
     def sweep(self, tasks: list[dict[str, Any]], dep_ids: list[str], policy_prefix: str = "sweep") -> dict[str, dict[str, dict[str, Any]]]:
@@ -768,6 +830,8 @@ def evaluate(
         "oracle (offline upper bound, not available at runtime)": oracle,
     }
     report["results"] = {name: summarize(recs, test) for name, recs in policies.items()}
+    if any(_is_research(t) for t in test):
+        report["research_outcomes"] = {name: research_outcomes(recs, test) for name, recs in policies.items()}
     report["per_deployment_test"] = {d: summarize(sw[d], test) for d in dep_ids}
     overheads = [r["overhead_ms"] for r in auto.values() if r.get("overhead_ms") is not None]
     report["routing"] = {
