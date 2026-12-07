@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import random
 import re
 import statistics
@@ -26,6 +27,7 @@ import sys
 import time
 from collections import defaultdict
 from collections.abc import Callable
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
@@ -38,6 +40,8 @@ from .stats import (
     DEFAULT_RESAMPLES,
     bootstrap_ci,
     latency_percentiles,
+    paired_bootstrap_diff,
+    percentile,
     stratified_bootstrap,
     violation_rate,
 )
@@ -729,6 +733,111 @@ def policy_statistics(records_by_task: dict[str, dict[str, Any]], tasks: list[di
     }
 
 
+# WO 2.8: the strongest single-model baseline, chosen on the calib split only, and auto compared with it (and with
+# fixed-fast) on the test split by paired bootstrap, per stratum and pooled.
+STRONGEST_POLICY = "strongest single model (calibrated)"
+NOT_ESTABLISHED = "not established (CI includes 0)"
+NO_PAIRS = "not established (no paired scored tasks)"
+AUTO_HIGHER = "auto higher (CI excludes 0)"
+BASELINE_HIGHER = "baseline higher (CI excludes 0)"
+SELECTION_RULE = (
+    "highest pooled calibration success (strata weighted by their share of scored tasks, which equals scored "
+    "successes / scored tasks), ties broken by lower calibration p95 latency (linear method), then by deployment id"
+)
+
+
+def strongest_single(cal: dict[str, dict[str, dict[str, Any]]], calib_tasks: list[dict[str, Any]], dep_ids: list[str]) -> dict[str, Any]:
+    """Pick the strongest single deployment from calibration records only (the test split is never read).
+    A deployment with no scored calibration task ranks last."""
+    exact: dict[str, tuple[Fraction | None, float | None]] = {}
+    candidates: dict[str, dict[str, Any]] = {}
+    for d in dep_ids:
+        recs = cal.get(d, {})
+        k = n = 0
+        lat: list[float] = []
+        for t in calib_tasks:
+            r = recs.get(t["id"])
+            if not r:
+                continue
+            if r.get("status") == 200:
+                lat.append(r["latency_ms"])
+            if _is_skipped(r):
+                continue
+            n += 1
+            k += bool(r.get("ok"))
+        success = Fraction(k, n) if n else None
+        p95 = percentile(lat, 95)
+        exact[d] = (success, p95)
+        candidates[d] = {"n_scored": n, "successes": k, "pooled_success": None if success is None else round(float(success), 3),
+                         "p95_ms": _r(p95, 1)}  # fmt: skip
+
+    def rank(d: str) -> tuple[int, Fraction, float, str]:
+        success, p95 = exact[d]
+        return (0 if success is not None else 1, -(success or Fraction(0)), p95 if p95 is not None else math.inf, d)
+
+    chosen = min(dep_ids, key=rank) if dep_ids else None
+    return {"split": "calib", "rule": SELECTION_RULE, "candidates": candidates, "chosen": chosen}
+
+
+def comparison_label(ci95: list[float] | None) -> str:
+    """A difference is called only when the shown (rounded) interval excludes 0."""
+    if ci95 is None:
+        return NO_PAIRS
+    lo, hi = ci95
+    if lo > 0:
+        return AUTO_HIGHER
+    if hi < 0:
+        return BASELINE_HIGHER
+    return NOT_ESTABLISHED
+
+
+def paired_comparison(arm: dict[str, dict[str, Any]], baseline: dict[str, dict[str, Any]], tasks: list[dict[str, Any]], seed: int) -> dict[str, Any]:
+    """``arm`` minus ``baseline`` success over the tasks scored in both (1/0 outcomes), per stratum by paired
+    bootstrap and pooled by stratified bootstrap of the per-task differences (strata weighted by their share of
+    paired tasks). Tasks skipped or missing in either arm are counted, not compared."""
+    arm_s: dict[str, dict[str, float]] = {}
+    base_s: dict[str, dict[str, float]] = {}
+    excluded: dict[str, int] = defaultdict(int)
+    for t in tasks:
+        a, b = arm.get(t["id"]), baseline.get(t["id"])
+        stratum = _stratum(t)
+        arm_s.setdefault(stratum, {})
+        base_s.setdefault(stratum, {})
+        if not a or not b or _is_skipped(a) or _is_skipped(b):
+            excluded[stratum] += 1
+            continue
+        arm_s[stratum][t["id"]] = 1.0 if a.get("ok") else 0.0
+        base_s[stratum][t["id"]] = 1.0 if b.get("ok") else 0.0
+    per_stratum = {}
+    for stratum in sorted(arm_s):
+        d = paired_bootstrap_diff(arm_s[stratum], base_s[stratum], seed=seed)
+        ci = _rl(d["ci95"], 3)
+        per_stratum[stratum] = {"n_paired": d["n"], "excluded": excluded.get(stratum, 0), "difference": _r(d["difference"], 3),
+                                "ci95": ci, "label": comparison_label(ci)}  # fmt: skip
+    diffs = {s: [arm_s[s][i] - base_s[s][i] for i in sorted(arm_s[s])] for s in sorted(arm_s)}
+    pooled = stratified_bootstrap(diffs, seed=seed)
+    ci = _rl(pooled["ci95"], 3)
+    return {
+        "per_stratum": per_stratum,
+        "pooled": {
+            "n_paired": sum(len(v) for v in diffs.values()),
+            "excluded": sum(excluded.values()),
+            "weighting": "strata weighted by their share of paired tasks",
+            "weights": {k: round(v, 4) for k, v in pooled["weights"].items()},
+            "difference": _r(pooled["mean"], 3),
+            "ci95": ci,
+            "label": comparison_label(ci),
+        },
+    }
+
+
+def _config_hash(run: EvalRun) -> str | None:
+    try:
+        return run.admin.get("/admin/status").json().get("config_hash")
+    except Exception:
+        return None
+
+
 def rules_policy(task: dict[str, Any], deps: list[dict[str, Any]], strong: str, fast: str) -> str:
     """Deterministic specialist rules. NOTE: receives the gold category label (an advantage auto lacks)."""
     cat = task["category"]
@@ -860,7 +969,9 @@ def evaluate(
     cal_summary = {d: summarize(cal[d], calib) for d in dep_ids}
     strong = max(dep_ids, key=lambda d: (cal_summary[d]["success"] or 0.0, -(cal_summary[d]["p50_ms"] or 1e9)))
     fast = min(dep_ids, key=lambda d: (cal_summary[d]["p50_ms"] or 1e9))
-    report["calibration"] = {"per_deployment": cal_summary, "fixed_strong": strong, "fixed_fast": fast}
+    selection = strongest_single(cal, calib, dep_ids)
+    strongest = selection["chosen"]
+    report["calibration"] = {"per_deployment": cal_summary, "fixed_strong": strong, "fixed_fast": fast, "strongest_single": selection}
     # optional: persist measured evidence for routing (per category + latency)
     if save_measurements_store is not None:
         by_fp = {d["id"]: d["fingerprint"] for d in deps}
@@ -886,6 +997,7 @@ def evaluate(
             run.admin.post("/admin/refresh")
         except Exception:
             pass
+    hash_before_test = _config_hash(run)
     # 2. test sweep (oracle + per-deployment)
     sw = run.sweep(test, dep_ids, "test")
     oracle: dict[str, dict[str, Any]] = {}
@@ -902,8 +1014,10 @@ def evaluate(
     fixed_fast = {t["id"]: sw[fast][t["id"]] for t in test}
     rules = {t["id"]: sw[rules_policy(t, deps, strong, fast)][t["id"]] for t in test}
     rnd = {t["id"]: sw[run.rng.choice(dep_ids)][t["id"]] for t in test}
+    strongest_recs = {t["id"]: sw[strongest][t["id"]] for t in test}
     policies = {
         "auto (live routing)": auto,
+        STRONGEST_POLICY: strongest_recs,
         "fixed-strong (calibrated)": fixed_strong,
         "fixed-fast (calibrated)": fixed_fast,
         "rules (gold label, specialist tags)": rules,
@@ -916,6 +1030,29 @@ def evaluate(
     report["statistics"] = {
         "method": statistics_method(run.seed),
         "policies": {name: policy_statistics(recs, test, run.seed) for name, recs in policies.items()},
+    }
+    hash_after_test = _config_hash(run)
+    report["baseline_comparison"] = {
+        "baselines": {"strongest single model": strongest, "fixed-fast": fast},
+        "selected_on": "calib",
+        "compared_on": "test",
+        "method": "paired bootstrap of auto minus baseline success over tasks scored in both; a difference is called only when the 95% CI excludes 0",
+        "comparisons": {
+            "auto vs strongest single model": paired_comparison(auto, strongest_recs, test, run.seed),
+            "auto vs fixed-fast": paired_comparison(auto, fixed_fast, test, run.seed),
+        },
+        "tuning": {
+            "routing_weights_tuned_on_test": False,
+            "statement": "the evaluator changes no routing weight; baselines are chosen on the calib split, the test split "
+                         "is only scored, and measurement evidence (when saved) comes from the calib split before the test split runs",  # fmt: skip
+            "calibration_evidence_saved": save_measurements_store is not None,
+            "config_identity": SIMULATED_CONFIG_IDENTITY if run.simulated else "live: the gateway config file",
+            "config_hash_method": SIMULATED_HASH_METHOD if run.simulated else LIVE_HASH_METHOD,
+            "routing_config_hash_at_start": run.routing_config_hash,
+            "routing_config_hash_before_test": hash_before_test,
+            "routing_config_hash_after_test": hash_after_test,
+            "config_unchanged_during_test": hash_before_test is not None and hash_before_test == hash_after_test,
+        },
     }
     report["per_deployment_test"] = {d: summarize(sw[d], test) for d in dep_ids}
     overheads = [r["overhead_ms"] for r in auto.values() if r.get("overhead_ms") is not None]
@@ -990,6 +1127,20 @@ def render_report(rep: dict[str, Any]) -> str:
         else:
             for name, w in weights.items():
                 lines.append(f"stratum weights ({name}): " + ", ".join(f"{k}={v}" for k, v in w.items()))
+    bc = rep.get("baseline_comparison")
+    if bc:
+        sel = rep["calibration"]["strongest_single"]
+        lines.append("")
+        lines.append(f"strongest single model (chosen on calib): {sel['chosen']}; second baseline fixed-fast: {bc['baselines']['fixed-fast']}")
+        lines.append("  " + ", ".join(f"{d}: success {c['pooled_success']} over {c['n_scored']}, p95 {c['p95_ms']} ms" for d, c in sel["candidates"].items()))
+        for name, comp in bc["comparisons"].items():
+            pooled = comp["pooled"]
+            lines.append(f"{name}: pooled difference {pooled['difference']} {pooled['ci95']} over {pooled['n_paired']} paired task(s): {pooled['label']}")
+            for stratum, c in comp["per_stratum"].items():
+                lines.append(f"  {stratum}: {c['difference']} {c['ci95']} over {c['n_paired']}: {c['label']}")
+        tu = bc["tuning"]
+        lines.append(f"routing weights tuned on test: {'yes' if tu['routing_weights_tuned_on_test'] else 'no'}; routing config hash before/after test: "
+                     f"{tu['routing_config_hash_before_test']} / {tu['routing_config_hash_after_test']}")  # fmt: skip
     skipped_any = {reason for s in rep["results"].values() for reason in s.get("skip_reasons", {})}
     if skipped_any:
         lines.append("")
@@ -1029,6 +1180,37 @@ def run_eval_cli(args) -> None:  # type: ignore[no-untyped-def]
         print(f"\nreport written to {args.out}")
 
 
+SIMULATED_CONFIG_IDENTITY = (
+    "simulated: the evaluator's in-memory gateway config with fake loopback backends (fixture inputs); it identifies "
+    "the simulated inputs, not any live deployment or GX10 state"
+)
+SIMULATED_HASH_METHOD = (
+    "SHA-256 (full hex) of canonical JSON: the effective config (model_dump, without config_path/config_hash), with "
+    "the volatile server port and fake backend URL normalised, plus every fake model's specification"
+)
+LIVE_HASH_METHOD = "first 16 hex characters of the SHA-256 of the gateway config file text (load_config)"
+
+
+def simulated_config_inputs(cfg: Any, models: list[Any]) -> dict[str, Any]:
+    """The exact simulated inputs that decide routing in :func:`run_simulated`, made run-independent: the effective
+    config with the free server port and the fake backend's loopback URL replaced by fixed placeholders, and each
+    fake model's fields (``hold``, a test-only threading event, is left out)."""
+    import dataclasses
+
+    data = cfg.model_dump(mode="json", exclude={"config_path", "config_hash"})
+    data["server"]["port"] = "<free loopback port>"
+    for b in data.get("backends", []):
+        b["base_url"] = "<fake backend on loopback>"
+    fakes = [{f.name: getattr(m, f.name) for f in dataclasses.fields(m) if f.name != "hold"} for m in models]
+    return {"kind": "modelsaar simulated evaluation inputs", "config": data, "fake_models": fakes}
+
+
+def simulated_config_sha256(cfg: Any, models: list[Any]) -> str:
+    """Deterministic SHA-256 of :func:`simulated_config_inputs` (canonical JSON, sorted keys)."""
+    blob = json.dumps(simulated_config_inputs(cfg, models), sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()
+
+
 def run_simulated(
     tasks: list[dict[str, Any]], seed: int = 7, checkpoint: Path | None = None, resume: bool = False, conditions: dict[str, Any] | None = None
 ) -> dict[str, Any]:
@@ -1038,13 +1220,12 @@ def run_simulated(
     from ..runtime import GatewayThread, free_port
     from ..testing.fakebackend import FakeBackend, FakeModel
 
-    fake = FakeBackend(
-        [
-            FakeModel("sim-small:1b", ["completion", "tools"], 8192, parameter_size="1.0B", loaded=True, token_delay_s=0.0, good_at=["conversation", "summarization", "translation", "decision"]),
-            FakeModel("sim-code:7b", ["completion", "tools"], 16384, parameter_size="7B", size_bytes=4_500_000_000, token_delay_s=0.002, good_at=["coding", "agent", "conversation", "rag"]),
-            FakeModel("sim-large:27b", ["completion", "tools", "vision", "thinking"], 32768, parameter_size="27B", size_bytes=18_000_000_000, token_delay_s=0.005, good_at=["coding", "math", "extraction", "document_vision", "rag", "summarization", "translation"]),
-        ]
-    )
+    models = [
+        FakeModel("sim-small:1b", ["completion", "tools"], 8192, parameter_size="1.0B", loaded=True, token_delay_s=0.0, good_at=["conversation", "summarization", "translation", "decision"]),
+        FakeModel("sim-code:7b", ["completion", "tools"], 16384, parameter_size="7B", size_bytes=4_500_000_000, token_delay_s=0.002, good_at=["coding", "agent", "conversation", "rag"]),
+        FakeModel("sim-large:27b", ["completion", "tools", "vision", "thinking"], 32768, parameter_size="27B", size_bytes=18_000_000_000, token_delay_s=0.005, good_at=["coding", "math", "extraction", "document_vision", "rag", "summarization", "translation"]),
+    ]
+    fake = FakeBackend(models)
     burl = fake.start()
     tmp = Path(tempfile.mkdtemp(prefix="modelsaar-eval-"))
     api_key, admin_key = generate_key("msk"), generate_key("msa")
@@ -1060,12 +1241,17 @@ def run_simulated(
     from ..config import DeploymentOverride
 
     cfg = cfg.model_copy(update={"deployments": (DeploymentOverride(backend="sim", model="sim-code:7b", tags=("code",)),)})
+    # The gateway's config identity is the SHA-256 of these simulated inputs (WO 2.8), not a fixed label: it is
+    # what /admin/status, decision records and the report carry as the config hash.
+    sim_sha = simulated_config_sha256(cfg, models)
+    cfg = cfg.model_copy(update={"config_hash": sim_sha})
     gw = GatewayThread(cfg)
     url = gw.start()
     try:
         probes = probe_all(gw)
         run = EvalRun(url, api_key, admin_key, simulated=True, seed=seed, checkpoint=checkpoint, resume=resume)
-        rep = evaluate(run, tasks, save_measurements_store=gw.store, conditions=conditions or dataset_revision(tasks))
+        cond = {**(conditions or dataset_revision(tasks)), "simulated_config_sha256": sim_sha, "config_identity": SIMULATED_CONFIG_IDENTITY}
+        rep = evaluate(run, tasks, save_measurements_store=gw.store, conditions=cond)
         rep["probes"] = probes
         rep["note"] = (
             "SIMULATED: deployments are fake backends whose correctness is scripted per category; this validates the "

@@ -42,7 +42,8 @@ No LLM judge is used. See `src/modelsaar/evaluation/fixtures/README.md` for the 
 1. Probe every local generative deployment (`streaming`, `tools`, `json_object`, `json_schema`,
    `vision`) so capability evidence is real, not declared.
 2. Sweep the calib split over every deployment → per-deployment quality/latency. This calibrates
-   the **fixed-strong** (best calib success) and **fixed-fast** (lowest calib p50) baselines and, with
+   the **fixed-strong** (best calib success) and **fixed-fast** (lowest calib p50) baselines and the
+   **strongest single model** (WO 2.8; [below](#strongest-single-model-baseline-wo-28)) and, with
    `--save-measurements`, becomes routing evidence keyed by fingerprint.
 3. Sweep the test split over every deployment → per-deployment results and the **oracle** (a task
    counts as solvable if any deployment solved it; an offline upper bound, unavailable at runtime).
@@ -254,7 +255,7 @@ takes the value at index `max(0, int(0.95 * n) - 1)` of the sorted latencies, wh
 (for `n` = 2 it is the smaller value). The new `latency_ms.p95` is the stated `linear` value, so the two can
 differ. The two `p50` figures agree.
 
-**Not in the report yet:** `paired_bootstrap_diff` is not called by `evaluate`; the baseline comparison is WO 2.8.
+**Paired comparison:** `paired_bootstrap_diff` is used by the baseline comparison (WO 2.8, below).
 
 **Run-to-run variation (existing behaviour):** the fixed-fast baseline is the deployment with the lowest measured
 calibration p50, and fixed-strong breaks success ties on it. Two runs can therefore pick different deployments,
@@ -273,6 +274,95 @@ runs made the same picks.
 * the report block next to the unchanged numbers; recomputation from the records; no prompt text or task id.
 
 Real-model statistics are **NOT RUN**.
+
+## Strongest single-model baseline (WO 2.8)
+
+**Selection, on the calib split only.** `strongest_single` ranks every selected deployment by its pooled
+calibration success: strata are weighted by their share of scored tasks, which equals scored successes over
+scored tasks. Successes are compared as exact fractions. Ties are broken by lower calibration p95 latency (the
+`linear` method), then by deployment id. A deployment with no scored calibration task ranks last. The test split
+is never read. The report gives each candidate's scored count, successes, pooled success and p95 under
+`calibration.strongest_single`, and adds the policy **strongest single model (calibrated)** to `results` and
+`statistics`. It reuses the test-sweep records of the chosen deployment, so no extra request is sent.
+
+The existing **fixed-strong** rule is unchanged: best calibration success with ties broken by lower p50. It and the
+strongest single model usually pick the same deployment. **Fixed-fast** stays as the second baseline.
+
+**Comparison, on the test split.** `baseline_comparison.comparisons` holds `auto vs strongest single model` and
+`auto vs fixed-fast`. Each covers the tasks scored in both arms (1/0 outcomes); tasks skipped or missing in either
+arm are counted as `excluded`.
+
+* **Per stratum:** the paired bootstrap difference (`auto` minus baseline) with its 95% interval.
+* **Pooled:** a stratified bootstrap of the per-task differences, strata weighted by their share of paired tasks,
+  with the weights stated.
+
+Each figure carries a label, decided on the shown interval (rounded to 3 places):
+
+| label | when |
+|---|---|
+| `auto higher (CI excludes 0)` | the lower bound is above 0 |
+| `baseline higher (CI excludes 0)` | the upper bound is below 0 |
+| `not established (CI includes 0)` | the interval includes 0 |
+| `not established (no paired scored tasks)` | nothing to compare |
+
+No other wording claims a difference.
+
+**No tuning on the test split.** `baseline_comparison.tuning` records:
+
+* `routing_weights_tuned_on_test: false`. The evaluator changes no routing weight, the baselines are chosen on the
+  calib split, and the test split is only scored. Measurement evidence, when saved (`calibration_evidence_saved`),
+  comes from the calib split before the test split runs.
+* The routing config hash at the start, just before the test sweep and just after the last test request, and
+  whether it stayed the same during the test split.
+* `config_identity` and `config_hash_method`, which say what the hash identifies:
+  * **Simulated runs** (`run_simulated`): the gateway config is built in memory. Its `config_hash`, and so
+    `/admin/status`, decision records and `conditions.routing_config_hash`, is `simulated_config_sha256`: the full
+    SHA-256 of canonical JSON holding the effective config (without `config_path` and `config_hash`, with the free
+    server port and the fake backend's loopback URL replaced by fixed placeholders) and every fake model's
+    specification. The same inputs give the same hash in every run, and a change to the config or a fake model
+    changes it. **A simulation hash identifies the fixture and effective simulated config only, not any live
+    deployment or GX10 state.** Before WO 2.8 the simulated config carried the fixed label `eval-sim`, which was not
+    a hash. A simulated checkpoint written with that label is therefore re-run rather than resumed.
+  * **Live runs:** the existing identity of the gateway config file: the first 16 hex characters of the SHA-256 of
+    its text (`load_config`). Live runs are **NOT RUN** in this work order.
+
+**Simulated evidence** (`run_simulated`, legacy tasks without `coding` plus 3 calib and 4 test tasks each of
+`general_chat`, `strict_json` and `research`, seed 5; one run). Simulated scores measure routing mechanics, not
+model quality.
+
+```text
+strongest single model (chosen on calib): sim/sim-large:27b; second baseline fixed-fast: sim/sim-large:27b
+  sim/sim-small:1b: success 0.227 over 22, p95 2.3 ms, sim/sim-code:7b: success 0.227 over 22, p95 2.3 ms, sim/sim-large:27b: success 0.455 over 22, p95 2.4 ms
+auto vs strongest single model: pooled difference 0.128 [-0.026, 0.282] over 39 paired task(s): not established (CI includes 0)
+  general_chat: 0.0 [0.0, 0.0] over 4: not established (CI includes 0)
+  legacy: 0.185 [-0.037, 0.407] over 27: not established (CI includes 0)
+  research: 0.0 [0.0, 0.0] over 4: not established (CI includes 0)
+  strict_json: 0.0 [0.0, 0.0] over 4: not established (CI includes 0)
+auto vs fixed-fast: pooled difference 0.128 [-0.026, 0.282] over 39 paired task(s): not established (CI includes 0)
+  general_chat: 0.0 [0.0, 0.0] over 4: not established (CI includes 0)
+  legacy: 0.185 [-0.037, 0.407] over 27: not established (CI includes 0)
+  research: 0.0 [0.0, 0.0] over 4: not established (CI includes 0)
+  strict_json: 0.0 [0.0, 0.0] over 4: not established (CI includes 0)
+routing weights tuned on test: no; routing config hash before/after test: 6a2f15d4203a1e5827613df9d8a1064b79478a11082b4657ba164e7b4c7e2e9a / 6a2f15d4203a1e5827613df9d8a1064b79478a11082b4657ba164e7b4c7e2e9a
+
+simulated_config_sha256: 6a2f15d4203a1e5827613df9d8a1064b79478a11082b4657ba164e7b4c7e2e9a
+```
+
+**Tests** (`tests/test_suite2_baseline.py`; `pytest -rs -k "suite2 and baseline"`):
+
+* the selection rule: highest success, the p95 tie-break (including 2/3 against 4/6), the id tie-break, skipped
+  tasks, and a deployment with nothing scored;
+* the labels at and around 0;
+* the per-stratum and pooled paired comparison with excluded tasks;
+* `evaluate` on a mocked gateway:
+  * calibration favours one deployment and the test split the other, and the calibration choice stays the
+    baseline;
+  * `auto` higher with the interval excluding 0, or equal and "not established";
+  * a config change during the test split is caught;
+* simulated mode: the selection equals a recomputation from the calibration records; the comparisons are present
+  per stratum, each label matches its interval, and at least one is "not established"; the deterministic config
+  SHA-256 is the routing hash before and after the test split and is the same across runs; the hash covers the
+  config and fake models but not ports or paths.
 
 ## Reporting rules
 

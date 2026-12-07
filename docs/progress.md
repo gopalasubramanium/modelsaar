@@ -6,6 +6,59 @@ Compact state so another session can continue without repeating finished work.
 
 * Branch `feat/phase-2-eval`, created from the Phase 1 tip `2c7c15e` ("Document Phase 1 onboarding changes and
   record the phase"). No other branch was created or changed. Not pushed.
+* **WO 2.8 complete.** It passed independent review in attempt 1 of 3 and was committed locally on
+  feat/phase-2-eval as "Compare auto with the strongest single-model baseline". Not pushed, no remote writes.
+  Strongest single-model baseline and paired comparison (WO 2.8 section of `docs/work-orders/phase-2-eval.md`).
+  * `harness.py` (sha256 `798d7db5bd2bfe51d38afb12c3864e94c6bc6092b173ba2b9e27cf7c541a7ab7`):
+    * `strongest_single`: calib only; highest pooled success as an exact fraction, then lower linear p95, then
+      id.
+    * The new policy "strongest single model (calibrated)", which reuses the chosen deployment's test-sweep
+      records (no extra request).
+    * `paired_comparison`: per-stratum paired bootstrap and pooled stratified bootstrap of differences, labelled by
+      `comparison_label` ("not established (CI includes 0)" unless the rounded CI excludes 0), for auto against
+      the strongest single model and against fixed-fast.
+    * `baseline_comparison.tuning`: `routing_weights_tuned_on_test: false`, with config hashes at start, before
+      and after the test split, and `config_identity`/`config_hash_method`.
+    * `simulated_config_inputs` and `simulated_config_sha256`.
+    * The existing fixed-strong rule (best calib success, p50 tie-break), `_wilson`, `summarize`, the routing
+      weights and every existing results row are unchanged. `tests/test_judge.py` pin updated exactly;
+      `scoring.py` unchanged.
+  * Config hash (orchestrator steering during attempt 1): simulated runs used the fixed label `eval-sim`, which is
+    not a hash. `run_simulated` now sets the gateway's `config_hash` to `simulated_config_sha256`. That is the full
+    SHA-256 of canonical JSON of the effective config, with the free port and the fake backend URL normalised,
+    plus every fake model's specification: `6a2f15d4203a1e5827613df9d8a1064b79478a11082b4657ba164e7b4c7e2e9a`,
+    the same across runs. Docs state that it identifies the fixture config, not live GX10 state. The live identity
+    is unchanged: the first 16 hex characters of the SHA-256 of the config file text. Consequence: a simulated
+    checkpoint written with `eval-sim` is re-run rather than resumed.
+  * Simulated evidence (one run, seed 5; excerpt in `docs/evaluation.md`): the strongest single model is
+    `sim/sim-large:27b` (calib success 0.455 over 22, against 0.227 and 0.227). Auto against it: pooled +0.128
+    [-0.026, 0.282], "not established (CI includes 0)"; legacy +0.185 [-0.037, 0.407]; general_chat,
+    strict_json and research 0.0 [0.0, 0.0]; all "not established". Routing weights tuned on test: no; config hash
+    the same before and after the test split.
+  * `tests/test_suite2_baseline.py` (12 tests). Mutation checks:
+    * higher p95 wins ties (1 failure);
+    * no success ranking (3);
+    * a label claimed when the CI touches 0 (1);
+    * skipped tasks compared (1);
+    * selection on the test split (3);
+    * the hash keeping the volatile port (2);
+    * a hard-coded unchanged-config flag (1).
+  * Gates (Claude): `pytest -rs -k "suite2 and baseline"` 12 passed (and twice more); `ruff check src tests`
+    passed; generator `--check` exit 0; suite 2, evaluation, stats and judge 318 passed, 6 skipped; site claims 18
+    passed; frozen review tests 29 passed; collection 1367 (`site/facts.py` 1355 → 1367); `git diff --check`
+    clean; full suite 1335 passed,
+    32 skipped in 432.20s (the same 32 baseline skips), run on the final code and tests; only this result was written
+    afterwards.
+  * Independent review (orchestrator), green: the full diff inspected (`strongest_single`, `paired_comparison`,
+    tuning and hash capture, `simulated_config_sha256`, report rendering, the new tests); `ruff check src tests`
+    passed; `python scripts/gen_suite2.py --check` exit 0; `pytest -rs -p no:cacheprovider -k "suite2 and baseline"`
+    12 passed, 1355 deselected; full `pytest -rs -p no:cacheprovider` 1335 passed, 32 skipped in 429.94s;
+    `git diff --check` clean.
+  * Limitations:
+    * Live runs, and with them the live config identity, are NOT RUN (no GX10, no live model).
+    * The fixed-fast pick follows measured calibration p50 and can differ between runs (existing behaviour).
+    * A p95 tie-break on measured latency can likewise vary between runs when successes tie exactly.
+    * NOT RUN: the site build/check (`markdown` absent).
 * **WO 2.7 complete.** It passed independent review in attempt 1 of 3 and was committed locally on
   feat/phase-2-eval as "Add seeded bootstrap intervals and latency percentiles". Not pushed, no remote writes.
   Seeded bootstrap
