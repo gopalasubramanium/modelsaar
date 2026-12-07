@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictFloat, StrictInt, field_validator, model_validator
 
 from . import CONFIG_VERSION
 
@@ -138,6 +138,8 @@ class ResourcePool(StrictModel):
 
 
 KEEP_ALIVE_MAX_S = 7 * 24 * 3600  # 604800: the largest keep_alive_s the gateway accepts (7 days)
+# WO 3.2: the largest routing.cold_load_penalty (ms), 10 minutes - the same ceiling as routing.load.min_gain_ms.
+COLD_LOAD_PENALTY_MAX_MS = 600_000
 _PULL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,180}:[A-Za-z0-9][A-Za-z0-9._-]{0,60}")
 
 
@@ -486,6 +488,12 @@ class RoutingConfig(StrictModel):
     profiles: RoutingProfiles = RoutingProfiles()
     # Penalty subtracted from a non-resident deployment's score (hysteresis).
     switching_penalty: float = 0.08
+    # WO 3.2. Milliseconds added to a non-resident candidate's estimated model load before its residency cost
+    # is computed (resident candidates are unaffected). 0 (default) keeps ranking exactly as before; larger
+    # values favour models that are already loaded. 0 to 600000 (10 minutes); negative values, booleans and
+    # strings are refused. It changes ranking only: hard filters, pinned sessions, tool round trips and
+    # continuations are never moved by it, and the time-to-answer estimates stay estimates of time.
+    cold_load_penalty: StrictInt | StrictFloat = Field(default=0, ge=0, le=COLD_LOAD_PENALTY_MAX_MS)
     classifier: ClassifierConfig = ClassifierConfig()
     token_estimate: TokenEstimateConfig = TokenEstimateConfig()
     # Allow one bounded failover before response commitment on connection errors.

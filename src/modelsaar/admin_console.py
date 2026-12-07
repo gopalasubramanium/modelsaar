@@ -392,6 +392,13 @@ def _facts(rec: dict[str, Any], dep_id: Any) -> dict[str, Any]:
     return {"locality": str(f.get("locality") or NOT_RECORDED), "capabilities": caps if isinstance(caps, dict) else NOT_RECORDED}
 
 
+def _cold_penalty_words(c: dict[str, Any]) -> str:
+    """WO 3.2: name the configured cold-load penalty when it was added to this candidate's load estimate."""
+    cl = c.get("cold_load")
+    pen = cl.get("penalty_ms") if isinstance(cl, dict) else None
+    return f", plus a configured cold-load penalty of {pen} ms" if isinstance(pen, (int, float)) and not isinstance(pen, bool) and pen > 0 else ""
+
+
 def _cand_view(c: dict[str, Any], rank: int, rec: dict[str, Any] | None = None) -> dict[str, Any]:
     kind, words = evidence_kind(c.get("evidence"))
     notes = [str(n) for n in c.get("notes") or []]
@@ -399,7 +406,7 @@ def _cand_view(c: dict[str, Any], rank: int, rec: dict[str, Any] | None = None) 
     lat_src, load_src = src("latency"), src("load")
     estimates = {
         "latency_cost": {"value": _num(c.get("latency_cost")), "basis": {"measured": "measured by a probe", "measured-other-task": "a probe of another task", "size-heuristic": "a parameter-count heuristic", "unknown-default": "a default (nothing known)"}.get(lat_src or "", "not recorded")},
-        "residency_cost": {"value": _num(c.get("residency_cost")), "basis": "0 when the model is resident; otherwise the cost of loading it (" + ({"measured": "measured", "memory-heuristic": "estimated from its memory size", "unknown-default": "a default"}.get(load_src or "", "basis not recorded")) + ")"},
+        "residency_cost": {"value": _num(c.get("residency_cost")), "basis": "0 when the model is resident; otherwise the cost of loading it (" + ({"measured": "measured", "memory-heuristic": "estimated from its memory size", "unknown-default": "a default"}.get(load_src or "", "basis not recorded")) + ")" + _cold_penalty_words(c)},
         "overhead_cost": {"value": _num(c.get("overhead_cost")), "basis": "memory footprint relative to the largest candidate"},
         "affinity_adjust": {"value": _num(c.get("affinity_adjust")), "basis": "switching bonus for the session's current deployment, penalty for the others"},
     }  # fmt: skip

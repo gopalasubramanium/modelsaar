@@ -36,6 +36,9 @@ class Candidate:
     # For a request with the research label: this deployment's search-execution / citation-accuracy
     # evidence and whether it was usable (routing/research.py). Empty for every other request.
     research: dict[str, Any] = field(default_factory=dict)
+    # WO 3.2: what fed residency_cost - residency, the load estimate and its provenance, and the configured
+    # cold-load penalty applied to it (0 for a resident candidate). Numbers and labels only.
+    cold_load: dict[str, Any] = field(default_factory=dict)
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -51,7 +54,13 @@ class Candidate:
             "affinity_adjust": round(self.affinity_adjust, 3),
             "score": round(self.score, 4),
             "notes": self.notes,
+            **({"cold_load": self.cold_load} if self.cold_load else {}),
         }
+
+
+def _ms(v: float) -> int | float:
+    """A configured millisecond value as shown: whole numbers as int, fractions kept."""
+    return int(v) if float(v).is_integer() else v
 
 
 _SIZE_RX = re.compile(r"([\d.]+)\s*([bBmM])")
@@ -129,6 +138,10 @@ def latency_estimate_ms(dep: Deployment, task: str) -> tuple[float, str]:
     return 3000.0, "unknown-default"
 
 
+# Provenance class of each load_estimate_ms source: a real measurement, or an estimate.
+LOAD_PROVENANCE = {"measured": "measured", "memory-heuristic": "estimate", "unknown-default": "estimate"}
+
+
 def load_estimate_ms(dep: Deployment) -> tuple[float, str]:
     for m in dep.measurements.values():
         if m.load_ms:
@@ -170,12 +183,17 @@ def rank(
     load = {d.id: load_estimate_ms(d) for d in eligible}
     max_lat = max(v[0] for v in lat.values()) or 1.0
     max_load = max(v[0] for v in load.values()) or 1.0
+    penalty = float(cfg.cold_load_penalty)
     max_mem = max((d.memory_gb_estimate or 0.0) for d in eligible) or 1.0
     cands: list[Candidate] = []
     for d in eligible:
         q, unc, ev = blended_quality(d, tasks or {task: 1.0}, cfg)
         lcost = lat[d.id][0] / max_lat
-        rcost = 0.0 if d.loaded else (load[d.id][0] / max_load)
+        # WO 3.2: the cold-load penalty is added to a non-resident candidate's estimated load, on the same scale
+        # (divided by the largest unpenalised estimate, so the penalty always counts). With 0 this is the
+        # earlier formula exactly.
+        load_ms, load_src = load[d.id]
+        rcost = 0.0 if d.loaded else ((load_ms + penalty) / max_load if penalty else load_ms / max_load)
         ocost = (d.memory_gb_estimate or 0.0) / max_mem
         aff = 0.0
         notes = [f"latency:{lat[d.id][1]}", f"load:{load[d.id][1]}"]
@@ -187,6 +205,15 @@ def rank(
                 aff = -cfg.switching_penalty
                 notes.append("switching penalty applied (hysteresis)")
         c = Candidate(d, q, unc, ev, lcost, rcost, ocost, aff, notes=notes)
+        c.cold_load = {
+            "resident": bool(d.loaded),
+            "load_estimate_ms": math.ceil(load_ms - 1e-9),
+            "load_source": load_src,
+            "load_provenance": LOAD_PROVENANCE.get(load_src, "estimate"),
+            "penalty_ms": 0 if d.loaded else _ms(penalty),
+        }
+        if penalty and not d.loaded:
+            notes.append(f"cold-load penalty: +{_ms(penalty)} ms on the {LOAD_PROVENANCE.get(load_src, 'estimate')} load")
         if RESEARCH in (tasks or {task: 1.0}):
             rev = research_evidence(d, cfg)
             c.research = rev.as_dict()

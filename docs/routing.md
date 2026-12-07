@@ -89,7 +89,7 @@ For each eligible deployment:
 | `quality` | measured success for the task (eval/probe, keyed by fingerprint) → else catalogue/operator prior → else uncalibrated prior (0.5 + small size heuristic, capped 0.75) | `measured:<n>`, `prior:<provenance>`, `uncalibrated[:size-heuristic]` |
 | `uncertainty` | `1/sqrt(n)` for measured; 0.25 prior; 0.35 uncalibrated | |
 | `latency_cost` | measured p50 for the task → else parameter-size heuristic, normalised among candidates | `latency:measured` / `size-heuristic` |
-| `residency_cost` | 0 if loaded, else normalised load-time estimate (measured or memory heuristic) | |
+| `residency_cost` | 0 if loaded, else (load-time estimate + `routing.cold_load_penalty`) / the largest load-time estimate among candidates; the estimate is measured `load_ms` when one exists, else the memory heuristic, else a default | `load:measured` / `memory-heuristic` / `unknown-default`; `cold_load` per candidate |
 | `overhead_cost` | normalised memory estimate | |
 | `affinity_adjust` | ± `routing.switching_penalty` for the session's current deployment (hysteresis) | |
 
@@ -102,6 +102,43 @@ measurements, `auto` prefers the cheaper of effectively-tied models. Run `models
 --save-measurements` to replace priors with measurements on your hardware.
 
 For ambiguous requests quality is blended across the candidate task labels weighted by confidence.
+
+### Cold-load penalty (`routing.cold_load_penalty`)
+
+```yaml
+routing:
+  cold_load_penalty: 20000   # ms added to a non-resident candidate's load estimate; default 0
+```
+
+* **What it does.** For a candidate whose model is not resident, the penalty is added to its estimated load
+  time before `residency_cost` is computed: `(load estimate + penalty) / largest load estimate`. The divisor is
+  the largest *unpenalised* estimate, so the penalty always counts, even when only one candidate is cold.
+  Resident candidates keep `residency_cost` 0. A higher penalty makes `auto` prefer a model that is already
+  loaded, even at slightly lower estimated quality; how much quality it outweighs depends on the profile's
+  `residency` weight.
+* **Units and range.** Milliseconds, a number from 0 to 600000 (10 minutes, the same ceiling as
+  `routing.load.min_gain_ms`). It is in milliseconds, not a multiplier, so that it adds to the load
+  estimate in that estimate's own units, and it still has an effect when the load estimate is a default.
+  Negative values would reward cold models and are refused, as are booleans and strings. The 600000 ms
+  ceiling matches `routing.load.min_gain_ms`, and bounds what an operator can configure.
+* **Default 0.** With 0 the formula is exactly the earlier one, and every existing choice is unchanged.
+* **What it never changes.** Hard filters run before ranking, so an ineligible resident model is never
+  chosen over the only eligible cold one. A pinned session, a tool round trip (`failover_allowed=false`) and
+  a reasoning continuation stay on their deployment whatever the penalty. The time-to-answer estimates
+  (`timing.load_ms`, `eta_ms`; [below](#slow-and-saturated-deployments-routingload-time-budgets)) are
+  estimates of time and do not include it.
+* **Where it shows.** Every candidate in a decision record carries `cold_load`: whether the model was
+  resident, the load estimate in whole milliseconds, its source (`measured`, `memory-heuristic`,
+  `unknown-default`), its provenance (`measured` or `estimate`), and `penalty_ms` (0 for a resident
+  candidate). A penalised candidate also gets the note `cold-load penalty: +N ms on the measured|estimate
+  load`, and the admin console's explanation of `residency_cost` names the penalty. These are numbers and
+  fixed labels only. Fixture evidence: `tests/test_cold_load_penalty.py`; a live run with a penalty is NOT RUN.
+
+```json
+{"deployment": "ollama/cold:8b", "residency_cost": 1.35, "notes": ["latency:size-heuristic", "load:memory-heuristic",
+ "cold-load penalty: +20000 ms on the estimate load"], "cold_load": {"resident": false, "load_estimate_ms": 1600,
+ "load_source": "memory-heuristic", "load_provenance": "estimate", "penalty_ms": 20000}}
+```
 
 Ranking's `latency_cost` is a property of the deployment (a probe measurement or a size heuristic). How
 long a deployment has actually been taking on your traffic, and whether its slot is busy right now, are
