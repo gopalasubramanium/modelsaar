@@ -2,7 +2,127 @@
 
 Compact state so another session can continue without repeating finished work.
 
-## State (2026-12-08, Phase 3: WO 3.6 passed independent review, committed locally)
+## State (2026-12-08, Phase 3: WO 3.7 passed independent review, committed locally)
+
+* Branch `feat/phase-3-vram-clients`; WO 3.7 is committed locally as "Add a Cline target to client-config"
+  (parent `6ac3e98`, WO 3.6, "Add a Cursor client-config target"). Not pushed. The eight untracked `.DS_Store`
+  files are untouched; no user settings file was read or written.
+* **WO 3.7 passed independent review in attempt 1 of 3**, after the review correction below (the "Computer Use
+  (tool/function calling)" label). Final reviewed tree: SHA-256 over `git diff` plus the three new files
+  `e4a14d2c4aadf97c58aa06c75fed49d65dd476bc5e2809eb2b924a788f395a2d`, identical before and after the full run. On
+  that tree:
+  * `ruff check src tests` passed; `git diff --check` and the new-file whitespace checks clean.
+  * `-k "cline"`: 12 passed, 1479 deselected. Neighbour tests: 114 passed.
+  * Claim registry 441 entries, 0 errors; collection 1491.
+  * Full pytest: 1459 passed, 32 skipped in 489.13s.
+  * Independent final check by the reviewer: ruff passed, whitespace checks clean, `-k "cline"` 12 passed.
+
+  The mutation results below stand: 8 of 9 caught (the missed one is equivalent), and the tenth, for the renamed
+  field, caught. Real Cline, live hardware (no GX10), Cline's Anthropic provider and the site build remain NOT RUN.
+* **WO 3.7 (`modelsaar client-config cline`), attempt 1 of 3.** Text only, like `cursor` and `open-webui`. It prints:
+  * the provider type, Cline's "OpenAI Compatible", and why;
+  * the base URL with `/v1`;
+  * a key placeholder and the key file's path (the key is not read);
+  * the model id;
+  * each alias's context window, image support and "Computer Use (tool/function calling)", the labels of Cline's
+    Model Configuration. "yes" appears only for a capability verified as supported; unsupported and unknown both
+    show "no";
+  * the sources, with the check date.
+
+  `--apply`/`--dry-run` stop with "configured through its UI/env; nothing to apply" and write nothing.
+* **Sources (read 2026-12-08):**
+  * *Official docs:* docs.cline.bot pages for the OpenAI-compatible provider, the Anthropic provider, local models,
+    and configuration. They give the setting labels and an example base URL with `/v1`, and say provider settings
+    live in `~/.cline/data/settings/providers.json`. They do not state the tool-call wire format or streaming.
+  * *Source:* github.com/cline/cline, branch `main`, no commit pinned. The provider code now lives in the SDK
+    (`sdk/packages/llms/src/providers`). The OpenAI-compatible provider is `@ai-sdk/openai-compatible`'s
+    `createOpenAICompatible` with `baseURL` and `includeUsage: true`. Requests go through `streamText`. Tools are
+    native AI SDK tools, and tool results go back as `role: "tool"`. No XML tool-tag path was found in the files
+    read; the agent loop package was not read.
+  * *Unverified:* the request path and `stream_options` come from `@ai-sdk/openai-compatible`'s behaviour, and that
+    package was not read. Which optional fields a given release sends, and whether `/v1` belongs in the base URL,
+    are not confirmed.
+* **Decision:** the OpenAI Compatible provider. Its traffic is ModelSaar's Chat Completions path: native tools,
+  streamed relay with usage, and tool round trips pinned with `failover_allowed=false`. The Anthropic provider was
+  not chosen, because Cline applies prompt caching and reasoning signatures there and offers extended thinking. The
+  Messages translation records caching as advisory and refuses `thinking`. No protocol translation changed.
+* **Tests:**
+  * `tests/test_client_config_cline.py`, 7 unit tests: sources and dates, no patch, the provider type and why, the
+    settings and per-alias configuration, no key printed, the `--docker` host, `--apply` refused, and the CLI end to
+    end with HOME isolated.
+  * `tests/test_protocol_cline.py`, 5 protocol tests:
+    * the Cline request shape is accepted as sent;
+    * a streamed turn returns native tool calls, a `tool_calls` finish, a usage chunk and `[DONE]`, with the tools,
+      stream options, token limit and temperature reaching the backend;
+    * the follow-up with `tool_calls` and `role: "tool"` messages stays pinned. Under an injected HTTP 500 it gets
+      `502` and no other model is asked, while a control turn fails over. After recovery it is served, streamed,
+      with the `tool_call_id` intact;
+    * an image part goes to the vision deployment;
+    * no canary reaches logs or decisions.
+
+  No existing test was changed.
+* **Mutation checks:** 120 s timeout per mutation, byte-for-byte backup restored, working diff SHA identical before
+  and after. 8 of 9 were caught:
+  * target not rendered;
+  * base URL without `/v1`;
+  * key printed when set;
+  * image support claimed for every alias;
+  * reachability not labelled;
+  * key file path not shown;
+  * tool round trip allowing failover;
+  * tools not forwarded by the Ollama adapter.
+
+  Missed: `stream_options` not forwarded. This mutant is equivalent on this path: the Ollama adapter always sets
+  `stream_options.include_usage` on streamed requests (`adapters/ollama.py`), so the usage chunk still reaches the
+  client.
+
+  After the review correction below, the same 9 mutations were rerun on the corrected tree: the result was again
+  8 of 9, each caught by the same test, with the same equivalent mutant missed. A tenth, added for the renamed field
+  ("Computer Use" claimed "yes" for every alias), was caught.
+* **Docs:**
+  * new `docs/clients/cline.md`. Its API-mentioning units cite the fixture claims A02, A03, A03a and A04, or E03 with
+    NOT RUN in their own text.
+  * `README.md`: the `client-config cline` line and the guide link.
+
+  No claim registry entry changed.
+* Collection 1479 to 1491 (+12); `site/facts.py` `TEST_COUNTS.total` 1491.
+* **Review correction (still attempt 1 of 3).** Cline's docs label the per-model tool capability "Computer Use"
+  (for models with tool/function calling). The rendered alias row now reads "Computer Use (tool/function calling)
+  yes/no" instead of "tools yes/no", so it matches Cline's panel. A note under the rows says "yes" appears only for
+  a capability verified as supported, and unsupported and unknown both show "no" (unknown never qualifies). The
+  value still comes from the alias contract's `supported` state, as before. Updated with it:
+  * the focused assertions in `tests/test_client_config_cline.py`, plus one for the note. The rows are now sliced up
+    to the note line, since the re-wrapped text no longer starts a line with "Set ";
+  * the example and the field description in `docs/clients/cline.md`;
+  * the wording here and in `PLAN.md`.
+* Evidence (Claude, attempt 1 as first submitted, before the review correction): on the tree whose SHA-256 over
+  `git diff` plus the three new files is
+  `bd2c398b122111fed9220b6e50f3cd67b68ff7cbc932e6fd2f8ec3cdd2e0b59d`:
+  * `$V/bin/ruff check src tests`: All checks passed.
+  * `git diff --check`: clean; no whitespace errors in the new files.
+  * `$V/bin/pytest -rs -k "cline"`: 12 passed, 1479 deselected in 2.75s.
+  * Neighbour tests (`test_claim_coverage.py`, `test_site_claims.py`, `test_client_config_claude_code.py`,
+    `test_client_config_cursor.py`, `test_hardening_2026_10_11.py`, `test_acceptance.py`,
+    `test_units.py::test_client_config_generation_and_idempotent_apply`): 114 passed in 39.04s.
+  * Claim registry: 441 entries, 0 errors. Collection: 1491.
+  * Full suite `$V/bin/pytest -rs`: 1459 passed, 32 skipped in 482.72s (the 32 baseline skips), the SHA-256
+    identical before and after the run. Only this file was edited afterwards, to record these numbers; no test
+    reads it.
+* Evidence (Claude, attempt 1 after the review correction): on the tree whose SHA-256 over `git diff` plus the
+  three new files is `e4a14d2c4aadf97c58aa06c75fed49d65dd476bc5e2809eb2b924a788f395a2d`:
+  * `$V/bin/ruff check src tests`: All checks passed.
+  * `git diff --check`: clean; no whitespace errors in the new files.
+  * `$V/bin/pytest -rs -k "cline"`: 12 passed, 1479 deselected in 2.95s.
+  * Neighbour tests (the same seven targets as above): 114 passed in 38.99s.
+  * Claim registry: 441 entries, 0 errors. Collection: 1491.
+  * Full suite `$V/bin/pytest -rs`: 1459 passed, 32 skipped in 489.13s (the 32 baseline skips), the SHA-256
+    identical before and after the run. Only this file was edited afterwards, to record these numbers; no test
+    reads it.
+* NOT RUN: a real Cline run; whether the base URL needs `/v1`; reachability of `127.0.0.1` from Cline (inferred from
+  the docs' localhost examples); Cline's Anthropic provider against ModelSaar; live hardware (no GX10); the site
+  build/check (`markdown` unavailable).
+
+## State (2026-12-08, Phase 3: WO 3.6 passed independent review, committed as `6ac3e98`)
 
 * Branch `feat/phase-3-vram-clients`; WO 3.6 is committed locally as "Add a Cursor client-config target" (parent
   `53b0d66`, WO 3.5, "Cover Claude Code's Messages traffic with protocol tests"). Not pushed. The eight untracked

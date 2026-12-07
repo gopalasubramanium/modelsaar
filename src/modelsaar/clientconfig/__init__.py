@@ -1,7 +1,7 @@
-"""Client configuration generators (Open WebUI, OpenClaw, OpenCode V1/V2, Hermes Agent, Claude Code, Cursor).
+"""Client configuration generators (Open WebUI, OpenClaw, OpenCode V1/V2, Hermes Agent, Claude Code, Cursor, Cline).
 
 Every key emitted here was checked against the client's current primary
-documentation on 2026-10-11 (Claude Code and Cursor: 2026-12-08; see docs/clients/*.md for sources). Generators
+documentation on 2026-10-11 (Claude Code, Cursor and Cline: 2026-12-08; see docs/clients/*.md for sources). Generators
 only *propose* changes; ``--apply`` writes a backup and merges into the file,
 preserving unrelated settings.
 """
@@ -52,7 +52,7 @@ class ClientTarget:
         return self.aliases or [AliasInfo("auto", 8192, False, False, "Best expected quality within limits")]
 
 
-CLIENTS = ("open-webui", "openclaw", "opencode", "opencode-v2", "hermes", "claude-code", "cursor")
+CLIENTS = ("open-webui", "openclaw", "opencode", "opencode-v2", "hermes", "claude-code", "cursor", "cline")
 
 
 # --------------------------------------------------------------------------- #
@@ -418,6 +418,76 @@ To keep everything on this machine, do not use Cursor with ModelSaar; use a clie
 
 
 # --------------------------------------------------------------------------- #
+# Cline (WO 3.7). Sources, read on CLINE_CHECKED (see docs/clients/cline.md). Provider type chosen: "OpenAI
+# Compatible". Cline's docs do not state its wire format, so its source was read: the OpenAI-compatible provider is
+# @ai-sdk/openai-compatible (createOpenAICompatible with baseURL, includeUsage: true), requests go through
+# streamText (streamed), tools are native API tools built from the tool definitions (no XML tool-tag path found in
+# the files read), and tool results go back as role "tool" messages. That is the gateway's Chat Completions path,
+# the one with native tool calls and pinned tool round trips. The Anthropic provider was not chosen: the files read
+# show prompt caching and reasoning signatures on that path, which the Messages translation records as advisory or
+# refuses. Text only: Cline is configured in its UI; nothing is applied and the key is never read or printed.
+CLINE_CHECKED = "2026-12-08"
+CLINE_DOCS = (
+    "https://docs.cline.bot/provider-config/openai-compatible",
+    "https://docs.cline.bot/provider-config/anthropic",
+    "https://docs.cline.bot/running-models-locally/overview",
+    "https://docs.cline.bot/getting-started/config",
+)
+CLINE_SOURCE = (
+    "https://github.com/cline/cline/blob/main/sdk/packages/llms/src/providers/vendors/openai-compatible.ts",
+    "https://github.com/cline/cline/blob/main/sdk/packages/llms/src/providers/ai-sdk.ts",
+    "https://github.com/cline/cline/blob/main/sdk/packages/llms/src/providers/vendors/anthropic.ts",
+)
+
+
+def cline_text(t: ClientTarget) -> str:
+    aliases = t.alias_list()
+    docs = "\n".join(f"  {u}" for u in CLINE_DOCS)
+    source = "\n".join(f"  {u}" for u in CLINE_SOURCE)
+    key_src = t.api_key_file or "~/.modelsaar/keys/api_keys"
+    rows = "\n".join(
+        f"  {a.name:<16} context window {a.context_length:>7}   image support {'yes' if a.vision else 'no':<3}   "
+        f"Computer Use (tool/function calling) {'yes' if a.tools else 'no'}"
+        for a in aliases
+    )
+    return f"""# Cline -> ModelSaar  (sources checked {CLINE_CHECKED}; a real Cline run is NOT RUN)
+Official docs:
+{docs}
+Cline source (github.com/cline/cline, branch main, read {CLINE_CHECKED}; no commit pinned):
+{source}
+
+## Provider type: OpenAI Compatible (why)
+Cline's docs do not say how tools are sent, so its source was read. Its OpenAI-compatible provider uses
+@ai-sdk/openai-compatible, which posts to <Base URL>/chat/completions; requests are streamed with usage,
+tools are native API tools, and tool results go back as role "tool" messages. ModelSaar serves exactly that
+on /v1/chat/completions, and keeps a tool follow-up on the deployment that issued the call
+(failover_allowed=false). The Anthropic provider is not used here: on that path the source shows prompt
+caching and reasoning signatures, and the docs show extended thinking; the Messages translation records
+caching as advisory and refuses thinking.
+
+## Settings (Cline panel > settings > API Provider: "OpenAI Compatible")
+Base URL:  {t.base_v1}
+API Key:   {KEY_PLACEHOLDER}   (file: {key_src}; this command never reads or prints it)
+Model ID:  {aliases[0].name}
+Model Configuration, per alias (enter the values for the alias you choose):
+{rows}
+"yes" only where the capability is verified as supported; unsupported and unknown both show "no" (unknown
+never qualifies). Set "Image Support" only for an alias that has it: ModelSaar refuses an image for an
+alias without a vision deployment rather than dropping it. Max Output Tokens: leave unset or within the
+deployment's limit.
+
+## Notes
+- Cline's docs show local servers on localhost URLs, so its requests leave from your machine and a gateway
+  on 127.0.0.1 should be reachable (inferred, not tested: NOT RUN). A container or a remote workspace needs a
+  reachable host (see --docker).
+- Settings live in Cline's panel (stored under ~/.cline/data/settings/providers.json); keep the key out of
+  any project folder.
+- Whether the base URL needs /v1 is not stated by Cline's docs; their OpenAI-compatible example includes it.
+  Whether a real Cline release works end to end through ModelSaar is NOT RUN; see docs/clients/cline.md.
+"""
+
+
+# --------------------------------------------------------------------------- #
 def render(client: str, t: ClientTarget) -> str:
     if client == "open-webui":
         return open_webui(t)
@@ -433,6 +503,8 @@ def render(client: str, t: ClientTarget) -> str:
         return claude_code_text(t)
     if client == "cursor":
         return cursor_text(t)
+    if client == "cline":
+        return cline_text(t)
     raise ValueError(f"unknown client {client}; choose one of {CLIENTS}")
 
 

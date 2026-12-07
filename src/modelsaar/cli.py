@@ -135,7 +135,7 @@ def cmd_init(args: argparse.Namespace) -> None:
     print("  modelsaar doctor            # check reachability, context assumptions, unknown capabilities")
     print("  modelsaar probe --all       # verify tools/json/vision/streaming on each model (uses local compute)")
     print("  modelsaar serve             # start the gateway")
-    print("  modelsaar client-config open-webui|openclaw|opencode|opencode-v2|hermes|claude-code|cursor")
+    print("  modelsaar client-config open-webui|openclaw|opencode|opencode-v2|hermes|claude-code|cursor|cline")
 
 
 def cmd_discover(args: argparse.Namespace) -> None:
@@ -637,8 +637,8 @@ def cmd_client_config(args: argparse.Namespace) -> None:
         key_file = cfg.resolve(cfg.server.api_keys_file)
         keys = read_keys(key_file)
         t.api_key, t.api_key_file = (keys[0] if keys else None), str(key_file)
-    if args.client == "cursor":
-        # WO 3.6: Cursor is configured in its UI. Only the key file's path is shown; the key is not read.
+    if args.client in ("cursor", "cline"):
+        # WO 3.6/3.7: configured in the client's UI. Only the key file's path is shown; the key is not read.
         t.api_key_file = str(cfg.resolve(cfg.server.api_keys_file))
     if args.client not in CLIENTS:
         sys.exit(f"unknown client; choose one of {CLIENTS}")
@@ -1171,7 +1171,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(fn=cmd_test)
 
     s = sub.add_parser("client-config", help="generate (and optionally apply) client configuration")
-    s.add_argument("client", choices=["open-webui", "openclaw", "opencode", "opencode-v2", "hermes", "claude-code", "cursor"])
+    s.add_argument("client", choices=["open-webui", "openclaw", "opencode", "opencode-v2", "hermes", "claude-code", "cursor", "cline"])
     s.add_argument("--docker", action="store_true", help="client runs in a container (use host.docker.internal)")
     s.add_argument("--path", help="config file to merge into (default: the client's documented location)")
     s.add_argument("--dry-run", action="store_true", help="show the merged file without writing")

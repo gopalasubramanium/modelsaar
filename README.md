@@ -115,7 +115,9 @@ prints its exact settings: `modelsaar client-config open-webui`, `modelsaar clie
 `opencode-v2`), `modelsaar client-config openclaw`, `modelsaar client-config hermes`,
 `modelsaar client-config claude-code` (gateway root without `/v1`; key masked in its output),
 `modelsaar client-config cursor` (per Cursor's docs and staff answers, requests reach the base URL from Cursor's
-servers, so a loopback gateway is unreachable without a public tunnel; see the guide's trade-off; NOT RUN).
+servers, so a loopback gateway is unreachable without a public tunnel; see the guide's trade-off; NOT RUN),
+`modelsaar client-config cline` (Cline's "OpenAI Compatible" provider with native tools; a real Cline run is
+NOT RUN).
 
 * **Prefer a guided install?** The [installer on modelsaar.com](https://modelsaar.com/get-started/) sets
   up an isolated environment and upgrades an existing one. It installs the commit it pins; the page shows
@@ -401,7 +403,7 @@ The stable installer includes the decisions API and opt-in classifier. See the [
 * [Release notes 1.2](docs/releases/v1.2.0.md) · [Stable contract and upgrading](docs/stable-contract.md) · [Linux, macOS and Windows](docs/platforms.md) · [Changelog](CHANGELOG.md)
 * [Architecture](docs/architecture.md) · [Routing](docs/routing.md) · [ADR-001 build vs adapt](docs/decisions/ADR-001-build-vs-adapt.md)
 * [Model catalogue evidence](docs/catalogue.md) · [Adding a deployment or adapter](docs/extending.md)
-* Client guides: [Open WebUI](docs/clients/open-webui.md) · [OpenClaw](docs/clients/openclaw.md) · [OpenCode](docs/clients/opencode.md) · [Hermes Agent](docs/clients/hermes.md) · [Claude Code](docs/clients/claude-code.md) · [Cursor](docs/clients/cursor.md) · [SDKs and Responses/Messages clients](docs/clients/sdk-protocols.md) <!-- claim: I02 --> <!-- claim: A06 --> <!-- claim: A15 -->
+* Client guides: [Open WebUI](docs/clients/open-webui.md) · [OpenClaw](docs/clients/openclaw.md) · [OpenCode](docs/clients/opencode.md) · [Hermes Agent](docs/clients/hermes.md) · [Claude Code](docs/clients/claude-code.md) · [Cursor](docs/clients/cursor.md) · [Cline](docs/clients/cline.md) · [SDKs and Responses/Messages clients](docs/clients/sdk-protocols.md) <!-- claim: I02 --> <!-- claim: A06 --> <!-- claim: A15 -->
 * [Protocols](docs/protocols.md) · [Pipelines](docs/pipelines.md) · [Lifecycle](docs/lifecycle.md) · [Cascades and learning](docs/cascades-and-learning.md) · [Acceptance and roadmap matrix](docs/roadmap-matrix.md)
 * [Evaluation](docs/evaluation.md) · [Verification report](docs/verification-report.md) · [Release process](docs/release.md) · [Roadmap](docs/roadmap.md)
 * [Progress & decision log](docs/progress.md)
