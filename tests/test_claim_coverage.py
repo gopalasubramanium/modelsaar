@@ -380,3 +380,49 @@ def test_phase_2_docs_tag_their_statements_with_registered_simulated_or_not_run_
         "## Reproducible Markdown and HTML report (WO 2.9)": {"EV03", "EV08", "EV11", "EV12"},
     }.items():
         assert set(MD_CLAIM.findall(_section(evaluation, heading))) == ids, heading
+
+
+# ---- Phase 3 closeout (WO 3.9) ---------------------------------------------------------------------------------
+PHASE3_DOCS = [
+    "docs/lifecycle.md",
+    "docs/routing.md",
+    "docs/clients/claude-code.md",
+    "docs/clients/cursor.md",
+    "docs/clients/cline.md",
+    "docs/clients/opencode.md",
+]
+PHASE3_IDS = {f"VC{n:02d}" for n in range(1, 12)}
+HTML_CLAIM = re.compile(r'data-claim="(\w+)"')
+
+
+def test_phase_3_docs_and_integrations_cite_exactly_their_registered_claims():
+    claims = _claims()
+    cited: dict[str, set[str]] = {}
+    for f in PHASE3_DOCS:
+        text = (ROOT / f).read_text(encoding="utf-8")
+        ids = set(MD_CLAIM.findall(text))
+        assert ids <= set(claims), (f, sorted(ids - set(claims)))
+        assert not_run_without_label(text, claims) == [], f
+        cited[f] = ids
+    cited["/integrations/"] = set(HTML_CLAIM.findall((ROOT / "site/content/integrations.html").read_text(encoding="utf-8")))
+    for cid in sorted(PHASE3_IDS):
+        c = claims[cid]
+        assert c["origin"] == "WO 3.9 supplemental", cid
+        assert c["status"] in ("fixture", "NOT RUN"), cid
+        assert not c.get("evidence"), f"{cid}: no Phase 3 row rests on a live run"
+        if c["status"] == "fixture":
+            assert c["tests"], cid
+        else:
+            assert not c["tests"], cid
+    assert {cid for cid in PHASE3_IDS if claims[cid]["status"] == "NOT RUN"} == {"VC04", "VC10", "VC11"}
+    # Both directions, per page: every VC id registered for a page is cited there, and every VC id cited there is
+    # registered for it.
+    for page, ids in cited.items():
+        registered = {cid for cid in PHASE3_IDS if page in claims[cid]["pages"]}
+        assert ids & PHASE3_IDS == registered, (page, sorted(registered ^ (ids & PHASE3_IDS)))
+    # Real use stays NOT RUN for every Phase 3 client, the Cursor protocol gap is labelled, and Claude Code's
+    # adaptive-thinking risk is stated where the claim is shown.
+    assert set(claims["VC10"]["pages"]) == {"docs/clients/claude-code.md", "docs/clients/cursor.md", "docs/clients/cline.md", "docs/clients/opencode.md", "/integrations/"}
+    integrations = (ROOT / "site/content/integrations.html").read_text(encoding="utf-8")
+    assert re.search(r'<span data-claim="VC11">NOT RUN: a Cursor-shaped protocol test', integrations)
+    assert re.search(r'<span data-claim="VC10">NOT RUN: a real Claude Code session\. [^<]*adaptive thinking[^<]*ModelSaar refuses', integrations)

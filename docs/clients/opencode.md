@@ -113,6 +113,7 @@ and no `tool_choice` (OpenCode sets it only when a caller asks). No other option
 * **Nothing logged:** a canary in every request reaches no log line and no decision record.
 
 These are fixture results; real OpenCode use beyond the 2026-12-05 run is NOT RUN. <!-- claim: E03 -->
+<!-- claim: VC09 --> <!-- claim: VC10 -->
 
 ## Session continuity
 

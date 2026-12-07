@@ -115,6 +115,9 @@ CLIENT_CONFIG_COMMANDS = {
     "OpenCode (V2 config)": "modelsaar client-config opencode-v2",
     "OpenClaw": "modelsaar client-config openclaw",
     "Hermes Agent": "modelsaar client-config hermes",
+    "Claude Code": "modelsaar client-config claude-code",
+    "Cursor": "modelsaar client-config cursor",
+    "Cline": "modelsaar client-config cline",
 }
 
 
@@ -144,7 +147,7 @@ class _Counts(dict):
 # tests/test_site_claims.py::test_the_site_test_count_is_what_pytest_collects compare `total` with the collection.
 # `reviewer` is what tests/independent_review_* collect (29). `sandbox` is quoted on no page and no check reads it;
 # it is not verified (`-k sandbox` selects 9).
-TEST_COUNTS = _Counts(total=1502, reviewer=29, sandbox=7)
+TEST_COUNTS = _Counts(total=1503, reviewer=29, sandbox=7)
 
 
 # ---- support matrix: one row per claim, with the kind of evidence behind it ------------------------
@@ -166,6 +169,9 @@ SUPPORT = [
     {"kind": "Client", "item": "Open WebUI", "evidence": "docs, live", "note": "An operator-run native knowledge search executed in Open WebUI and returned a tool result to the same model during RC testing."},
     {"kind": "Client", "item": "OpenClaw", "evidence": "docs, live", "note": "Read a synthetic file using OpenClaw’s own tool and returned its value."},
     {"kind": "Client", "item": "OpenCode (V1 and V2 config schemas)", "evidence": "docs, live", "note": "OpenCode V2 completed a real file-tool turn using the generated context and output limits. V1 configuration is documented."},
+    {"kind": "Client", "item": "Claude Code (Anthropic Messages)", "evidence": "fixture", "claim": "VC06", "note_claims": ["VC05", "VC06", "VC10"], "note": "Config generated and protocol-tested with fixtures. A real Claude Code session is NOT RUN; Claude Code may send adaptive thinking for alias model ids, which ModelSaar refuses."},
+    {"kind": "Client", "item": "Cursor", "evidence": "fixture", "claim": "VC07", "note_claims": ["VC07", "VC11", "VC10"], "note": "Values printed as text and fixture-tested; Cursor's servers cannot reach a gateway on 127.0.0.1. A Cursor-shaped protocol test and real Cursor use are NOT RUN."},
+    {"kind": "Client", "item": "Cline (OpenAI Compatible provider)", "evidence": "fixture", "claim": "VC08", "note_claims": ["VC08", "VC10"], "note": "Config generated and protocol-tested with fixtures. A real Cline session is NOT RUN."},
     {"kind": "Client", "item": "Hermes Agent", "evidence": "docs, live", "note": "Hermes read a synthetic file after a successful continuation probe on the Ollama deployment."},
     {"kind": "Client", "item": "Odysseus (plain OpenAI endpoint; its `session_id` / `cache_prompt` hints are consumed by the gateway)", "evidence": "fixture, live", "note": "The operator exercised a web-search turn and its reasoning-history follow-up in Odysseus using a scoped continuation declaration on rc.1."},
     {"kind": "Behaviour", "item": "Tool calls and tool-result continuation on the same deployment; session pinning via `X-ModelSaar-Session` / `X-OpenWebUI-Chat-Id`", "evidence": "fixture, live", "note": "Live: direct HTTP checks (`scripts/live_client_checks.py`), not a client's own workflow."},

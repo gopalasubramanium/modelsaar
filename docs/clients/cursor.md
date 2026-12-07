@@ -4,6 +4,10 @@
 the model names. It also explains why those values do not work against a gateway on `127.0.0.1`. Test status:
 fixture tests (`tests/test_client_config_cursor.py`, `-k "client_config and cursor"`). Real Cursor use through
 ModelSaar is **NOT RUN**: no Cursor release was configured or run against ModelSaar. <!-- claim: E03 -->
+<!-- claim: VC07 --> <!-- claim: VC10 -->
+
+There is no Cursor-shaped protocol test: NOT RUN. Cursor's request shape is not documented, and its requests
+come from Cursor's servers rather than from your machine, so none was invented. <!-- claim: VC11 -->
 
 ## Sources (all read 2026-12-08)
 

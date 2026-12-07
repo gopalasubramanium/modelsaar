@@ -115,7 +115,7 @@ routing:
   the largest *unpenalised* estimate, so the penalty always counts, even when only one candidate is cold.
   Resident candidates keep `residency_cost` 0. A higher penalty makes `auto` prefer a model that is already
   loaded, even at slightly lower estimated quality; how much quality it outweighs depends on the profile's
-  `residency` weight.
+  `residency` weight. <!-- claim: VC02 -->
 * **Units and range.** Milliseconds, a number from 0 to 600000 (10 minutes, the same ceiling as
   `routing.load.min_gain_ms`). It is in milliseconds, not a multiplier, so that it adds to the load
   estimate in that estimate's own units, and it still has an effect when the load estimate is a default.
@@ -384,6 +384,7 @@ Every eligible candidate in a decision record carries `memory`: what the gateway
 the pool's memory budget when it ranked that candidate. `modelsaar explain` prints it for the chosen
 deployment as one `memory:` line, and the admin console's explanation shows it under "Memory and residency at
 decision time" (and for each alternative). It is read-only: it applies no admission rule and changes nothing.
+<!-- claim: VC03 -->
 
 * **Resident set.** The deployments resident in the candidate's pool (or its backend when it has no pool) as
   the runtime last listed them. `resident` is `true`/`false` from a successful listing, the last good listing

@@ -2,6 +2,109 @@
 
 Compact state so another session can continue without repeating finished work.
 
+## State (2026-12-08, Phase 3 complete: WO 3.9 passed independent review, committed locally)
+
+* Branch `feat/phase-3-vram-clients`; WO 3.9 is committed locally as the Phase 3 closeout commit "Document client
+  targets and VRAM controls; record Phase 3" (parent `6927395`, WO 3.8). Not pushed. The eight untracked
+  `.DS_Store` files are untouched; no user settings file was read or written; no GX10 contact.
+* **WO 3.9 passed independent review in attempt 1 of 3**, on the corrected tree (the integrations lede correction
+  below). The reviewer's results: ruff passed; `git diff --check` clean; claim, site and stale-phrase tests 52
+  passed; full suite 1471 passed, 32 skipped in 490.60s, exit 0; `git diff` SHA-256
+  `0aaa4025393b166129b47e2dd3471c216b757f84937388088a23779db86285f`, identical before and after. The Cursor
+  protocol gap stays NOT RUN. The orchestrator approved the Phase 3 closeout. (Claude's hash below, `dd7c0b62…`,
+  was taken before this file was edited to record the evidence.)
+* **WO 3.9 (Phase 3 closeout), attempt 1 of 3.**
+  * *Claims registered:* `site/claims.json` and a new "Supplemental rows (added in WO 3.9 …)" subsection of
+    `docs/site-claims.md` gain VC01–VC11, origin "WO 3.9 supplemental". Eight fixture rows cite existing Phase 3
+    test nodes: VC01 operator `keep_alive` after chat, VC02 the cold-load penalty, VC03 residency and memory in each
+    explanation, VC05 the Claude Code config, VC06 Claude Code-shaped Messages traffic, VC07 the Cursor text
+    output, VC08 the Cline config and traffic, VC09 the OpenCode configs against the pinned schema subset and
+    OpenCode-shaped traffic. Three are NOT RUN: VC04 a real Ollama `keep_alive` run; VC10 real use of Claude Code,
+    Cursor and Cline, and of OpenCode beyond the 2026-12-05 V2 run, including whether Claude Code works given that
+    it may send adaptive thinking, which ModelSaar refuses; VC11 a Cursor-shaped protocol test (Cursor's request
+    shape is undocumented; none was invented). No row cites a live run. The registry grows from 441 to 452 rows;
+    the counts table is updated. `I03` stays NOT RUN.
+  * *Cited:* `docs/lifecycle.md` (VC01, VC04), `docs/routing.md` (VC02, VC03), `docs/clients/claude-code.md`
+    (VC05, VC06, VC10), `docs/clients/cursor.md` (VC07, VC10, VC11; a new sentence states the missing Cursor
+    protocol test as NOT RUN), `docs/clients/cline.md` (VC08, VC10), `docs/clients/opencode.md` (VC09, VC10).
+  * *Site copy (source only; build and check NOT RUN):* `site/content/integrations.html` adds Claude Code, Cline
+    and Cursor entries and corrects the OpenCode entry (V2 `@opencode/ai/providers/openai-compatible` recommended;
+    V1 `@ai-sdk/openai-compatible` deprecated but still supported), each statement through `data-claim` VC ids,
+    with NOT RUN written into each NOT RUN element. `site/content/docs-index.html` and `site/build.py` `DOC_PAGES`
+    add the three client guides, so the new links resolve. `site/facts.py` adds the three `client-config`
+    commands and three Client support rows with `fixture` evidence bound to VC06, VC07 and VC08 and NOT RUN
+    notes.
+  * *Tests:* `tests/test_claim_coverage.py` gains one appended test,
+    `test_phase_3_docs_and_integrations_cite_exactly_their_registered_claims` (VC origin, status and tests; the
+    NOT RUN set; both citation directions per page; the Cursor and Claude Code NOT RUN statements on the
+    integrations page). Two existing assertions in `tests/test_site_claims.py` were updated to the new exact
+    values, as the orchestrator directed: the inventory count 441 to 452, and the exact origin sets now including
+    "WO 3.9 supplemental", plus an exact `{VC01…VC11}` line. Nothing was broadened, skipped or weakened.
+  * Collection 1502 to 1503; `site/facts.py` `TEST_COUNTS.total` 1503.
+* **Review correction (still attempt 1 of 3).** The integrations lede said Claude Code, Cursor, Cline and OpenCode
+  were all "config generated and protocol-tested with fixtures", which implied a Cursor protocol test. It now says
+  the Claude Code, Cline and OpenCode configs are generated and their protocol shapes fixture-tested, that Cursor's
+  config output is fixture-tested, and, under VC11, "NOT RUN: Cursor-shaped protocol testing." Nothing else
+  changed.
+* Evidence (Claude, attempt 1, on the corrected tree): SHA-256 over `git diff` (WO 3.9 adds no new file)
+  `dd7c0b62c6a3f2bf4cf9b6500d08e72cb3f32f2c8bd91767c5c40e95570cd4f5`:
+  * `$V/bin/ruff check src tests`: All checks passed. `git diff --check`: clean.
+  * `tests/test_claim_coverage.py`, `tests/test_site_claims.py`, `tests/test_site_stale_phrases.py`: 52 passed;
+    the rendered integrations page validates with no errors.
+  * Phase 3 focused (before the correction, which changed only page copy) (`-k "keep_alive or cold_load or memory or resident or client_config or claude_code or cline
+    or opencode or cursor or phase_3"`): 158 passed, 1345 deselected.
+  * Claim registry: 452 entries, 0 errors. Collection: 1503.
+  * Mutation checks on the new test (before the correction), each restored byte for byte: 5 of 5 caught (Cursor NOT RUN span removed, a
+    VC10 tag dropped, Claude Code real use claimed, VC11 marked fixture, the NOT RUN label dropped in
+    `cursor.md`).
+  * Full suite `$V/bin/pytest -rs`: 1471 passed, 32 skipped in 490.71s (the 32 baseline skips), the SHA-256
+    identical before and after the run. Only this file was edited afterwards, to record these numbers; no test
+    reads it.
+  * NOT RUN: `site/build.py` and `site/check_site.py` (`markdown` not installed, not authorised to install).
+
+### Phase 3 report (PLAN.md §4)
+
+* **Orders completed:** all 9, WO 3.1–3.9, each passed independent review in attempt 1 of 3 and is committed
+  locally.
+* **Commits on `feat/phase-3-vram-clients`** (local only, not pushed), from the Phase 2 tip `b2cd3fb`: WO 3.1
+  `07c5140`; WO 3.2 `8325989`; WO 3.3 `2b7f422`; WO 3.4 `3506c6b`; WO 3.5 `53b0d66`; WO 3.6 `6ac3e98`; WO 3.7
+  `7a51783`; WO 3.8 `6927395`; WO 3.9 the closeout commit "Document client targets and VRAM controls; record
+  Phase 3" (its own hash cannot be recorded inside it; see `git log`).
+* **What Phase 3 built:** operator `keep_alive` after chat on managed Ollama backends; a tunable, visible
+  cold-load penalty; residency and memory budget in every explanation; `client-config` targets for Claude Code,
+  Cursor (text only) and Cline, and a refreshed OpenCode target; protocol fixture tests for Claude Code-shaped
+  Messages traffic and for Cline- and OpenCode-shaped Chat Completions traffic.
+* **Exit criteria (PLAN.md §5 Phase 3):**
+  * Fixture tests cover `keep_alive` forwarding and the cold penalty, and show that pinned tool turns are
+    unaffected: met (VC01, VC02).
+  * Every client config has a protocol test: met for Claude Code (VC06), Cline (VC08) and OpenCode (VC09); **not
+    met for Cursor** (VC11, NOT RUN): Cursor's request shape is undocumented and its requests come from Cursor's
+    servers, so no shape was invented.
+  * Real-client runs are labelled NOT RUN unless recorded: met (VC10; the one recorded run is OpenCode 2.3.0 V2 on
+    2026-12-05).
+* **Test counts against the baseline:** Phase 2 end: 1344 passed, 32 skipped, 1376 collected. Phase 3 final
+  tree (independent run): 1471 passed, 32 skipped in 490.60s, 1503 collected, 127 more passing tests. The 32 skips are the same baseline skips. The claim registry grew from
+  441 to 452 rows (VC01–VC11).
+* **New NOT RUN items in Phase 3:** a real Ollama `keep_alive` run (VC04); real Claude Code, Cursor and Cline use
+  and OpenCode beyond the 2026-12-05 run (VC10); a Cursor-shaped protocol test (VC11); a live cold-load penalty
+  run and live memory explanations on real hardware; whether Cline's base URL needs `/v1`; Cline's Anthropic
+  provider; the effect of OpenCode V2 `compatibility` fields; any Cursor tunnel; `site/build.py` and
+  `site/check_site.py` throughout the phase (`markdown` not installed).
+* **Open risks:**
+  * Claude Code may send `thinking: {"type": "adaptive"}` for alias model ids; ModelSaar refuses it, so a real
+    Claude Code session may be refused (orchestrator decision in WO 3.5: keep refusing with a typed 400 and remedy).
+  * Cursor cannot reach a gateway on `127.0.0.1`; the only documented workaround (a public tunnel) exposes the
+    gateway and sends prompts through Cursor's servers.
+  * Client docs drift: Cursor's docs moved to docs.grok.com and OpenCode's moved to V2 within the phase; the
+    sources are dated 2026-12-08.
+  * The built site has not been checked; the new docs pages and links are verified only in source.
+* **Invariants:** all seven held. No prompt text in logs, decisions or claims (canary tests in every new protocol
+  test file); tri-state capabilities and 422 behaviour unchanged ("Computer Use" and image support show "yes"
+  only for supported); tool follow-ups pinned with `failover_allowed=false` in every client-shaped test; no
+  dependency added; every new docs or site claim is fixture-backed or labelled NOT RUN; no test deleted, skipped or
+  weakened (two registry assertions updated to new exact values as directed); one branch, local commits only
+  after validation, no remote writes, no GX10 contact.
+
 ## State (2026-12-08, Phase 3: WO 3.8 passed independent review, committed locally)
 
 * Branch `feat/phase-3-vram-clients`; WO 3.8 is committed locally as "Refresh the OpenCode client target and its

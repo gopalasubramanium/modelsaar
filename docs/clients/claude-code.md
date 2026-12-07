@@ -3,7 +3,7 @@
 `modelsaar client-config claude-code` prints the settings Claude Code reads to use a custom Anthropic-compatible
 endpoint, and `--apply` merges them into its settings file. Test status: fixture tests
 (`tests/test_client_config_claude_code.py`, `-k "client_config and claude"`). A real Claude Code session through
-ModelSaar is **NOT RUN**. <!-- claim: E03 -->
+ModelSaar is **NOT RUN**. <!-- claim: E03 --> <!-- claim: VC05 --> <!-- claim: VC10 -->
 
 ## Sources (read 2026-12-08)
 
@@ -96,7 +96,7 @@ The same rules as the other targets:
 
 `tests/test_protocol_translations.py` (`-k claude_code`) sends requests shaped like what Claude Code's gateway page
 <https://code.claude.com/docs/en/llm-gateway-protocol> (read 2026-12-08) says it sends, to the fixture backend. A
-real Claude Code session is NOT RUN. <!-- claim: E03 --> What the fixture tests show:
+real Claude Code session is NOT RUN. <!-- claim: E03 --> <!-- claim: VC06 --> What the fixture tests show:
 
 * **Served:** block-form `system` with `cache_control` (recorded as advisory), several custom tools,
   `tool_choice` `auto` and `none`, `metadata.user_id`, streamed turns with the full event sequence through
@@ -126,7 +126,7 @@ ModelSaar refuses that field. The page also says that after a `400` naming the t
 once with the other type, which is refused too. So a real Claude Code turn through ModelSaar may be refused unless
 thinking is off on the client side. The page names a switch (`CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING=1`) only for
 specific Anthropic models. Whether any Claude Code setting avoids it for an alias, and whether Claude Code then
-works, is NOT RUN. <!-- claim: E03 -->
+works, is NOT RUN. <!-- claim: E03 --> <!-- claim: VC10 -->
 
 No Claude Code plugin is provided, and the Anthropic translation is unchanged by WO 3.4. WO 3.5 adds only the
 remedies on refusals.

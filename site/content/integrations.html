@@ -7,19 +7,25 @@
 
 <section aria-labelledby="clients-title">
   <h2 id="clients-title">Apps (clients)</h2>
-  <p><span data-claim="A01">An application that speaks the OpenAI Chat Completions API connects to ModelSaar with three settings: the base URL of the gateway, your generated API key, and the model <code>auto</code> (or another alias).</span> <span data-claim="I02">The clients below have generated, documented configuration.</span></p>
+  <p><span data-claim="A01">An application that speaks the OpenAI Chat Completions API connects to ModelSaar with three settings: the base URL of the gateway, your generated API key, and the model <code>auto</code> (or another alias).</span> <span data-claim="I02">The clients below have generated, documented configuration.</span> Claude Code, Cline and OpenCode configs are generated and their protocol shapes are fixture-tested. Cursor's config output is fixture-tested; <span data-claim="VC11">NOT RUN: Cursor-shaped protocol testing.</span> <span data-claim="VC10">NOT RUN: real use of Claude Code, Cursor and Cline through ModelSaar, and of OpenCode beyond its recorded 2026-12-05 run.</span></p>
   <div class="two">
     <div>
       <h3><a href="{{ href('/docs/clients/open-webui/') }}">Open WebUI</a></h3>
       <p>Admin Panel → Connections → OpenAI connection with URL <code>http://127.0.0.1:8484/v1</code> (from a container: <code>http://host.docker.internal:8484/v1</code>). Models are auto-listed from <code>/v1/models</code>. <code>ENABLE_FORWARD_USER_INFO_HEADERS</code> or a custom <code>X-ModelSaar-Session</code> header keeps a chat on one model; <code>TASK_MODEL_EXTERNAL=auto-fast</code> sends background tasks to the fast alias.</p>
       <h3><a href="{{ href('/docs/clients/opencode/') }}">OpenCode</a></h3>
-      <p>A provider entry using <code>@ai-sdk/openai-compatible</code> with the aliases as models; both the V1 (<code>provider</code>) and V2 (<code>providers</code>) config schemas are generated, and <code>--apply</code> refuses to mix them.</p>
+      <p>A provider entry with the aliases as models; both the V1 (<code>provider</code>) and V2 (<code>providers</code>) config schemas are generated, and <code>--apply</code> refuses to mix them. <span data-claim="VC09">V2 (<code>@opencode/ai/providers/openai-compatible</code>) is recommended for new configs; the V1 <code>provider</code> key (<code>@ai-sdk/openai-compatible</code>) is deprecated in OpenCode's schema but still supported. Every emitted key is checked against a pinned subset of that schema, and OpenCode-shaped Chat Completions traffic (streamed tool calls, a pinned tool follow-up) is protocol-tested with fixtures.</span></p>
+      <h3><a href="{{ href('/docs/clients/claude-code/') }}">Claude Code</a></h3>
+      <p><span data-claim="VC05"><code>modelsaar client-config claude-code</code> generates Claude Code's settings (base URL at the gateway root, the gateway key as its auth token, aliases as model settings), as environment variables or merged into its settings file with a backup.</span> <span data-claim="VC06">Claude Code-shaped Anthropic Messages traffic, including a pinned tool round trip, is protocol-tested with fixtures; <code>thinking</code> requests are refused with a typed error and a remedy.</span> <span data-claim="VC10">NOT RUN: a real Claude Code session. Claude Code's docs say it sends adaptive thinking for model ids it does not recognise, which ModelSaar refuses, so a real session may be refused.</span></p>
     </div>
     <div>
       <h3><a href="{{ href('/docs/clients/openclaw/') }}">OpenClaw</a></h3>
       <p>Provider configuration pointing at the gateway; the client keeps its own tool execution and permissions.</p>
       <h3><a href="{{ href('/docs/clients/hermes/') }}">Hermes Agent</a></h3>
       <p>YAML provider/model settings merged into Hermes's config with a backup; file permissions are preserved.</p>
+      <h3><a href="{{ href('/docs/clients/cline/') }}">Cline</a></h3>
+      <p><span data-claim="VC08"><code>modelsaar client-config cline</code> prints the settings for Cline's “OpenAI Compatible” provider, and Cline-shaped Chat Completions traffic (streamed tool calls, a pinned tool follow-up, images) is protocol-tested with fixtures.</span> <span data-claim="VC10">NOT RUN: a real Cline session.</span></p>
+      <h3><a href="{{ href('/docs/clients/cursor/') }}">Cursor</a></h3>
+      <p><span data-claim="VC07"><code>modelsaar client-config cursor</code> prints the base URL, key location and model names as text and explains why Cursor's servers cannot reach a gateway on <code>127.0.0.1</code>; it writes nothing.</span> <span data-claim="VC11">NOT RUN: a Cursor-shaped protocol test; Cursor's request shape is not documented.</span> <span data-claim="VC10">NOT RUN: real Cursor use.</span></p>
       <h3>Scripts and SDKs</h3>
       <p>Any OpenAI SDK with <code>base_url</code> and <code>api_key</code> set; response headers carry the request id and the deployment that answered.</p>
     </div>

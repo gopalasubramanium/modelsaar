@@ -58,6 +58,7 @@ counted under `keep_alive_refresh` in `GET /admin/lifecycle` (deployment id and 
 less than the longest remaining lease, and it does not change the least-recently-used time that eviction reads.
 With neither setting, nothing is sent. A client's own `keep_alive` is still refused. Sources, the path chosen and
 why, and the remaining window: [clients/ollama.md](clients/ollama.md). A real Ollama run is NOT RUN.
+<!-- claim: VC01 --> <!-- claim: VC04 -->
 
 What a lease does **not** do: it cannot stop the runtime's own keep-alive expiry, an `ollama stop` typed by
 someone else, or another client that talks to the runtime directly. The runtime stays authoritative.

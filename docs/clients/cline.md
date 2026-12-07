@@ -116,6 +116,7 @@ What the tests show:
   <!-- claim: A04 -->
 * **Nothing logged:** a canary in every request reaches no log line and no decision record.
 
-These are fixture results. A real Cline session is NOT RUN. <!-- claim: E03 -->
+These are fixture results. A real Cline session is NOT RUN. <!-- claim: E03 --> <!-- claim: VC08 -->
+<!-- claim: VC10 -->
 
 WO 3.7 adds no Cline plugin and changes no protocol translation.

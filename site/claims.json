@@ -6806,6 +6806,202 @@
    "status": "NOT RUN",
    "tests": [],
    "evidence": []
+  },
+  {
+   "id": "VC01",
+   "kind": "claim",
+   "origin": "WO 3.9 supplemental",
+   "pages": [
+    "docs/lifecycle.md"
+   ],
+   "where": "lifecycle.md \"Operator `keep_alive` after chat (Ollama, WO 3.1)\"",
+   "claim": "An operator `keep_alive_s` on a managed Ollama backend is sent after a chat answer as a prompt-less native call, only when the model is resident and a reservation is free at once (no queueing, no eviction); a client's own `keep_alive` is still refused and no prompt text is logged",
+   "status": "fixture",
+   "tests": [
+    "tests/test_keep_alive.py::test_backend_keep_alive_s_reaches_the_fake_backend_after_a_chat_answer",
+    "tests/test_keep_alive.py::test_keep_alive_is_skipped_for_a_model_that_is_not_resident",
+    "tests/test_keep_alive.py::test_keep_alive_never_evicts_and_stays_within_the_pool_budget",
+    "tests/test_keep_alive.py::test_client_keep_alive_field_is_still_refused_and_nothing_is_forwarded",
+    "tests/test_keep_alive.py::test_keep_alive_logs_name_the_deployment_and_never_the_prompt_or_answer"
+   ],
+   "evidence": []
+  },
+  {
+   "id": "VC02",
+   "kind": "claim",
+   "origin": "WO 3.9 supplemental",
+   "pages": [
+    "docs/routing.md"
+   ],
+   "where": "routing.md cold-load penalty section (WO 3.2)",
+   "claim": "`routing.cold_load_penalty` (0 to 600000 ms, default 0) is added to a non-resident candidate's load estimate and shown per candidate with measured or estimate provenance; 0 keeps the earlier ranking, and hard filters, pinned sessions and tool follow-ups are unaffected",
+   "status": "fixture",
+   "tests": [
+    "tests/test_cold_load_penalty.py::test_zero_cold_load_penalty_reproduces_the_earlier_ranking_exactly",
+    "tests/test_cold_load_penalty.py::test_a_higher_cold_load_penalty_switches_to_a_resident_candidate_of_slightly_lower_quality",
+    "tests/test_cold_load_penalty.py::test_decision_record_shows_the_penalty_per_candidate_and_no_request_text",
+    "tests/test_cold_load_penalty.py::test_cold_load_penalty_never_overrides_a_hard_filter",
+    "tests/test_cold_load_penalty.py::test_a_pinned_tool_follow_up_stays_on_its_deployment_whatever_the_cold_load_penalty"
+   ],
+   "evidence": []
+  },
+  {
+   "id": "VC03",
+   "kind": "claim",
+   "origin": "WO 3.9 supplemental",
+   "pages": [
+    "docs/routing.md"
+   ],
+   "where": "routing.md \"Residency and the memory budget in each explanation (WO 3.3)\"",
+   "claim": "Each decision records, and `modelsaar explain` and the console show, the resident set, the pool memory budget and use with and without the choice, the estimated load cost and whether the choice would evict; values the runtime does not report are shown as unknown, never 0",
+   "status": "fixture",
+   "tests": [
+    "tests/test_admin_console.py::test_a_resident_choice_explains_its_resident_set_budget_use_and_no_eviction",
+    "tests/test_admin_console.py::test_a_cold_choice_explains_the_memory_it_adds_and_its_estimated_load_cost",
+    "tests/test_admin_console.py::test_a_cold_choice_that_needs_room_names_the_resident_model_it_would_evict_without_evicting",
+    "tests/test_admin_console.py::test_unknown_residency_and_memory_are_shown_as_unknown_never_zero",
+    "tests/test_admin_console.py::test_modelsaar_explain_prints_the_resident_set_and_memory_budget_without_the_prompt"
+   ],
+   "evidence": []
+  },
+  {
+   "id": "VC04",
+   "kind": "claim",
+   "origin": "WO 3.9 supplemental",
+   "pages": [
+    "docs/lifecycle.md"
+   ],
+   "where": "lifecycle.md \"Operator `keep_alive` after chat (Ollama, WO 3.1)\"",
+   "claim": "Operator `keep_alive` after chat on a real Ollama runtime",
+   "status": "NOT RUN",
+   "tests": [],
+   "evidence": []
+  },
+  {
+   "id": "VC05",
+   "kind": "claim",
+   "origin": "WO 3.9 supplemental",
+   "pages": [
+    "docs/clients/claude-code.md",
+    "/integrations/"
+   ],
+   "where": "claude-code.md settings sections; integrations \"Claude Code\"",
+   "claim": "`modelsaar client-config claude-code` generates Claude Code's settings (`ANTHROPIC_BASE_URL` at the gateway root, `ANTHROPIC_AUTH_TOKEN`, alias-valued model settings) as environment variables or merged into `~/.claude/settings.json` with a backup, the key masked in all printed output",
+   "status": "fixture",
+   "tests": [
+    "tests/test_client_config_claude_code.py::test_client_config_claude_code_renders_base_url_token_models_and_sources_with_the_key_masked",
+    "tests/test_client_config_claude_code.py::test_client_config_claude_code_dry_run_patch_merges_without_writing",
+    "tests/test_client_config_claude_code.py::test_client_config_claude_code_apply_preserves_the_file_mode_and_backs_up",
+    "tests/test_client_config_claude_code.py::test_client_config_claude_code_cli_apply_masks_the_key_in_stdout"
+   ],
+   "evidence": []
+  },
+  {
+   "id": "VC06",
+   "kind": "claim",
+   "origin": "WO 3.9 supplemental",
+   "pages": [
+    "docs/clients/claude-code.md",
+    "/integrations/"
+   ],
+   "where": "claude-code.md protocol tests; integrations \"Claude Code\"",
+   "claim": "Claude Code-shaped Anthropic Messages traffic (block system prompts, several tools, streamed `tool_use` with a pinned `tool_result` follow-up, images) is protocol-tested with fixtures; `thinking` budgets and adaptive thinking are refused with a typed 400 and a remedy",
+   "status": "fixture",
+   "tests": [
+    "tests/test_protocol_translations.py::test_messages_claude_code_system_blocks_and_several_tools_are_translated_not_dropped",
+    "tests/test_protocol_translations.py::test_messages_claude_code_streamed_tool_use_then_tool_result_stays_pinned_with_no_failover",
+    "tests/test_protocol_translations.py::test_messages_claude_code_thinking_requests_are_refused_with_a_remedy",
+    "tests/test_protocol_translations.py::test_messages_claude_code_traffic_logs_no_prompt_text"
+   ],
+   "evidence": []
+  },
+  {
+   "id": "VC07",
+   "kind": "claim",
+   "origin": "WO 3.9 supplemental",
+   "pages": [
+    "docs/clients/cursor.md",
+    "/integrations/"
+   ],
+   "where": "cursor.md \"What it prints\"; integrations \"Cursor\"",
+   "claim": "`modelsaar client-config cursor` prints, as text only, the base URL with `/v1`, a key placeholder with the key file's path and the alias names, explains that Cursor's servers cannot reach `127.0.0.1`, and writes nothing",
+   "status": "fixture",
+   "tests": [
+    "tests/test_client_config_cursor.py::test_client_config_cursor_renders_base_url_key_placeholder_and_model_names",
+    "tests/test_client_config_cursor.py::test_client_config_cursor_renders_server_routing_reachability_remedy_and_trade_off",
+    "tests/test_client_config_cursor.py::test_client_config_cursor_never_prints_a_key_even_when_one_is_set",
+    "tests/test_client_config_cursor.py::test_client_config_cursor_apply_is_refused_and_writes_nothing"
+   ],
+   "evidence": []
+  },
+  {
+   "id": "VC08",
+   "kind": "claim",
+   "origin": "WO 3.9 supplemental",
+   "pages": [
+    "docs/clients/cline.md",
+    "/integrations/"
+   ],
+   "where": "cline.md \"What it prints\", \"Cline-shaped traffic\"; integrations \"Cline\"",
+   "claim": "`modelsaar client-config cline` prints the settings for Cline's \"OpenAI Compatible\" provider, and Cline-shaped Chat Completions traffic (streamed native tool calls, a pinned follow-up with no failover, image parts) is protocol-tested with fixtures",
+   "status": "fixture",
+   "tests": [
+    "tests/test_client_config_cline.py::test_client_config_cline_renders_base_url_key_placeholder_model_and_per_alias_configuration",
+    "tests/test_protocol_cline.py::test_cline_streamed_turn_returns_native_tool_calls_and_usage",
+    "tests/test_protocol_cline.py::test_cline_follow_up_turn_stays_pinned_with_no_failover",
+    "tests/test_protocol_cline.py::test_cline_image_parts_go_to_a_vision_deployment_not_dropped"
+   ],
+   "evidence": []
+  },
+  {
+   "id": "VC09",
+   "kind": "claim",
+   "origin": "WO 3.9 supplemental",
+   "pages": [
+    "docs/clients/opencode.md",
+    "/integrations/"
+   ],
+   "where": "opencode.md \"Sources and schema changes\", \"OpenCode-shaped traffic\"; integrations \"OpenCode\"",
+   "claim": "Both OpenCode configs emit only keys in a pinned subset of OpenCode's 2026-12-08 config schema (V1 `provider` deprecated but still supported; V2 recommended), and OpenCode-shaped Chat Completions traffic (streamed native tool calls, a pinned follow-up with no failover) is protocol-tested with fixtures",
+   "status": "fixture",
+   "tests": [
+    "tests/test_client_config_opencode.py::test_client_config_opencode_v1_emits_only_schema_keys",
+    "tests/test_client_config_opencode.py::test_client_config_opencode_v2_emits_only_schema_keys_and_no_v1_keys",
+    "tests/test_protocol_opencode.py::test_opencode_streamed_turn_returns_native_tool_calls",
+    "tests/test_protocol_opencode.py::test_opencode_follow_up_turn_stays_pinned_with_no_failover"
+   ],
+   "evidence": []
+  },
+  {
+   "id": "VC10",
+   "kind": "claim",
+   "origin": "WO 3.9 supplemental",
+   "pages": [
+    "docs/clients/claude-code.md",
+    "docs/clients/cursor.md",
+    "docs/clients/cline.md",
+    "docs/clients/opencode.md",
+    "/integrations/"
+   ],
+   "where": "the four client guides; integrations Phase 3 clients",
+   "claim": "Real use of Claude Code, Cursor and Cline through ModelSaar, and of OpenCode beyond the recorded 2026-12-05 V2 run (including whether Claude Code works given that it may send adaptive thinking, which ModelSaar refuses)",
+   "status": "NOT RUN",
+   "tests": [],
+   "evidence": []
+  },
+  {
+   "id": "VC11",
+   "kind": "claim",
+   "origin": "WO 3.9 supplemental",
+   "pages": [
+    "docs/clients/cursor.md",
+    "/integrations/"
+   ],
+   "where": "cursor.md; integrations \"Cursor\"",
+   "claim": "A Cursor-shaped protocol test",
+   "status": "NOT RUN",
+   "tests": [],
+   "evidence": []
   }
  ]
 }
