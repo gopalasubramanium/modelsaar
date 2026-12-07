@@ -1,15 +1,15 @@
 # Evaluation suite 2: strata, schema and splits
 
-Suite 2 (`suite2`) is a planned, stratified synthetic task suite for `modelsaar eval`. This page defines its
-schema and lists the generated files. All six strata exist (WO 2.2: `general_chat` and `strict_json`; WO 2.3:
-`coding_with_tools`; WO 2.4: `vision`; WO 2.5: `long_context`; WO 2.6: `research`), 360 tasks in all. **No suite 2
-task has been run against a model.**
+Suite 2 (`suite2`) is a stratified synthetic task suite for `modelsaar eval`. This page defines its schema, lists
+the generated files and gives the commands. All six strata exist (WO 2.2: `general_chat` and `strict_json`; WO 2.3:
+`coding_with_tools`; WO 2.4: `vision`; WO 2.5: `long_context`; WO 2.6: `research`), 360 tasks in all. Suite 2 has
+run only in simulated mode, against fake loopback backends; **a run against a real model is NOT RUN**.
+<!-- claim: EV01 --> <!-- claim: EV12 -->
 
 The existing 47-task set (`src/modelsaar/evaluation/fixtures/tasks.jsonl`, described in
-[Evaluation](evaluation.md)) and its published results are unchanged. Suite 2 is additive. `modelsaar eval`
-still reads only `tasks.jsonl`, and no command-line option loads suite 2 files yet. The harness can run a suite 2
-task handed to it, including the two-turn tool tasks, the vision, long_context and research tasks below (tests
-do this on fake backends).
+[Evaluation](evaluation.md)) and its published results are unchanged. Suite 2 is additive: `modelsaar eval`
+still reads `tasks.jsonl` by default, and `--suite suite2` (WO 2.9) runs the six suite 2 files instead. See
+[Commands](#commands). <!-- claim: EV03 -->
 
 ## Files
 
@@ -207,8 +207,8 @@ python scripts/gen_suite2.py --check    # regenerate in memory and compare; writ
   the decision record or error body;
 * a strict task routes to the verified schema-capable deployment.
 
-All of this runs against fake backends on loopback. `modelsaar eval` still reads only `tasks.jsonl`, so running
-suite 2 through it is **NOT RUN**.
+All of this runs against fake backends on loopback. Running suite 2 through `modelsaar eval --suite suite2` in
+simulated mode is covered under [Commands](#commands); a live run is **NOT RUN**. <!-- claim: EV03 --> <!-- claim: EV12 -->
 
 ### coding_with_tools (WO 2.3)
 
@@ -308,7 +308,7 @@ place of the scorer's detail, which names the expected colour or code, or the an
   answers are checked through the exact value-free detail, since ids and latencies also hold digits).
 
 The fake vision model answers "red" to every image, so a simulated run's vision scores measure nothing beyond
-routing. Real vision accuracy is **NOT RUN**.
+routing. Real vision accuracy is **NOT RUN**. <!-- claim: EV13 -->
 
 ### long_context (WO 2.5)
 
@@ -400,7 +400,8 @@ scorer's detail, which names the expected value. `scoring.py` is unchanged.
   log lines.
 
 The fake backend decides an answer from the simulated eval marker and its own task list, not by reading the
-document, so a simulated run's long_context scores measure nothing beyond routing. Real long-context accuracy is **NOT RUN**.
+document, so a simulated run's long_context scores measure nothing beyond routing. Real long-context accuracy is
+**NOT RUN**. <!-- claim: EV13 -->
 
 ### research (WO 2.6)
 
@@ -476,13 +477,75 @@ its abstention rates are `null`. These are counts and rates only.
   temporary directory (the fixture itself is unchanged).
 
 The fake backend does not read the passages, so a simulated run's research scores measure nothing beyond routing.
-Real research accuracy and abstention are **NOT RUN**.
+Real research accuracy and abstention are **NOT RUN**. <!-- claim: EV13 -->
+
+## Commands
+
+Run from a checkout with the development extra installed (`pip install -e '.[dev]'`); none of these needs a
+model, a network or the GX10.
+
+```bash
+python scripts/gen_suite2.py --check        # the six files match the generator; writes nothing
+pytest -rs tests/test_suite2_schema.py tests/test_suite2_generation.py tests/test_suite2_coding_with_tools.py \
+  tests/test_suite2_vision.py tests/test_suite2_long_context.py tests/test_suite2_research.py \
+  tests/test_suite2_baseline.py tests/test_eval_stats.py tests/test_eval_report.py tests/test_eval_record_privacy.py
+modelsaar eval --mode simulated --suite suite2 --limit 60
+modelsaar eval --mode simulated --suite suite2 --seed 7 --report-md /private/tmp/r1.md --report-html /private/tmp/r1.html
+```
+
+* `--suite suite2` loads the six files in this order: `general_chat`, `strict_json`, `coding_with_tools`,
+  `vision`, `long_context`, `research`. `--limit N` keeps the first `N` tasks in that order, so `--limit 60` runs
+  only the 60 `general_chat` tasks (30 calib, 30 test). `--suite` is refused together with `--tasks`. The report's
+  conditions give each file's SHA-256, one SHA-256 over the six files and the SHA-256 of the tasks run.
+  <!-- claim: EV03 -->
+* Simulated mode uses fake loopback backends with scripted correctness: its scores check the harness and routing
+  mechanics, not model quality. Real per-stratum model accuracy is **NOT RUN**. <!-- claim: EV13 -->
+* `--mode live` against the GX10 or another real backend is **NOT RUN** for suite 2. It needs the user's decision
+  on a GX10 window. <!-- claim: EV12 -->
+
+## Phase 2 claims
+
+Each statement below is registered in `site/claims.json` (origin "WO 2.10 supplemental") with the tests that back
+it; fixture means those tests pass on fake loopback backends.
+
+* The suite has six strata of 60 tasks each, 360 in all, 30 calib and 30 test per stratum, drawn from template
+  families that never appear in both splits; every file passes the schema validator. <!-- claim: EV01 -->
+* `scripts/gen_suite2.py` regenerates every file byte for byte; `--check` writes nothing and names a file that is
+  missing or differs. <!-- claim: EV02 -->
+* `modelsaar eval --suite suite2` runs the six files in a fixed order, `--limit` keeps the first tasks in that
+  order, `--suite` with `--tasks` is refused, and the conditions carry the suite's file hashes.
+  <!-- claim: EV03 -->
+* The second turn of a tool follow-up task stays on the deployment that made the tool call (`failover_allowed`
+  false); a broken pin gives HTTP 422 and fails the task, and so does an answer from another deployment.
+  <!-- claim: EV04 -->
+* A task that needs tools, an image, a strict JSON schema or more context than any deployment offers gets HTTP 422
+  with blockers and is never sent; an `unknown` capability never qualifies. <!-- claim: EV05 -->
+* Evaluation records, checkpoints, reports and log lines hold no task or answer text: outcome details come from a
+  fixed value-free vocabulary, and a canary in a prompt appears in none of them. <!-- claim: EV06 -->
+* Research has 48 answerable and 12 unanswerable tasks; a score needs both the answer and its source, abstention
+  counts only where nothing answers, all 60 run on loopback only, and `research_outcomes` keeps separate
+  denominators. <!-- claim: EV07 -->
+* A `code_exec` task without an isolation backend is skipped, never run, and kept out of every denominator.
+  <!-- claim: EV08 -->
+* Statistics use a seeded percentile bootstrap (10,000 resamples, seed 7), a paired difference over the same tasks,
+  strata pooled with stated weights, and a Wilson interval for the violation rate; existing numbers are unchanged.
+  <!-- claim: EV09 -->
+* The strongest single-model baseline is chosen on the calib split only; a difference from `auto` is called only
+  when its 95% interval excludes 0; no routing weight is tuned on the test split; the simulated config SHA-256
+  identifies the fixture config, not any live deployment. <!-- claim: EV10 -->
+* `--report-md` and `--report-html` write a self-contained report of task ids and scores, name everything they
+  leave out, and gave byte-identical files for two same-seed simulated suite 2 runs (an observation for those
+  runs, not a guarantee for every run). <!-- claim: EV11 -->
+* A live comparison of `auto` against the baselines on real models is **NOT RUN**, pending the user's decision on
+  a GX10 window. <!-- claim: EV12 -->
+* Real model accuracy per stratum is **NOT RUN**: simulated scores measure routing mechanics only.
+  <!-- claim: EV13 -->
 
 ## Not covered here
 
 * Statistics are in [Evaluation](evaluation.md#statistics-wo-27) (WO 2.7): suite 2 strata appear per stratum
   and pooled in the report's `statistics` block.
-* The baseline comparison (WO 2.8).
-* The report (WO 2.9).
+* The baseline comparison: [Evaluation](evaluation.md#strongest-single-model-baseline-wo-28) (WO 2.8).
+* The Markdown and HTML report: [Evaluation](evaluation.md#reproducible-markdown-and-html-report-wo-29) (WO 2.9).
 * Live runs against a real backend: **NOT RUN**. They need the GX10 or another real backend and the user's
-  decision.
+  decision. <!-- claim: EV12 -->

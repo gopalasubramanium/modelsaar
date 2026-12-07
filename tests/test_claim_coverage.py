@@ -11,6 +11,9 @@
 * ``docs/installation.md`` and ``docs/release.md`` (WO 1.13): every unit about the Phase 1 changes (trust
   loopback, the Homebrew and winget templates, the draft release job) carries a claim comment, and each of
   T01–T10 is cited on every page its registry entry names.
+* ``docs/evaluation-suite2.md`` and ``docs/evaluation.md`` (WO 2.10): every statement in the suite page's "Phase 2
+  claims" section carries a claim comment, and each of EV01–EV13 is cited on every page its registry entry names;
+  the fixture ones cite test nodes only (simulated evidence, no live record).
 
 Every id must be in ``site/claims.json``, and a Markdown or llms.txt statement citing a NOT RUN entry must say
 "NOT RUN" in its own text (HTML gets the label from ``render_not_run_labels``). The detectors are exercised on
@@ -322,3 +325,58 @@ def test_onboarding_docs_tag_phase_1_statements_with_registered_claims():
         for page in claims[cid]["pages"]:
             assert cid in cited[page], f"{cid} is registered for {page} but not cited there"
     assert set().union(*cited.values()) & {c for c in claims if c.startswith("T")} == PHASE1_IDS
+
+
+PHASE2_DOCS = ["docs/evaluation-suite2.md", "docs/evaluation.md"]
+PHASE2_IDS = {f"EV{n:02d}" for n in range(1, 14)}
+
+
+def _section(text: str, heading: str) -> str:
+    start = text.index(heading + "\n")
+    nxt = text.find("\n## ", start + 1)
+    return text[start : nxt if nxt != -1 else len(text)]
+
+
+def test_phase_2_docs_tag_their_statements_with_registered_simulated_or_not_run_claims():
+    claims = _claims()
+    cited: dict[str, set[str]] = {}
+    for f in PHASE2_DOCS:
+        text = (ROOT / f).read_text(encoding="utf-8")
+        ids = set(MD_CLAIM.findall(text))
+        assert ids <= set(claims), (f, sorted(ids - set(claims)))
+        assert not_run_without_label(text, claims) == [], f
+        cited[f] = ids
+    section = _section((ROOT / "docs/evaluation-suite2.md").read_text(encoding="utf-8"), "## Phase 2 claims")
+    items = [u for _, u, _ in md_units(section) if u.lstrip().startswith("* ")]
+    assert len(items) == len(PHASE2_IDS)
+    # Every unit of the section but its one introductory paragraph is a statement and must carry a claim comment.
+    untagged = untagged_md(section, re.compile(r"\S"))
+    assert len(untagged) == 1 and "Each statement below is registered" in untagged[0], untagged
+    assert [u for u in items if not MD_CLAIM.search(u)] == []
+    assert set(MD_CLAIM.findall(section)) == PHASE2_IDS
+    for cid in sorted(PHASE2_IDS):
+        c = claims[cid]
+        assert c["origin"] == "WO 2.10 supplemental", cid
+        assert c["status"] in ("fixture", "NOT RUN"), cid
+        assert not any(p.startswith("docs/live-runs") for p in c.get("evidence") or []), cid
+        if c["status"] == "fixture":
+            assert c["tests"], cid
+        for page in c["pages"]:
+            assert cid in cited[page], f"{cid} is registered for {page} but not cited there"
+    assert {cid for cid in PHASE2_IDS if claims[cid]["status"] == "NOT RUN"} == {"EV12", "EV13"}
+    # Both directions, per page: every EV id registered for a page is cited there, and every EV id cited on a page
+    # is registered for it.
+    for f in PHASE2_DOCS:
+        registered = {cid for cid in PHASE2_IDS if f in claims[cid]["pages"]}
+        assert cited[f] & PHASE2_IDS == registered, (f, sorted(registered ^ (cited[f] & PHASE2_IDS)))
+    assert {cid for cid in PHASE2_IDS if "docs/evaluation.md" in claims[cid]["pages"]} == {
+        "EV03", "EV06", "EV08", "EV09", "EV10", "EV11", "EV12", "EV13"
+    }
+    # The Phase 2 sections of docs/evaluation.md each cite the rows for what they state.
+    evaluation = (ROOT / "docs/evaluation.md").read_text(encoding="utf-8")
+    for heading, ids in {
+        "## Statistics (WO 2.7)": {"EV09", "EV13"},
+        "## Strongest single-model baseline (WO 2.8)": {"EV10", "EV12"},
+        "## Reproducible Markdown and HTML report (WO 2.9)": {"EV03", "EV08", "EV11", "EV12"},
+    }.items():
+        assert set(MD_CLAIM.findall(_section(evaluation, heading))) == ids, heading

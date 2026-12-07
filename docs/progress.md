@@ -2,10 +2,79 @@
 
 Compact state so another session can continue without repeating finished work.
 
-## State (2026-12-06, Phase 2 in progress)
+## State (2026-12-07, Phase 2 complete)
 
 * Branch `feat/phase-2-eval`, created from the Phase 1 tip `2c7c15e` ("Document Phase 1 onboarding changes and
   record the phase"). No other branch was created or changed. Not pushed.
+* **WO 2.10 complete.** It passed independent review in attempt 1 of 3 and was committed locally on
+  feat/phase-2-eval as "Document the stratified evaluation suite and record Phase 2", the Phase 2 closeout commit.
+  Not pushed, no remote writes. Phase 2 closeout (WO 2.10 section of `docs/work-orders/phase-2-eval.md`):
+  documentation and evidence only. No source file changed.
+  * `docs/evaluation-suite2.md`: stale statements corrected ("planned"; "no command-line option loads suite 2";
+    "running suite 2 through `modelsaar eval` is NOT RUN" now reads: simulated via `--suite suite2`, live NOT RUN).
+    New "Commands" section (generator check, the suite 2 tests, `--suite suite2 --limit 60`, the report command,
+    live NOT RUN) and "Phase 2 claims" section; "Not covered here" links the WO 2.8 and 2.9 sections.
+  * Claims: 13 rows EV01–EV13, origin "WO 2.10 supplemental", in `docs/site-claims.md` (new supplemental
+    subsection; Counts 428 to 441: fixture 226 to 237, NOT RUN 156 to 158, live 46 unchanged) and
+    `site/claims.json`. EV01–EV11 are fixture with simulated (fake loopback) test evidence only; EV12 (live suite 2
+    comparison, pending the user's decision on a GX10 window) and EV13 (real per-stratum model accuracy) are
+    NOT RUN and say so in every sentence that cites them. Each sentence carries `<!-- claim: ID -->`; EV12 is also
+    cited in `docs/evaluation.md` (WO 2.9 evidence), whose WO 2.9 test list now says 8 tests (the new `--limit`
+    test). No site page, benchmark number or live-run record changed.
+    The WO 1.1 gap list and its "NOT RUN by note" line are kept as written (they describe the WO 1.1 rows).
+  * Tests (exact-value updates and additions only; nothing removed, skipped or weakened):
+    * `tests/test_site_claims.py`: inventory 428 to 441, the origin set gains "WO 2.10 supplemental", and the WO
+      2.10 ids are exactly EV01–EV13.
+    * `tests/test_claim_coverage.py`: new `test_phase_2_docs_tag_their_statements_with_registered_simulated_or_not_run_claims`
+      (ids registered; NOT RUN cited only with the visible label; every unit of "Phase 2 claims" but its intro
+      carries a claim; each EV id cited on every registered page; fixture rows cite tests and no live record; EV12
+      and EV13 are the NOT RUN ones). Mutation checks, each on a copy restored byte for byte (`cmp`): an untagged
+      EV08 bullet, an EV12 bullet without its NOT RUN label, and an untagged sentence added to the section each
+      fail it. Orchestrator steering during attempt 1: a first draft added an assertion that could never fail
+      (`untagged_md(section, None)`), and the draft then removed it; it is replaced by the meaningful check above
+      (every unit but the intro is tagged), keeping the regression intent.
+    * `tests/test_eval_report.py`: new `test_suite_limit_keeps_the_first_tasks_in_suite_file_order`, backing the
+      documented `--limit` behaviour (EV03).
+    * Collection 1374 to 1376; `site/facts.py` `TEST_COUNTS.total` updated to 1376.
+  * Independent review gap (attempt 1, fixed before re-review): `docs/evaluation.md` also states Phase 2 claims, but
+    only EV12 named it. Audit and fix, using the existing ids only (no new row, no benchmark number):
+    * tags added at the statements: EV09 (intro, the WO 2.7 methods bullets, "Unchanged"), EV13 ("Real-model
+      statistics are NOT RUN"), EV10 (WO 2.8 selection, labels, no test tuning, simulated config hash), EV12 (WO 2.8
+      "Live runs are NOT RUN"), EV03 (WO 2.9 `--suite` bullet), EV11 (WO 2.9 report flags, determinism, auto caveat,
+      content), EV06 (WO 2.5a value-free details), EV08 (the skipped `code_exec` sentence);
+    * `docs/evaluation.md` added to the pages, with accurate `where` text, of EV03, EV06, EV08, EV09, EV10, EV11
+      and EV13 in `site/claims.json` and `docs/site-claims.md` (EV12 already had it);
+    * `test_phase_2_docs_tag_their_statements_with_registered_simulated_or_not_run_claims` extended: per page, the
+      EV ids cited equal the EV ids registered for it (both directions); the `docs/evaluation.md` set is exactly
+      those eight; the WO 2.7, 2.8 and 2.9 sections each cite exactly their rows. Mutation checks on a copy restored
+      with `cmp`: removing every EV10 or every EV03 tag, or adding an EV01 tag to `docs/evaluation.md`, each fail it.
+      Removing a single EV10 tag while others remain in the section passes: the check is per page and section, not
+      per sentence.
+    * Reruns: `ruff check src tests` passed; registry, coverage and report tests 40 passed; validator 441 entries,
+      no errors; collection 1376. These focused tests and the validator passed on the final tree. Claude's full
+      suite (1344 passed, 32 skipped) ran before this fix, which changed only docs, the registry and one test
+      function; no full suite has been run by Claude on the final tree.
+  * Exact command `$V/bin/modelsaar eval --mode simulated --suite suite2 --limit 60` (run from `/private/tmp`,
+    git `bad166c`): exit 0 in 1.2 s. `--limit 60` keeps the first 60 suite tasks, which are all `general_chat` (30
+    calib, 30 test); every policy scored 0.000 [0.0, 0.114] over 30 test tasks with 0 violations; auto against
+    the strongest single model (`sim/sim-code:7b`) 0.0 [0.0, 0.0], "not established (CI includes 0)"; routing
+    config hash `6a2f15d4…2e9a` before and after the test split. Simulated: fake backends, not model quality.
+  * Registry validator (`site/claim_registry.py` `validate_registry` on `site/claims.json`): 441 entries, no
+    errors (fixture 237, live 46, NOT RUN 158). `gen_suite2.py --check` exit 0. Focused
+    `tests/test_site_claims.py tests/test_claim_coverage.py tests/test_eval_report.py`: 40 passed.
+  * Full suite (Claude, not on the final tree): `ruff check src tests` passed; `pytest -rs` 1344 passed, 32
+    skipped in 459.62s (the baseline skips); `git diff --check` clean. That run preceded two doc-only edits (the
+    `docs/evaluation.md` test count and one progress line) and the docs/registry/test-only fix for the review gap
+    below. On the final tree: `ruff check src tests` passed, the focused registry, coverage and report tests passed
+    (40), the registry validator passed (441 entries, no errors), and `git diff --check` is clean.
+  * Independent review of the final tree (passed, attempt 1 of 3): `ruff check src tests` passed;
+    `python scripts/gen_suite2.py --check` passed for all six suite files; focused claim coverage, registry and
+    report tests 40 passed; full `pytest` **1344 passed, 32 skipped in 457.24s** (the skips: optional Playwright
+    browser tests, sandbox backend tests because this Mac has no enabled isolation backend, and ONNX tests because
+    `onnx` is not installed); registry validator 441 entries, no errors; `git diff --check` clean. This is the
+    standard gate on the final tree.
+  * NOT RUN: a live GX10 suite 2 evaluation (EV12) and real per-stratum model accuracy (EV13); the site build and
+    check (`markdown` unavailable); publishing; pushing.
 * **WO 2.9 complete.** It passed independent review in attempt 1 of 3 and was committed locally on
   feat/phase-2-eval as "Render reproducible Markdown and HTML evaluation reports". Not pushed, no remote writes.
   Reproducible Markdown and HTML report (WO 2.9 section of `docs/work-orders/phase-2-eval.md`).
@@ -596,6 +665,49 @@ Compact state so another session can continue without repeating finished work.
   * **NOT RUN:** the real-file count check (no suite 2 task file exists until WO 2.2–2.6); live evaluation
     (needs GX10 or another real backend); `site/build.py` and `site/check_site.py` (`markdown` is not installed);
     pushing, publishing and GitHub Actions.
+
+### Phase 2 report (PLAN.md §4)
+
+* **Orders completed:** all 11, WO 2.1–2.10 and 2.5a, committed locally after independent validation. WO 2.5–2.10
+  and 2.5a each passed in attempt 1 of 3; the attempt numbers of
+  WO 2.1–2.4 are not recorded here.
+* **Commits on `feat/phase-2-eval`** (local only, not pushed), from the Phase 1 tip `2c7c15e`:
+  * WO 2.1 `9692e26`; WO 2.2 `251dd0a`; WO 2.3 `add3616`; WO 2.4 `4cdcfb7`; WO 2.5 `6c6da61`; WO 2.5a `a68023f`.
+  * WO 2.6 `ca931aa`; WO 2.7 `d03448f`; WO 2.8 `8f484ff`; WO 2.9 `bad166c`.
+  * WO 2.10: the local closeout commit "Document the stratified evaluation suite and record Phase 2" (its own hash
+    cannot be recorded inside it; see `git log`).
+* **What Phase 2 built:** suite 2 (six strata, 360 original synthetic tasks, generated deterministically); a
+  two-turn pinned tool path; value-free evaluator records; standard-library statistics (seeded bootstrap,
+  paired and stratified, Wilson); a calibration-chosen strongest single-model baseline with honest "not
+  established" labels and a deterministic simulated config SHA-256; `--suite suite2` and reproducible Markdown and
+  HTML reports.
+* **Test counts against the baseline:**
+  * Phase 1 end: **1062 passed, 32 skipped**, 1094 collected.
+  * Final tree (independent run): **1344 passed, 32 skipped** in 457.24s, 1376 collected. That is 282 more
+    passing tests than at the end of Phase 1.
+  * The 32 skips are the same baseline skips (19 Playwright, 7 sandbox/isolation, 6 ONNX). No new skip.
+  * The claim registry grew from 428 to 441 rows (EV01–EV13).
+* **New NOT RUN items in Phase 2:**
+  * any suite 2 run against a real model, including the live comparison of auto against the baselines on the
+    GX10 (EV12), pending the user's decision on a GX10 window;
+  * real per-stratum model accuracy: vision, long_context, research accuracy and abstention (EV13);
+  * suite 2 `code_exec` tasks on this host (no isolation backend: skipped, outside every denominator);
+  * Markdown and HTML report byte identity in live mode;
+  * `site/build.py` and `site/check_site.py` throughout the phase (`markdown` not installed).
+* **Open risks:**
+  * The report's byte identity is observed, not guaranteed: auto's ranking keeps a latency cost from the measured
+    calibration p50; it was stable in a 7-run sample only.
+  * fixed-fast is chosen by measured latency and varies between same-seed runs (existing behaviour, kept).
+  * Simulated suite 2 scores are low (auto 0.059 over 170 scored test tasks at seed 7, WO 2.9) because the fake
+    backends do not read the tasks; they exercise mechanics only, and `--limit 60` covers `general_chat` alone.
+  * `tests/test_judge.py` pins `harness.py` by SHA-256; every harness change needs an exact pin update.
+  * A repository-wide `ruff check` still reports three existing issues in `site/build.py`, outside `src tests`.
+  * Built site output has not been checked in this phase.
+* **Invariants:** all seven held. No prompt or completion text in records, reports, logs or claims (canary
+  tests); capability, 422 and pinning behaviour unchanged (tool follow-ups pinned with `failover_allowed`
+  false); no dependency added; every new docs claim is fixture-backed (simulated) or labelled NOT RUN; no test
+  deleted, skipped or weakened (registry and pin assertions updated only to new exact values); one branch, commits
+  only after validation, no remote writes. The eight untracked `.DS_Store` files were left untouched.
 
 ## State (2026-12-06, Phase 1 complete; Phase 2 next)
 

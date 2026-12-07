@@ -4,7 +4,7 @@
 compact, inspectable task set with executable or exact scoring. It reports per-category results with
 95 % Wilson intervals, completion rate, capability violations, latency and routing overhead. Since WO 2.7 the
 report also carries seeded bootstrap intervals per stratum and pooled, latency percentiles by a stated method and
-the capability-violation rate with its own interval ([Statistics](#statistics-wo-27)).
+the capability-violation rate with its own interval ([Statistics](#statistics-wo-27)). <!-- claim: EV09 -->
 
 ## Task set
 
@@ -113,7 +113,7 @@ skips recorded tasks whose deployment fingerprint is unchanged.
 **Record details are value-free** (WO 2.5a). The scorers' own details can quote the expected value, the
 answer's number, JSON field values, captured program output, stderr and runner errors, so the harness records
 only an outcome from a fixed vocabulary, on every path (single requests, both turns of a two-turn task,
-records reused by `--resume`, the report's records and oracle, `skip_reasons`, the printed report):
+records reused by `--resume`, the report's records and oracle, `skip_reasons`, the printed report): <!-- claim: EV06 -->
 
 | scorer | recorded detail |
 |---|---|
@@ -224,15 +224,15 @@ thinking model was selected. Context and the defects it exposed: [verification-r
 * **Percentile bootstrap:** each of the 10,000 resamples draws `n` values with replacement from
   `random.Random(seed)` and takes the mean. The interval is the 2.5th and 97.5th percentiles (`linear`) of those
   means. The same values, seed and resample count give the same interval. An all-success or all-failure sample
-  gives a zero-width interval at the point.
+  gives a zero-width interval at the point. <!-- claim: EV09 -->
 * **Paired difference:** each resample draws task ids, and both arms' outcomes for each drawn task. Identical arms
-  give a difference of 0 with the interval `[0, 0]`.
+  give a difference of 0 with the interval `[0, 0]`. <!-- claim: EV09 -->
 * **Stratified pooling:** each resample redraws every stratum from its own outcomes, keeping its size. By default
-  a stratum's weight is its share of the scored tasks, so the pooled success equals the overall success.
+  a stratum's weight is its share of the scored tasks, so the pooled success equals the overall success. <!-- claim: EV09 -->
 * **Percentiles:** `linear` is Hyndman and Fan type 7 (the R and NumPy default); its median equals
   `statistics.median`. `nearest_rank` returns the `ceil(q/100 * n)`-th smallest value.
 * **Violation rate:** a Wilson score interval (`z` 1.96) over all recorded requests. With no violation observed,
-  a percentile bootstrap would give `[0, 0]`; the Wilson interval keeps an upper bound above 0.
+  a percentile bootstrap would give `[0, 0]`; the Wilson interval keeps an upper bound above 0. <!-- claim: EV09 -->
 * An empty input gives no estimate (`null`).
 
 **In the report:** `evaluate` adds `statistics`:
@@ -253,7 +253,7 @@ stratum names only.
 `routing` and `research_outcomes`, including the Wilson `ci95`, `p50_ms` and `p95_ms`. The existing `p95_ms`
 takes the value at index `max(0, int(0.95 * n) - 1)` of the sorted latencies, which matches neither method above
 (for `n` = 2 it is the smaller value). The new `latency_ms.p95` is the stated `linear` value, so the two can
-differ. The two `p50` figures agree.
+differ. The two `p50` figures agree. <!-- claim: EV09 -->
 
 **Paired comparison:** `paired_bootstrap_diff` is used by the baseline comparison (WO 2.8, below).
 
@@ -273,7 +273,7 @@ runs made the same picks.
 * stratified weights and pooling; the Wilson interval for violations, equal to the harness's `_wilson`;
 * the report block next to the unchanged numbers; recomputation from the records; no prompt text or task id.
 
-Real-model statistics are **NOT RUN**.
+Real-model statistics are **NOT RUN**. <!-- claim: EV13 -->
 
 ## Strongest single-model baseline (WO 2.8)
 
@@ -283,7 +283,7 @@ scored tasks. Successes are compared as exact fractions. Ties are broken by lowe
 `linear` method), then by deployment id. A deployment with no scored calibration task ranks last. The test split
 is never read. The report gives each candidate's scored count, successes, pooled success and p95 under
 `calibration.strongest_single`, and adds the policy **strongest single model (calibrated)** to `results` and
-`statistics`. It reuses the test-sweep records of the chosen deployment, so no extra request is sent.
+`statistics`. It reuses the test-sweep records of the chosen deployment, so no extra request is sent. <!-- claim: EV10 -->
 
 The existing **fixed-strong** rule is unchanged: best calibration success with ties broken by lower p50. It and the
 strongest single model usually pick the same deployment. **Fixed-fast** stays as the second baseline.
@@ -305,13 +305,13 @@ Each figure carries a label, decided on the shown interval (rounded to 3 places)
 | `not established (CI includes 0)` | the interval includes 0 |
 | `not established (no paired scored tasks)` | nothing to compare |
 
-No other wording claims a difference.
+No other wording claims a difference. <!-- claim: EV10 -->
 
 **No tuning on the test split.** `baseline_comparison.tuning` records:
 
 * `routing_weights_tuned_on_test: false`. The evaluator changes no routing weight, the baselines are chosen on the
   calib split, and the test split is only scored. Measurement evidence, when saved (`calibration_evidence_saved`),
-  comes from the calib split before the test split runs.
+  comes from the calib split before the test split runs. <!-- claim: EV10 -->
 * The routing config hash at the start, just before the test sweep and just after the last test request, and
   whether it stayed the same during the test split.
 * `config_identity` and `config_hash_method`, which say what the hash identifies:
@@ -322,9 +322,9 @@ No other wording claims a difference.
     specification. The same inputs give the same hash in every run, and a change to the config or a fake model
     changes it. **A simulation hash identifies the fixture and effective simulated config only, not any live
     deployment or GX10 state.** Before WO 2.8 the simulated config carried the fixed label `eval-sim`, which was not
-    a hash. A simulated checkpoint written with that label is therefore re-run rather than resumed.
+    a hash. A simulated checkpoint written with that label is therefore re-run rather than resumed. <!-- claim: EV10 -->
   * **Live runs:** the existing identity of the gateway config file: the first 16 hex characters of the SHA-256 of
-    its text (`load_config`). Live runs are **NOT RUN** in this work order.
+    its text (`load_config`). Live runs are **NOT RUN** in this work order. <!-- claim: EV12 -->
 
 **Simulated evidence** (`run_simulated`, legacy tasks without `coding` plus 3 calib and 4 test tasks each of
 `general_chat`, `strict_json` and `research`, seed 5; one run). Simulated scores measure routing mechanics, not
@@ -373,14 +373,14 @@ modelsaar eval --mode simulated --suite suite2 --seed 7 --report-md /private/tmp
 * `--suite suite2` runs all six suite 2 files in this order: general_chat, strict_json, coding_with_tools, vision,
   long_context, research (360 tasks). It cannot be combined with `--tasks`. The conditions record `tasks_suite`,
   each file's SHA-256 (`tasks_files_sha256`), one SHA-256 over the six files' bytes in that order
-  (`tasks_file_sha256`, with its method) and the SHA-256 of the tasks actually run (`tasks_run_sha256`).
+  (`tasks_file_sha256`, with its method) and the SHA-256 of the tasks actually run (`tasks_run_sha256`). <!-- claim: EV03 -->
 * `--report-md PATH` and `--report-html PATH` write the report in addition to the unchanged text report (and the
-  JSON report with `--out`). Nothing is published; the files are written only where you point them.
+  JSON report with `--out`). Nothing is published; the files are written only where you point them. <!-- claim: EV11 -->
 
 **What is deterministic, and what is only observed.** The renderers are deterministic: they are pure functions of a
 fixed projection of the JSON report (no clock, no randomness), so the same projection gives the same bytes. Whether
 two runs give the same projection is not enforced. The projection leaves out every value known to vary between runs
-or machines, and the report's last section, "Excluded from this report", names each one and why:
+or machines, and the report's last section, "Excluded from this report", names each one and why: <!-- claim: EV11 -->
 
 * **fixed-fast** is the deployment with the lowest measured calibration p50, so it can differ between runs
   (observed: `sim/sim-small:1b` in one same-seed suite 2 run, `sim/sim-code:7b` in others). **rules** sends some
@@ -402,12 +402,12 @@ same-seed (seed 7) simulated suite 2 runs measured for this work order, auto's p
 statuses were identical, as were the test and calib sweeps, the task-label accuracy and the routing mistakes. That
 is a sample, not a guarantee: there is no universal fixed-seed byte-identity guarantee. The report states the caveat
 in its Routing section. The exact CLI pair below was byte-identical, and the strict two-run equality test passed on
-the final tree; either would fail if a run's timing changed auto.
+the final tree; either would fail if a run's timing changed auto. <!-- claim: EV11 -->
 
 **Content: task ids and scores only.** Per-task scores are `1`, `0` or `skipped`, by task id and stratum, for auto,
 the strongest single model and fixed-strong (when shown). The renderers read only outcome fields from the records:
 no prompt, completion, expected value, scorer detail or error text. The HTML is one document with an inline style
-sheet; it has no script, external asset or link.
+sheet; it has no script, external asset or link. <!-- claim: EV11 -->
 
 **Evidence (simulated, seed 7, source `feat/phase-2-eval` with this change, uncommitted at the time).** The exact
 command above, run twice into `/private/tmp/r1.*` and `/private/tmp/r2.*` (`shasum -a 256`):
@@ -435,9 +435,9 @@ those three lines; that is why they are excluded. Excerpt (Results, test split):
 
 Simulated: fake backends with scripted correctness. These numbers check the harness and routing mechanics, not
 model quality. The 10 skipped tasks are suite 2 `code_exec` tasks, skipped because no sandbox backend exists on this
-host. A live suite 2 run (GX10) is NOT RUN.
+host. A live suite 2 run (GX10) is NOT RUN. <!-- claim: EV12 --> <!-- claim: EV08 -->
 
-**Tests** (`tests/test_eval_report.py`, 7 tests):
+**Tests** (`tests/test_eval_report.py`, 8 tests; the eighth, on `--limit`, was added in WO 2.10):
 
 * two real same-seed suite 2 runs through `run_eval_cli` give equal Markdown and HTML SHA-256s; the body holds every
   suite file hash, the combined and run hashes, the simulated config hash and a score row for every test task, and
@@ -448,7 +448,8 @@ host. A live suite 2 run (GX10) is NOT RUN.
 * a unique canary planted in a calib and a test task prompt is absent from the Markdown, the HTML, the JSON report,
   the checkpoint records and the printed output;
 * the exclusion rule on a calibration tie; the renderers ignore record and condition text; `--suite` with `--tasks`
-  is refused.
+  is refused;
+* `--limit N` with `--suite suite2` keeps the first `N` tasks in suite file order (WO 2.10).
 
 Generated files go to a fresh directory under `/private/tmp` (the platform temp directory where that does not
 exist) and are removed afterwards.

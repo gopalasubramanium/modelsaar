@@ -206,3 +206,12 @@ def test_renderers_read_no_record_text() -> None:
 def test_suite_and_tasks_together_are_refused() -> None:
     with pytest.raises(SystemExit, match="--suite and --tasks"):
         run_eval_cli(_args(suite="suite2", tasks=str(FIXTURES)))
+
+
+def test_suite_limit_keeps_the_first_tasks_in_suite_file_order() -> None:
+    every = load_suite("suite2")
+    first = load_suite("suite2", 60)
+    assert [t["id"] for t in first] == [t["id"] for t in every[:60]]
+    assert {t["stratum"] for t in first} == {"general_chat"}
+    assert sorted(t["split"] for t in first) == ["calib"] * 30 + ["test"] * 30
+    assert [t["stratum"] for t in every[::60]] == [f.removeprefix("suite2-").removesuffix(".jsonl") for f in SUITES["suite2"]]
