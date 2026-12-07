@@ -135,7 +135,7 @@ def cmd_init(args: argparse.Namespace) -> None:
     print("  modelsaar doctor            # check reachability, context assumptions, unknown capabilities")
     print("  modelsaar probe --all       # verify tools/json/vision/streaming on each model (uses local compute)")
     print("  modelsaar serve             # start the gateway")
-    print("  modelsaar client-config open-webui|openclaw|opencode|opencode-v2|hermes")
+    print("  modelsaar client-config open-webui|openclaw|opencode|opencode-v2|hermes|claude-code")
 
 
 def cmd_discover(args: argparse.Namespace) -> None:
@@ -605,7 +605,7 @@ def cmd_test(args: argparse.Namespace) -> None:
 
 def cmd_client_config(args: argparse.Namespace) -> None:
     cfg = _load(args)
-    from .clientconfig import CLIENTS, AliasInfo, ClientTarget, apply_patch, render
+    from .clientconfig import CLIENTS, AliasInfo, ClientTarget, apply_patch, redact, render
 
     aliases: list[AliasInfo] = []
     try:
@@ -631,20 +631,29 @@ def cmd_client_config(args: argparse.Namespace) -> None:
     if not aliases:
         print("warning: no alias currently has a usable deployment; generating config with `auto` placeholders")
     t = ClientTarget(gateway_url=local_url(cfg), aliases=aliases or None, in_docker=args.docker)
+    if args.client == "claude-code":
+        # WO 3.4: the key is read from the key file now and written only into the settings file; every line
+        # printed goes through redact(), so stdout never carries it (--apply and --dry-run included).
+        key_file = cfg.resolve(cfg.server.api_keys_file)
+        keys = read_keys(key_file)
+        t.api_key, t.api_key_file = (keys[0] if keys else None), str(key_file)
     if args.client not in CLIENTS:
         sys.exit(f"unknown client; choose one of {CLIENTS}")
-    print(render(args.client, t))
+    print(redact(render(args.client, t), t))
     if args.apply or args.dry_run:
         try:
             res = apply_patch(args.client, t, Path(args.path) if args.path else None, dry_run=not args.apply)
         except ValueError as e:
-            sys.exit(str(e))
+            sys.exit(redact(str(e), t))
         if not res["changed"]:
             print(f"{res['path']}: already up to date (idempotent)")
         elif res["applied"]:
             print(f"applied to {res['path']}" + (f" (backup: {res['backup']})" if res["backup"] else " (new file)"))
         else:
-            print(f"--- proposed content for {res['path']} (not written; add --apply) ---\n{res['after']}")
+            print(f"--- proposed content for {res['path']} (not written; add --apply) ---\n{redact(res['after'], t)}")
+        if args.client == "claude-code" and res["mode"] & 0o077:
+            print(f"warning: {res['path']} is readable by other users (mode {res['mode']:04o}) and {'holds' if not res['changed'] else 'now holds' if res['applied'] else 'would hold'} "
+                  f"the ModelSaar API key; its mode was kept as it was. Consider: chmod 600 {res['path']}")
 
 
 def cmd_tools(args: argparse.Namespace) -> None:
@@ -1159,7 +1168,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(fn=cmd_test)
 
     s = sub.add_parser("client-config", help="generate (and optionally apply) client configuration")
-    s.add_argument("client", choices=["open-webui", "openclaw", "opencode", "opencode-v2", "hermes"])
+    s.add_argument("client", choices=["open-webui", "openclaw", "opencode", "opencode-v2", "hermes", "claude-code"])
     s.add_argument("--docker", action="store_true", help="client runs in a container (use host.docker.internal)")
     s.add_argument("--path", help="config file to merge into (default: the client's documented location)")
     s.add_argument("--dry-run", action="store_true", help="show the merged file without writing")

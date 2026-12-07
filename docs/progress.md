@@ -2,7 +2,77 @@
 
 Compact state so another session can continue without repeating finished work.
 
-## State (2026-12-08, Phase 3: WO 3.3 passed independent review, awaiting local commit)
+## State (2026-12-08, Phase 3: WO 3.4 passed independent review, awaiting local commit)
+
+* Branch `feat/phase-3-vram-clients` at `2b7f422` (WO 3.3, "Explain residency and memory budget in each decision",
+  parent `8325989`; independently validated). Not pushed. The eight untracked `.DS_Store` files are untouched.
+* **WO 3.4 passed independent review in attempt 1 of 3, and awaits its local commit.** Independent results on the
+  recorded tree: ruff passed; tracked and new-file whitespace checks clean; `pytest -rs -k 'client_config and
+  claude'` 10 passed, 1440 deselected; neighbour tests passed (claim, site, unit, hardening and the new tests); full
+  suite `pytest -rs` 1418 passed, 32 skipped in 475.94s; SHA-256 over `git diff` plus `docs/clients/claude-code.md`
+  and `tests/test_client_config_claude_code.py`
+  `3a889bd4d388c083a9b0ff61ab79956b2ede27a41652e26d6ad8e87dc3e67da4`, unchanged before and after. After the review
+  only `PLAN.md` and this file were edited, to record it. The NOT RUN items below stand. The record below is the
+  attempt as reviewed.
+* **WO 3.4 (`client-config claude-code`).** Design (chosen by Claude; reasons):
+  * Sources, read 2026-12-08 (no "last updated" date shown on the pages):
+    <https://code.claude.com/docs/en/llm-gateway-connect>, <https://code.claude.com/docs/en/llm-gateway-protocol>,
+    <https://code.claude.com/docs/en/settings>, <https://code.claude.com/docs/en/env-vars>. They document:
+    `ANTHROPIC_BASE_URL` without `/v1` (Claude Code appends `/v1/messages`); `ANTHROPIC_AUTH_TOKEN` sent as
+    `Authorization: Bearer`; `~/.claude/settings.json` strict JSON with an `env` object; `ANTHROPIC_MODEL` and
+    `ANTHROPIC_DEFAULT_{OPUS,SONNET,HAIKU}_MODEL`. Recorded in `docs/clients/claude-code.md` and in
+    `clientconfig.CLAUDE_CODE_DOCS` / `CLAUDE_CODE_CHECKED`.
+  * Token variable: `ANTHROPIC_AUTH_TOKEN` (Bearer), not `ANTHROPIC_API_KEY`. The gateway accepts both headers. The
+    docs say `ANTHROPIC_API_KEY` replaces a subscription and needs a one-time approval in interactive mode.
+  * Models: the model settings name ModelSaar aliases (first usable alias; haiku, used for background work, gets
+    `auto-fast` when it exists), because Anthropic model names get `404 model_not_found` here.
+  * Key: read from `server.api_keys_file` (first key) when the command runs. It is masked in everything printed,
+    including `--apply` and `--dry-run`: that is the order's stated choice for `--apply`. The mask shows the key
+    file path and the 12-character SHA-256 caller id. Only the settings file `--apply` writes holds the key.
+    `ClientTarget.api_key` is excluded from the repr. The environment-variable form reads the key in the shell
+    (`awk` over the key file), so it is never printed. With no key, a placeholder is printed and
+    `--apply`/`--dry-run` stop, writing nothing.
+  * `--apply`: the existing `apply_patch` path, unchanged for every other client: strict JSON, deep merge (other
+    settings and other `env` variables kept), backup with the file's mode, an existing mode preserved, new files
+    0600, `O_EXCL` temp file and rename, idempotent. The one addition is a warning when the file is readable by
+    other users, because it holds the key; the mode is not changed. `apply_patch` results now also carry `mode`.
+  * Not done (non-goals): no Claude Code plugin; the Anthropic translation is unchanged.
+* Tests: new `tests/test_client_config_claude_code.py`, 10 tests, fixture only, temporary directories with `HOME`
+  pointed at them (no real user settings file read or written; a test asserts the default `~/.claude` was not
+  created). They cover:
+  * the target, its default path and its sources;
+  * the rendered output: base URL without `/v1` (docker host too), the six env keys, the docs URLs and date, the
+    masked key, the shell form, the haiku fallback and the no-key placeholder;
+  * the dry-run patch: merged, the file and its mode untouched, no backup, the key masked when shown, no key
+    refused, a JSONC file refused;
+  * a preserved mode for 0600, 0640 and 0644 with same-mode backups, plus idempotency;
+  * a new file created 0600;
+  * the key absent from a `DEBUG` log capture;
+  * the CLI `--dry-run` and `--apply` with the key absent from stdout and stderr and present in the written file,
+    the loose-mode warning, and an idempotent re-apply;
+  * the CLI without a key.
+  No existing test was changed.
+* Mutation checks (120 s timeout per mutation, byte-for-byte backup restored, working diff SHA identical before and
+  after): 9 of 10 caught. They were: dry-run output unmasked, `render` revealing the key, `/v1` added to the base
+  URL, mode not preserved, the masked key written to the file, apply without a key, a shallow merge dropping `env`
+  variables, the loose-mode warning removed, and haiku not using `auto-fast`. The one not caught, removing the
+  CLI's `redact()` around `render()`, is equivalent: `render()` already masks the key, so the outer `redact()` is
+  defence in depth.
+* Docs: new `docs/clients/claude-code.md`; `README.md` (the client-config list and the client-guide links). No
+  claim registry entry changed; the guide cites E03 (NOT RUN, client settings), A15 and A17.
+* Collection 1440 to 1450 (+10); `site/facts.py` `TEST_COUNTS.total` 1450.
+* Evidence (Claude, attempt 1): on the tree whose `git diff` plus the two new files hash to `fe80bc0f…`:
+  * `$V/bin/ruff check src tests`: All checks passed. `git diff --check`: clean (the new files checked too).
+  * `$V/bin/pytest -rs -k "client_config and claude"`: 10 passed, 1440 deselected in 1.95s.
+  * Claim and client-config neighbour tests (`test_claim_coverage.py`, `test_site_claims.py`, `test_units.py`,
+    `test_hardening_2026_10_11.py`, `test_client_config_claude_code.py`): 82 passed; registry validator 441
+    entries, 0 errors (no claim changed); collection 1450.
+  * Full suite `$V/bin/pytest -rs`: 1418 passed, 32 skipped in 477.78s (the 32 baseline skips), the hash identical
+    before and after the run. Only this file was edited afterwards, to record these numbers; no test reads it.
+* NOT RUN: a real Claude Code session through ModelSaar (WO 3.5 covers protocol tests for its traffic); live
+  hardware (no GX10); the site build/check (`markdown` unavailable).
+
+## State (2026-12-08, Phase 3: WO 3.3 passed independent review, committed as `2b7f422`)
 
 * Branch `feat/phase-3-vram-clients` at `8325989` (WO 3.2, "Make the cold-load penalty tunable and visible", parent
   `07c5140`; independently verified: exact eight paths, no tracked changes). Not pushed. The eight untracked

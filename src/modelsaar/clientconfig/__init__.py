@@ -1,18 +1,20 @@
-"""Client configuration generators (Open WebUI, OpenClaw, OpenCode V1/V2, Hermes Agent).
+"""Client configuration generators (Open WebUI, OpenClaw, OpenCode V1/V2, Hermes Agent, Claude Code).
 
 Every key emitted here was checked against the client's current primary
-documentation on 2026-10-11 (see docs/clients/*.md for sources). Generators
+documentation on 2026-10-11 (Claude Code: 2026-12-08; see docs/clients/*.md for sources). Generators
 only *propose* changes; ``--apply`` writes a backup and merges into the file,
 preserving unrelated settings.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import shlex
 import stat
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +36,10 @@ class ClientTarget:
     api_key_env: str = "MODELSAAR_API_KEY"
     aliases: list[AliasInfo] | None = None
     in_docker: bool = False
+    # Claude Code (WO 3.4): the ModelSaar API key read from the key file at render time, and that file's path.
+    # Only the settings file written by ``apply_patch`` carries the key itself; nothing printed does (``redact``).
+    api_key: str | None = field(default=None, repr=False)
+    api_key_file: str = ""
 
     @property
     def base_v1(self) -> str:
@@ -46,7 +52,7 @@ class ClientTarget:
         return self.aliases or [AliasInfo("auto", 8192, False, False, "Best expected quality within limits")]
 
 
-CLIENTS = ("open-webui", "openclaw", "opencode", "opencode-v2", "hermes")
+CLIENTS = ("open-webui", "openclaw", "opencode", "opencode-v2", "hermes", "claude-code")
 
 
 # --------------------------------------------------------------------------- #
@@ -255,6 +261,95 @@ Interactive alternative: `hermes model` -> "Custom endpoint" -> URL {t.base_v1}.
 
 
 # --------------------------------------------------------------------------- #
+# Claude Code (WO 3.4). Sources, read on CLAUDE_CODE_CHECKED (see docs/clients/claude-code.md):
+#   ANTHROPIC_BASE_URL (no /v1; Claude Code appends /v1/messages), ANTHROPIC_AUTH_TOKEN (sent as
+#   "Authorization: Bearer"), the user settings file ~/.claude/settings.json (strict JSON) with an "env"
+#   object, and the ANTHROPIC_MODEL / ANTHROPIC_DEFAULT_{OPUS,SONNET,HAIKU}_MODEL model settings.
+CLAUDE_CODE_CHECKED = "2026-12-08"
+CLAUDE_CODE_DOCS = (
+    "https://code.claude.com/docs/en/llm-gateway-connect",
+    "https://code.claude.com/docs/en/llm-gateway-protocol",
+    "https://code.claude.com/docs/en/settings",
+    "https://code.claude.com/docs/en/env-vars",
+)
+KEY_PLACEHOLDER = "<your ModelSaar API key>"
+
+
+def caller_id(key: str) -> str:
+    """The key's 12-character display id (the prefix of its SHA-256, as the gateway's audit shows it). It
+    authorizes nothing, so it can be printed to tell keys apart."""
+    return hashlib.sha256(key.encode()).hexdigest()[:12]
+
+
+def masked_key(t: ClientTarget) -> str:
+    if not t.api_key:
+        return KEY_PLACEHOLDER
+    return f"<hidden: ModelSaar API key from {t.api_key_file or 'the key file'}, caller id {caller_id(t.api_key)}>"
+
+
+def redact(text: str, t: ClientTarget) -> str:
+    """``text`` with the API key replaced by its masked form: everything printed goes through this."""
+    return text.replace(t.api_key, masked_key(t)) if t.api_key else text
+
+
+def _anthropic_base(t: ClientTarget) -> str:
+    # Claude Code appends /v1/messages itself, so the base URL is the gateway root (no /v1).
+    url = t.gateway_url.rstrip("/")
+    if t.in_docker:
+        url = url.replace("127.0.0.1", "host.docker.internal").replace("localhost", "host.docker.internal")
+    return url
+
+
+def claude_code(t: ClientTarget, reveal: bool = False) -> dict[str, Any]:
+    """The ``env`` block for Claude Code's settings file. ``reveal`` puts the real key in (only for writing
+    the file); otherwise the masked form stands in its place."""
+    aliases = [a.name for a in t.alias_list()]
+    primary = aliases[0]
+    fast = "auto-fast" if "auto-fast" in aliases else primary
+    token = t.api_key if (reveal and t.api_key) else masked_key(t)
+    return {
+        "env": {
+            "ANTHROPIC_BASE_URL": _anthropic_base(t),
+            "ANTHROPIC_AUTH_TOKEN": token,
+            "ANTHROPIC_MODEL": primary,
+            "ANTHROPIC_DEFAULT_OPUS_MODEL": primary,
+            "ANTHROPIC_DEFAULT_SONNET_MODEL": primary,
+            "ANTHROPIC_DEFAULT_HAIKU_MODEL": fast,
+        }
+    }
+
+
+def claude_code_text(t: ClientTarget) -> str:
+    env = claude_code(t)["env"]
+    src = shlex.quote(t.api_key_file) if t.api_key_file else "<path to your ModelSaar api_keys file>"
+    exports = "\n".join(
+        f"export {k}={shlex.quote(v)}" if k != "ANTHROPIC_AUTH_TOKEN" else f"export {k}=\"$(awk 'NF && !/^#/ {{print $1; exit}}' {src})\""
+        for k, v in env.items()
+    )
+    docs = "\n".join(f"  {u}" for u in CLAUDE_CODE_DOCS)
+    return f"""# Claude Code -> ModelSaar  (checked against code.claude.com docs {CLAUDE_CODE_CHECKED})
+{docs}
+
+Claude Code speaks Anthropic Messages to the URL in ANTHROPIC_BASE_URL and appends /v1/messages itself, so the
+base URL is the gateway root, without /v1. ANTHROPIC_AUTH_TOKEN is sent as "Authorization: Bearer <token>";
+ModelSaar accepts that header (and x-api-key). The model settings name ModelSaar aliases: Anthropic model names
+are not aliases here and would be refused (404 model_not_found). The haiku setting is also used for background
+work. Whether Claude Code works end to end through ModelSaar is NOT RUN; see docs/clients/claude-code.md.
+
+Key: read from {t.api_key_file or 'the API key file'} at render time; shown masked: {masked_key(t)}.
+
+## Option 1: environment variables (the key is read from the key file by the shell, never printed)
+{exports}
+
+## Option 2: user settings file ~/.claude/settings.json (strict JSON; "env" object; merged, other settings kept)
+`modelsaar client-config claude-code --apply` merges this with a backup and writes the real key into the file
+(new file: mode 0600; an existing file keeps its mode). Do not put the key in a committed .claude/settings.json.
+
+{json.dumps({"env": env}, indent=2)}
+"""
+
+
+# --------------------------------------------------------------------------- #
 def render(client: str, t: ClientTarget) -> str:
     if client == "open-webui":
         return open_webui(t)
@@ -266,6 +361,8 @@ def render(client: str, t: ClientTarget) -> str:
         return opencode_text(t, v2=True)
     if client == "hermes":
         return hermes_text(t)
+    if client == "claude-code":
+        return claude_code_text(t)
     raise ValueError(f"unknown client {client}; choose one of {CLIENTS}")
 
 
@@ -285,6 +382,7 @@ def default_path(client: str) -> Path | None:
         "opencode": home / ".config" / "opencode" / "opencode.json",
         "opencode-v2": home / ".config" / "opencode" / "opencode.json",
         "hermes": home / ".hermes" / "config.yaml",
+        "claude-code": home / ".claude" / "settings.json",
     }.get(client)
 
 
@@ -297,6 +395,10 @@ def proposed_patch(client: str, t: ClientTarget) -> dict[str, Any] | None:
         return opencode_v2(t)
     if client == "hermes":
         return hermes(t)
+    if client == "claude-code":
+        if not t.api_key:
+            raise ValueError(f"no ModelSaar API key found in {t.api_key_file or 'the API key file'}; create one (`modelsaar init`) before --apply/--dry-run")
+        return claude_code(t, reveal=True)
     return None
 
 
@@ -331,7 +433,8 @@ def apply_patch(client: str, t: ClientTarget, path: Path | None = None, dry_run:
     merged = _deep_merge(current or {}, patch)
     after = yaml.safe_dump(merged, sort_keys=False) if is_yaml else json.dumps(merged, indent=2) + "\n"
     changed = after != text
-    result = {"path": str(path), "existed": existed, "backup": None, "changed": changed, "applied": False, "after": after}
+    result = {"path": str(path), "existed": existed, "backup": None, "changed": changed, "applied": False, "after": after,
+              "mode": stat.S_IMODE(path.stat().st_mode) if existed else 0o600}  # fmt: skip
     if dry_run or not changed:
         return result
     path.parent.mkdir(parents=True, exist_ok=True)
