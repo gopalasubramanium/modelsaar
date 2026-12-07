@@ -2,7 +2,9 @@
 
 `modelsaar eval` is an executable harness that compares `auto` against strong fixed policies on a
 compact, inspectable task set with executable or exact scoring. It reports per-category results with
-95 % Wilson intervals, completion rate, capability violations, latency and routing overhead.
+95 % Wilson intervals, completion rate, capability violations, latency and routing overhead. Since WO 2.7 the
+report also carries seeded bootstrap intervals per stratum and pooled, latency percentiles by a stated method and
+the capability-violation rate with its own interval ([Statistics](#statistics-wo-27)).
 
 ## Task set
 
@@ -203,6 +205,74 @@ of the 2026-10-11 review (F01–F18). 3-deployment subset:
 In that run `auto` did not match the best fixed model (it mostly chose that model); its measurable
 gains were coverage (no capability violations, 100 % completion) at the price of p95 latency when a
 thinking model was selected. Context and the defects it exposed: [verification-report.md](verification-report.md).
+
+## Statistics (WO 2.7)
+
+`src/modelsaar/evaluation/stats.py` uses the Python standard library only. Its functions:
+
+| function | what it returns |
+|---|---|
+| `bootstrap_ci(values, *, resamples=10000, seed=7, confidence=0.95)` | the mean and a percentile bootstrap interval |
+| `paired_bootstrap_diff(arm, baseline, *, resamples=10000, seed=7, confidence=0.95)` | the mean of `arm[t] - baseline[t]` over the same task ids, with a paired bootstrap interval; different task sets are refused |
+| `stratified_bootstrap(strata, *, weights=None, resamples=10000, seed=7, confidence=0.95)` | the weighted pooled mean, the stated weights and a stratified bootstrap interval |
+| `percentile(values, q, method="linear")`, `latency_percentiles(latencies_ms, method="linear")` | percentiles by a named method |
+| `wilson_interval(k, n, z=1.96)`, `violation_rate(violations, n)` | the violation rate with a Wilson score interval |
+
+**Methods:**
+
+* **Percentile bootstrap:** each of the 10,000 resamples draws `n` values with replacement from
+  `random.Random(seed)` and takes the mean. The interval is the 2.5th and 97.5th percentiles (`linear`) of those
+  means. The same values, seed and resample count give the same interval. An all-success or all-failure sample
+  gives a zero-width interval at the point.
+* **Paired difference:** each resample draws task ids, and both arms' outcomes for each drawn task. Identical arms
+  give a difference of 0 with the interval `[0, 0]`.
+* **Stratified pooling:** each resample redraws every stratum from its own outcomes, keeping its size. By default
+  a stratum's weight is its share of the scored tasks, so the pooled success equals the overall success.
+* **Percentiles:** `linear` is Hyndman and Fan type 7 (the R and NumPy default); its median equals
+  `statistics.median`. `nearest_rank` returns the `ceil(q/100 * n)`-th smallest value.
+* **Violation rate:** a Wilson score interval (`z` 1.96) over all recorded requests. With no violation observed,
+  a percentile bootstrap would give `[0, 0]`; the Wilson interval keeps an upper bound above 0.
+* An empty input gives no estimate (`null`).
+
+**In the report:** `evaluate` adds `statistics`:
+
+* `method`: the resample count, the run's seed, the confidence, and each method above.
+* `policies`: per policy,
+  * `per_stratum`: for each stratum of the test split, the scored count, the skipped count, the success and its
+    bootstrap interval. `tasks.jsonl` tasks have no stratum and appear as `legacy`.
+  * `pooled`: the weighting rule, the weight of each stratum, any stratum with no scored task, the scored count,
+    the pooled success and its stratified bootstrap interval.
+  * `latency_ms`: `n`, `p50` and `p95` (`linear`) over HTTP 200 latencies.
+  * `capability_violations`: the count, `n`, the rate and its Wilson interval.
+
+The rendered report adds one table with these figures and the stratum weights. The block holds numbers and
+stratum names only.
+
+**Unchanged:** `_wilson`, `summarize`, and every existing number in `results`, `per_deployment_test`, `calibration`,
+`routing` and `research_outcomes`, including the Wilson `ci95`, `p50_ms` and `p95_ms`. The existing `p95_ms`
+takes the value at index `max(0, int(0.95 * n) - 1)` of the sorted latencies, which matches neither method above
+(for `n` = 2 it is the smaller value). The new `latency_ms.p95` is the stated `linear` value, so the two can
+differ. The two `p50` figures agree.
+
+**Not in the report yet:** `paired_bootstrap_diff` is not called by `evaluate`; the baseline comparison is WO 2.8.
+
+**Run-to-run variation (existing behaviour):** the fixed-fast baseline is the deployment with the lowest measured
+calibration p50, and fixed-strong breaks success ties on it. Two runs can therefore pick different deployments,
+and with them different fixed-fast and rules results. A test compares two simulated runs on every
+statistic except measured latency: oracle, auto and random always; fixed-strong, fixed-fast and rules when both
+runs made the same picks.
+
+**Tests** (`tests/test_eval_stats.py`):
+
+* standard-library imports only;
+* all-success and all-failure intervals collapse; a Bernoulli(0.7) sample of 400 and the uniform 1..100 contain
+  their true means at seed 7; determinism under a seed;
+* the paired difference is 0 for identical arms, keeps task pairs, and refuses different task sets;
+* percentile edge cases for n = 1, 2 and 20 under both methods;
+* stratified weights and pooling; the Wilson interval for violations, equal to the harness's `_wilson`;
+* the report block next to the unchanged numbers; recomputation from the records; no prompt text or task id.
+
+Real-model statistics are **NOT RUN**.
 
 ## Reporting rules
 

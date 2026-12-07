@@ -33,6 +33,14 @@ import httpx
 
 from . import sandbox
 from .scoring import SCORER_VERSION, score
+from .stats import (
+    DEFAULT_CONFIDENCE,
+    DEFAULT_RESAMPLES,
+    bootstrap_ci,
+    latency_percentiles,
+    stratified_bootstrap,
+    violation_rate,
+)
 
 FIXTURES = Path(__file__).parent / "fixtures" / "tasks.jsonl"
 MAX_TOKENS = 400
@@ -648,6 +656,79 @@ def summarize(records_by_task: dict[str, dict[str, Any]], tasks: list[dict[str, 
     }
 
 
+LEGACY_STRATUM = "legacy"  # tasks.jsonl tasks carry no stratum
+
+
+def _stratum(task: dict[str, Any]) -> str:
+    return str(task.get("stratum") or LEGACY_STRATUM)
+
+
+def _r(v: float | None, places: int) -> float | None:
+    return None if v is None else round(v, places)
+
+
+def _rl(vs: list[float] | None, places: int) -> list[float] | None:
+    return None if vs is None else [round(v, places) for v in vs]
+
+
+def statistics_method(seed: int) -> dict[str, Any]:
+    """The methods behind ``report["statistics"]`` (WO 2.7; :mod:`modelsaar.evaluation.stats`)."""
+    return {
+        "success_ci": "percentile bootstrap of the mean of 1/0 outcomes over scored tasks",
+        "resamples": DEFAULT_RESAMPLES,
+        "seed": seed,
+        "confidence": DEFAULT_CONFIDENCE,
+        "pooled": "stratified bootstrap; strata weighted by their share of scored tasks, weights stated per policy",
+        "percentiles": "linear (Hyndman-Fan type 7) over HTTP 200 latencies",
+        "violation_ci": "wilson score, z = 1.96, over all recorded requests",
+        "existing_numbers": "success, ci95 (Wilson), p50_ms and p95_ms in results are unchanged",
+    }
+
+
+def policy_statistics(records_by_task: dict[str, dict[str, Any]], tasks: list[dict[str, Any]], seed: int) -> dict[str, Any]:
+    """WO 2.7 statistics for one policy: per stratum and pooled success with bootstrap intervals, latency
+    percentiles and the capability-violation rate. Counts the same records as :func:`summarize` (skipped tasks
+    are outside the success denominators); numbers and stratum names only."""
+    outcomes: dict[str, list[float]] = {}
+    skipped: dict[str, int] = defaultdict(int)
+    lat: list[float] = []
+    n = n_viol = 0
+    for t in tasks:
+        r = records_by_task.get(t["id"])
+        if not r:
+            continue
+        stratum = _stratum(t)
+        outcomes.setdefault(stratum, [])
+        n += 1
+        n_viol += bool(r.get("violation"))
+        if r.get("status") == 200:
+            lat.append(r["latency_ms"])
+        if _is_skipped(r):
+            skipped[stratum] += 1
+            continue
+        outcomes[stratum].append(1.0 if r.get("ok") else 0.0)
+    per_stratum = {}
+    for stratum in sorted(outcomes):
+        b = bootstrap_ci(outcomes[stratum], seed=seed)
+        per_stratum[stratum] = {"n_scored": b["n"], "skipped": skipped.get(stratum, 0), "success": _r(b["mean"], 3), "ci95": _rl(b["ci95"], 3)}
+    pooled = stratified_bootstrap(outcomes, seed=seed)
+    lp = latency_percentiles(lat)
+    vr = violation_rate(n_viol, n)
+    return {
+        "per_stratum": per_stratum,
+        "pooled": {
+            "weighting": pooled["weighting"],
+            "weights": {k: round(v, 4) for k, v in pooled["weights"].items()},
+            "empty_strata": pooled["empty_strata"],
+            "n_scored": sum(len(v) for v in outcomes.values()),
+            "success": _r(pooled["mean"], 3),
+            "ci95": _rl(pooled["ci95"], 3),
+        },
+        "latency_ms": {"n": lp["n"], "p50": _r(lp["p50"], 1), "p95": _r(lp["p95"], 1), "method": lp["method"]},
+        "capability_violations": {"violations": vr["violations"], "n": vr["n"], "rate": _r(vr["rate"], 3), "ci95": _rl(vr["ci95"], 3), "method": vr["method"]},
+    }
+
+
 def rules_policy(task: dict[str, Any], deps: list[dict[str, Any]], strong: str, fast: str) -> str:
     """Deterministic specialist rules. NOTE: receives the gold category label (an advantage auto lacks)."""
     cat = task["category"]
@@ -832,6 +913,10 @@ def evaluate(
     report["results"] = {name: summarize(recs, test) for name, recs in policies.items()}
     if any(_is_research(t) for t in test):
         report["research_outcomes"] = {name: research_outcomes(recs, test) for name, recs in policies.items()}
+    report["statistics"] = {
+        "method": statistics_method(run.seed),
+        "policies": {name: policy_statistics(recs, test, run.seed) for name, recs in policies.items()},
+    }
     report["per_deployment_test"] = {d: summarize(sw[d], test) for d in dep_ids}
     overheads = [r["overhead_ms"] for r in auto.values() if r.get("overhead_ms") is not None]
     report["routing"] = {
@@ -888,6 +973,23 @@ def render_report(rep: dict[str, Any]) -> str:
     lines.append(f"{'per category (success over scored; -- = all skipped)':55s} " + " ".join(f"{c[:10]:>10s}" for c in cats))
     for name, s in rep["results"].items():
         lines.append(f"{name:55s} " + " ".join(_fmt((s["per_category"].get(c) or {}).get("success"), 10, 2, na="--") for c in cats))
+    st = rep.get("statistics")
+    if st:
+        m = st["method"]
+        lines.append("")
+        lines.append(f"bootstrap 95% CI ({m['resamples']} resamples, seed {m['seed']}; pooled over strata weighted by scored share), "
+                     "violation rate with Wilson 95% CI, latency percentiles (linear)")  # fmt: skip
+        lines.append(f"{'policy':55s} {'pooled':>9s} {'bootstrap CI':>15s} {'viol rate':>10s} {'viol CI':>15s} {'p50 ms':>8s} {'p95 ms':>8s}")
+        for name, ps in st["policies"].items():
+            pooled, cv, lt = ps["pooled"], ps["capability_violations"], ps["latency_ms"]
+            lines.append(f"{name:55s} {_fmt(pooled['success'], 9, 3)} {pooled['ci95']!s:>15s} {_fmt(cv['rate'], 10, 3)} {cv['ci95']!s:>15s} "
+                         f"{lt['p50']!s:>8s} {lt['p95']!s:>8s}")  # fmt: skip
+        weights = {name: ps["pooled"]["weights"] for name, ps in st["policies"].items()}
+        if len({json.dumps(w, sort_keys=True) for w in weights.values()}) == 1:
+            lines.append("stratum weights (every policy): " + ", ".join(f"{k}={v}" for k, v in next(iter(weights.values())).items()))
+        else:
+            for name, w in weights.items():
+                lines.append(f"stratum weights ({name}): " + ", ".join(f"{k}={v}" for k, v in w.items()))
     skipped_any = {reason for s in rep["results"].values() for reason in s.get("skip_reasons", {})}
     if skipped_any:
         lines.append("")

@@ -480,7 +480,8 @@ Real research accuracy and abstention are **NOT RUN**.
 
 ## Not covered here
 
-* Statistics (WO 2.7).
+* Statistics are in [Evaluation](evaluation.md#statistics-wo-27) (WO 2.7): suite 2 strata appear per stratum
+  and pooled in the report's `statistics` block.
 * The baseline comparison (WO 2.8).
 * The report (WO 2.9).
 * Live runs against a real backend: **NOT RUN**. They need the GX10 or another real backend and the user's

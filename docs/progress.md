@@ -6,6 +6,43 @@ Compact state so another session can continue without repeating finished work.
 
 * Branch `feat/phase-2-eval`, created from the Phase 1 tip `2c7c15e` ("Document Phase 1 onboarding changes and
   record the phase"). No other branch was created or changed. Not pushed.
+* **WO 2.7 complete.** It passed independent review in attempt 1 of 3 and was committed locally on
+  feat/phase-2-eval as "Add seeded bootstrap intervals and latency percentiles". Not pushed, no remote writes.
+  Seeded bootstrap
+  intervals, latency percentiles and the violation rate (WO 2.7 section of `docs/work-orders/phase-2-eval.md`).
+  * New `src/modelsaar/evaluation/stats.py` (standard library only; imports `math`, `random`, `collections`,
+    `typing`): `bootstrap_ci`, `paired_bootstrap_diff`, `stratified_bootstrap`, `percentile`,
+    `latency_percentiles`, `wilson_interval`, `violation_rate`; 10,000 resamples, confidence 0.95 and seed 7 by
+    default. Method choices (Claude, for review): percentile bootstrap read with the `linear` method; `linear`
+    (Hyndman-Fan type 7) as the default percentile method, with `nearest_rank` available; Wilson score for the
+    violation rate (a bootstrap collapses to `[0, 0]` with no violation); pooled strata weighted by their share
+    of scored tasks, so the pooled success equals the existing overall success.
+  * `harness.py` (sha256 `82de695176fc37b93ad1b9edee6e1baf55b47daa1bbe91229652eec25ea23f52`): `statistics_method`,
+    `policy_statistics` and `report["statistics"]` (per policy: per stratum, pooled with weights, latency
+    percentiles, violation rate), plus one rendered table. `_wilson`, `summarize` and all existing report
+    numbers are unchanged; `paired_bootstrap_diff` is not called by `evaluate` (the baseline comparison is
+    WO 2.8). `tests/test_judge.py` pin updated exactly; `scoring.py` unchanged.
+  * Findings recorded in `docs/evaluation.md`: the existing `p95_ms` index rule matches neither stated method
+    (for n = 2 it is the smaller value) and is kept; the new `latency_ms.p95` is the stated linear value. The
+    fixed-fast pick follows measured calibration p50, so it changed between two simulated runs in 1 of 6 probe
+    pairs, with fixed-fast and rules results (existing behaviour, not changed here).
+  * `tests/test_eval_stats.py` (25 tests). Orchestrator steering during attempt 1: the two-run determinism test
+    keeps the oracle equality (and auto and random) with only measured latency normalised, compares fixed-strong,
+    fixed-fast and rules when both runs made the same calibration picks, and checks p50/p95 present,
+    non-negative and ordered; a separate test recomputes the block from the records. 5 consecutive runs of the
+    file passed. Mutation checks on `stats.py`: unseeded bootstrap (2 failures), nearest-rank off by one (2),
+    linear without interpolation (3), unpaired differences (2), equal default weights (2), a collapsing
+    violation interval (2).
+  * Gates (Claude): `pytest -rs tests/test_eval_stats.py` 25 passed; `ruff check src tests` passed; generator
+    `--check` exit 0; suite 2, evaluation, stats and judge 306 passed, 6 skipped; site claims 18 passed; frozen
+    review tests 29 passed; collection 1355 (`site/facts.py` 1330 → 1355); `git diff --check` clean; full suite
+    1323 passed, 32 skipped in 425.89s (the same 32 baseline skips), run on the final code and tests; only this
+    result was written afterwards.
+  * Independent validation (orchestrator), green on the final WO 2.7 tree: `ruff check src tests` passed;
+    `scripts/gen_suite2.py --check` exit 0; `pytest tests/test_eval_stats.py` 25 passed; full
+    `pytest -rs -p no:cacheprovider` 1323 passed, 32 skipped in 422.48s; `git diff --check` clean;
+    `stats.py`, `harness.py`, the tests and the docs reviewed independently.
+  * NOT RUN: the site build/check (`markdown` absent); real-model statistics (no model, network or GX10).
 * **WO 2.6 complete.** It passed independent review in attempt 1 of 3 and was committed locally on
   feat/phase-2-eval as "Add offline research evaluation tasks with source checks". Not pushed, no remote
   writes. Research tasks over
