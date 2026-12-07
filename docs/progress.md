@@ -2,6 +2,109 @@
 
 Compact state so another session can continue without repeating finished work.
 
+## State (2026-12-07, Phase 3: WO 3.1 attempt 1, design corrected, awaiting independent review)
+
+* Branch `feat/phase-3-vram-clients`, created from the Phase 2 tip `b2cd3fbf96082d0a8f82bc9a532b39112473a9e1`
+  ("Document the stratified evaluation suite and record Phase 2"). Nothing staged or committed; not pushed. The eight
+  untracked `.DS_Store` files are untouched.
+* **WO 3.1 (configurable Ollama `keep_alive` on inference), attempt 1 of 3: implemented with a design correction,
+  awaiting independent review.**
+  * Sources (given by the orchestrator, checked 2026-12-07, cited in `docs/clients/ollama.md`):
+    <https://github.com/ollama/ollama/blob/main/docs/api/openai-compatibility.mdx> lists the supported fields for
+    `/v1/chat/completions` without `keep_alive`; <https://github.com/ollama/ollama/blob/main/docs/faq.mdx> documents
+    `keep_alive` on native `/api/chat` and `/api/generate`; <https://github.com/ollama/ollama/blob/main/api/types.go>
+    defines `ChatRequest.keep_alive`.
+  * Path chosen and why: the endpoint conclusion (the OpenAI-compatible chat endpoint does not honour `keep_alive`) is an
+    inference from the published supported-field list, not verified on a runtime, so the order's fallback applies. The
+    chat request is unchanged; the configured value is sent afterwards by the documented prompt-less native
+    `POST /api/generate` with `keep_alive: "<N>s"` (the call explicit loads already use). That call loads a model that
+    is not resident (the FAQ's preload); Ollama documents no refresh-only request.
+  * Design, as confirmed and then corrected:
+    * values: whole seconds 1 to 604800 (`KEEP_ALIVE_MAX_S`), strict integers (a bool or `"5m"` is refused); omitted
+      means nothing is sent; `0` and negatives are config errors (confirmed before implementation);
+    * timing: in the background after a status 200 answer, or when a status 200 stream is closed; the answer never
+      waits (confirmed);
+    * scope: every chat through the Ollama adapter on generative deployments; not embeddings, not `/v1/decisions`
+      (confirmed);
+    * safety, **corrected**: first confirmed as "any Ollama backend, no `lifecycle.managed` needed, skip while draining
+      or locked, max with the remaining lease". The orchestrator's review of the remaining edge (the call can load a
+      model that is no longer resident, outside admission, on a backend the gateway promises never to load on)
+      superseded that choice. Now: `keep_alive_s` requires `lifecycle.managed: true` (config error otherwise, for the
+      backend and for a `deployments[]` override), and the refresh is sent only (1) on a managed backend, checked again
+      at run time, (2) with no lifecycle lock held and no alias draining, (3) under the lock, after a fresh `/api/ps`
+      listing (bounded to 10 s) shows the model resident, (4) inside a reservation from the new synchronous
+      `Admission.try_acquire`: no queueing (a full slot or one with requests waiting refuses), no `make_room`, within
+      the pool's slots and memory budget. Otherwise it is skipped with a fixed outcome code. The reservation is
+      released with `record_use=False`, so the eviction LRU time is unchanged. The value is still the larger of the
+      configured seconds and the longest remaining lease. An adapter without the guard sends nothing.
+    * remaining window, documented: between the listing and the call (one local round trip) the runtime's own expiry,
+      an `ollama stop` or another client could unload the model, and the call would load it again; it is then inside a
+      held reservation, so counted in the pool's slots and budget.
+  * Config: `BackendConfig.keep_alive_s` (validator: `type: ollama` and `lifecycle.managed: true`),
+    `DeploymentOverride.keep_alive_s`, and a `Config` check that an override with `keep_alive_s` names a configured,
+    managed Ollama backend. Precedence in `Router._apply_overrides`: deployment, else backend, else None, stored as
+    `Deployment.keep_alive_s` (not a fingerprint input). `LifecycleConfig.keep_alive_s` (explicit loads) and the
+    per-backend lifecycle status are unchanged.
+  * Code: `OllamaAdapter.chat` schedules the refresh (`_schedule_keep_alive`; tasks tracked, cancelled in `aclose`;
+    `settle_keep_alive` for tests); `UpstreamStream.on_close` hook in `adapters/base.py`;
+    `LifecycleManager.keep_alive_after_chat` / `_keep_alive_refresh` is the guard, installed on every Ollama adapter;
+    `Admission.try_acquire` and `Reservation.release(record_use=...)` in `routing/admission.py` (additive: existing
+    callers are unchanged). Outcomes: logged with the deployment id and code only, counted and kept (last 50,
+    `{at, deployment, outcome}`) under `keep_alive_refresh` in `GET /admin/lifecycle`; not in the lifecycle `history`,
+    decision records or exports. Client `keep_alive` handling in `protocol/openai.py` and `protocol/decisions.py` is
+    unchanged (no edit).
+  * Tests: `tests/test_keep_alive.py`, 35 tests, all fixture (`testing/fakebackend.py`). Configured value reaches the
+    fake as `{"keep_alive": "300s", "has_prompt": false}` and forwarded chat fields never contain `keep_alive`;
+    deployment override wins, and alone applies to that deployment only; streamed chat sends it after close; a failed
+    answer sends nothing; no setting sends no call and no field; non-generative roles never; client `keep_alive` still
+    400 "unsupported request field(s)" with and without the setting, streamed and not, nothing reaches the backend;
+    range, type, backend-type and **managed** config errors (backend and override); lifecycle status and fingerprints
+    unchanged; **skip codes**: draining, lifecycle operation (lock), not resident (also when the registry still says
+    loaded), residency unreadable, unmanaged at run time, no guard; **no queue** (a full one-slot pool refuses at once
+    with `waiting` 0, and a free slot with a request waiting is not taken); **no eviction** (a resident model over the
+    pool budget with `auto_evict` on is skipped as `skipped_memory_budget`, `make_room` is never called, no
+    load/unload reaches the fake); the LRU time is unchanged; the refresh reservation is released; a later unload's
+    `keep_alive: 0` comes after it; a 900 s lease raises a 60 s setting to 880 to 900 s; logs and the status record
+    carry ids and codes only (a canary prompt and a canary in an upstream error are absent); a failure logs
+    `failed_connect`. One fixture adjustment: the fake Ollama does not mark a model resident when it answers chat (a
+    real runtime has it loaded), so the override test marks `big:27b` resident first. Nothing removed, skipped or
+    weakened; the 26 attempt-1 tests are kept (adapted to managed backends and the outcome codes) and 9 added.
+  * Found by tests in this attempt and fixed in the code: `keep_alive_s: true` was accepted as 1 s (pydantic lax int);
+    the fields are now `StrictInt`.
+  * Mutation checks (harness with a 120 s per-mutation timeout, a byte-for-byte backup restored in `finally`, the
+    working diff's SHA compared before and after: identical). All 19 caught: accepting any status, dropping the stream
+    hook, the drain/lock skip, the lease maximum, the override, the backend-type validator, the role check, sending
+    without the lock, the residency check, treating an unreadable listing as resident, the run-time managed check, a
+    blocking/evicting `acquire` instead of `try_acquire`, `record_use`, not releasing the reservation, overtaking a
+    queue, the memory budget, both managed validators, and an unguarded fallback send. Incident: an earlier harness had
+    no timeout; the drain/lock mutation deadlocked a test (the test holds the lock and the mutated refresh waits for
+    it), the run was stopped on the orchestrator's instruction, the one leftover mutation (the deleted lock/draining
+    checks in `_keep_alive_refresh`) was found and restored exactly, and the two runs before it (non-200 guard, stream
+    hook) had lost their output. The test now bounds those calls with `asyncio.wait_for(..., 5)`, so the drain/lock
+    and lock mutations fail instead of hanging (rechecked: both caught by failure).
+  * Docs: `docs/clients/ollama.md` (sources with the check date, path and why, configuration with
+    `lifecycle.managed: true`, timing, the guard and its skip codes, the remaining window, value-free records, and a
+    "Design correction" section with the reason); `docs/lifecycle.md` "Operator `keep_alive` after chat" section.
+    Endpoint statements on the client page cite existing claims F07 (fixture) and E03 (NOT RUN, labelled in the
+    text); no claim was added (registry 441 entries).
+  * Collection 1376 to 1411 (+35); `site/facts.py` `TEST_COUNTS.total` 1411.
+  * Evidence (Claude):
+    * Pre-correction tree (the design before the correction, 26 keep_alive tests, collection 1402): full suite
+      `$V/bin/pytest -rs` 1370 passed, 32 skipped in 466.84s; `-k keep_alive` 27 passed, 1375 deselected in 8.35s.
+      These belong to that tree only, not to the corrected one.
+    * Corrected final tree: tree hash `4c487e46…` of `git diff` (the untracked new files are covered by their own runs below):
+      * `$V/bin/ruff check src tests`: All checks passed.
+      * `$V/bin/pytest -rs -k keep_alive`: 36 passed, 1375 deselected in 12.10s (35 in `tests/test_keep_alive.py`
+        plus the existing `tests/test_decisions_endpoint.py` refusal test).
+      * Neighbouring suites (every test file that mentions admission, plus `test_ollama_fields.py`,
+        `test_claim_coverage.py`, `test_site_claims.py`; 24 files): 516 passed in 276.75s.
+      * Registry validator: 441 entries, no errors. `git diff --check`: clean.
+      * Full suite `$V/bin/pytest -rs`: 1379 passed, 32 skipped in 469.54s (1411 collected; the 32 skips are the
+        baseline skips). The working diff's SHA was identical before and after the run. Only `PLAN.md` and this file
+        were edited afterwards, to record these numbers; no test reads them.
+    * NOT RUN: a real Ollama run, a real client run through ModelSaar with `keep_alive_s`, and the site build/check
+      (`markdown` unavailable). No GX10, live service, network or credentials were used.
+
 ## State (2026-12-07, Phase 2 complete)
 
 * Branch `feat/phase-2-eval`, created from the Phase 1 tip `2c7c15e` ("Document Phase 1 onboarding changes and

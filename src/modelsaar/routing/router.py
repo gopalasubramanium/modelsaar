@@ -198,6 +198,8 @@ class Router:
         return await adapter.discover()
 
     def _apply_overrides(self, d: Deployment) -> None:
+        backend = next((b for b in self.cfg.backends if b.id == d.backend_id), None)
+        d.keep_alive_s = backend.keep_alive_s if backend is not None else None
         for o in self.cfg.deployments:
             if o.backend != d.backend_id or o.model != d.model:
                 continue
@@ -228,6 +230,8 @@ class Router:
                 d.quality_prior_provenance = "operator"
             if o.intended_use_note:
                 d.intended_use_note = o.intended_use_note
+            if o.keep_alive_s is not None:
+                d.keep_alive_s = o.keep_alive_s
 
     def _apply_stored_evidence(self, d: Deployment) -> None:
         if not self.store:

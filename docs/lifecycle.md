@@ -44,6 +44,21 @@ downloads from an allowlist.
 | observation | residency is re-read from the runtime after every operation; the answer reports `loaded_observed`. After 0.2.0 an unload also reports `absence_confirmed` — true only when a listing taken after the call shows the model gone on every backend that knows it — and `outcome: unconfirmed` otherwise; an unconfirmed unload keeps the model counted against its pool |
 | one model, several names (after 0.2.0) | busy, queued-for and lease checks, the lock and the draining state apply to the physical model (endpoint + model name), so `unload a/m` is refused while `b/m` — the same model on the same server — is in use or leased |
 
+## Operator `keep_alive` after chat (Ollama, WO 3.1)
+
+`lifecycle.keep_alive_s` above applies only to explicit loads. A separate setting, `backends[].keep_alive_s`
+(1 to 604800 whole seconds, overridden per deployment by `deployments[].keep_alive_s`), keeps a generative model
+loaded after it answers a chat request. It is allowed only on an Ollama backend with `lifecycle.managed: true`,
+because the call it uses, the same prompt-less `POST /api/generate` with `keep_alive: "<N>s"` as an explicit load,
+loads a model that is not resident. After a status 200 answer (or when a status 200 stream is closed) the gateway
+sends it in the background only if: no load or unload holds the model's lock and no name of it is draining; a
+residency listing read from the runtime now, under that lock, shows it resident; and a reservation is free at
+once (no queueing, no eviction, within the pool's slots and memory budget). Otherwise the refresh is skipped and
+counted under `keep_alive_refresh` in `GET /admin/lifecycle` (deployment id and outcome code only). It never sends
+less than the longest remaining lease, and it does not change the least-recently-used time that eviction reads.
+With neither setting, nothing is sent. A client's own `keep_alive` is still refused. Sources, the path chosen and
+why, and the remaining window: [clients/ollama.md](clients/ollama.md). A real Ollama run is NOT RUN.
+
 What a lease does **not** do: it cannot stop the runtime's own keep-alive expiry, an `ollama stop` typed by
 someone else, or another client that talks to the runtime directly. The runtime stays authoritative.
 

@@ -127,6 +127,9 @@ class Deployment:
     # Never obtained by loading a model: it exists only if the model was resident when the runtime was asked.
     memory_observation: dict[str, Any] = field(default_factory=dict)
     intended_use_note: str = ""
+    # Operator keep_alive for chat on an Ollama runtime (WO 3.1): deployments[].keep_alive_s, else
+    # backends[].keep_alive_s, else None (nothing is sent). Not a fingerprint input.
+    keep_alive_s: int | None = None
     enabled: bool = True
     # Observed state
     configured: bool = False

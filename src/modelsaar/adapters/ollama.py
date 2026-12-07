@@ -21,21 +21,45 @@ Request fields on Ollama's OpenAI layer follow positive evidence only
   ``prediction``, ``web_search_options`` ...): never forwarded as they are — translated to a documented
   field where the meaning is the same, dropped with a recorded note where the field asks for nothing the
   answer depends on, and refused otherwise. ``OLLAMA_FIELD_POLICY`` is the whole table.
+
+``keep_alive`` (WO 3.1) is an operator setting, never a client field: a client's ``keep_alive`` is refused
+by the protocol layer as before. The OpenAI-compatible page does not list ``keep_alive``, while the native
+``/api/chat`` and ``/api/generate`` document it (docs/clients/ollama.md has the URLs and the check date). So the
+configured value (``deployments[].keep_alive_s``, else ``backends[].keep_alive_s``; managed backends only) is
+applied after the answer with the documented prompt-less native ``POST /api/generate`` - the same call as an
+explicit load, which loads a model that is not resident - in the background: after a 200 answer, or when a 200
+stream is closed. It is sent only through ``LifecycleManager.keep_alive_after_chat`` (fresh residency, lifecycle
+lock, a reservation taken without queueing or eviction); otherwise it is skipped. Nothing is sent when nothing is
+configured.
 """
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
+import logging
 import math
 import re
 import time
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 import httpx
 
+from ..config import BackendConfig
 from ..registry import CAPABILITY_KEYS, Deployment, merge_capabilities
 from .base import AdapterError, BaseAdapter, UpstreamResponse
+
+log = logging.getLogger("modelsaar.adapters.ollama")
+
+# How long the background keep_alive call may take (seconds). It runs after the client's answer, so it
+# never delays it; the bound only limits how long a lifecycle operation can wait behind it.
+KEEP_ALIVE_CALL_TIMEOUT_S = 30.0
+
+# The lifecycle manager's guard: (deployment, configured seconds, send(seconds)) -> outcome. It decides
+# whether to send (not while the model drains or a lifecycle operation runs) and with what value.
+KeepAliveRunner = Callable[[Deployment, int, Callable[[int], Awaitable[None]]], Awaitable[str]]
 
 _CLOUD_NAME = re.compile(r"(:cloud$|-cloud$|-cloud:)")
 
@@ -133,6 +157,12 @@ class OllamaAdapter(BaseAdapter):
         "json_object": "supported",
         "streaming": "supported",
     }
+
+    def __init__(self, cfg: BackendConfig, allowed_hosts: set[str]) -> None:
+        super().__init__(cfg, allowed_hosts)
+        # Operator keep_alive after chat (WO 3.1): the lifecycle manager installs its guard here.
+        self.keep_alive_runner: KeepAliveRunner | None = None
+        self._keep_alive_tasks: set[asyncio.Task[None]] = set()
 
     async def health(self) -> tuple[bool, str]:
         try:
@@ -463,8 +493,62 @@ class OllamaAdapter(BaseAdapter):
             so = dict(fwd.get("stream_options") or {})
             so.setdefault("include_usage", True)
             fwd["stream_options"] = so
-            return await self._post_stream("/v1/chat/completions", fwd, timeout=timeout)
-        return await self._post_json("/v1/chat/completions", fwd, timeout=timeout)
+            s = await self._post_stream("/v1/chat/completions", fwd, timeout=timeout)
+            if s.status == 200 and self._keep_alive_for(dep) is not None:
+                s.on_close = lambda: self._schedule_keep_alive(dep)
+            return s
+        r = await self._post_json("/v1/chat/completions", fwd, timeout=timeout)
+        if r.status == 200:
+            self._schedule_keep_alive(dep)
+        return r
+
+    # ---- operator keep_alive after a chat answer (WO 3.1) ---------------------------------------------------
+    @staticmethod
+    def _keep_alive_for(dep: Deployment) -> int | None:
+        """The configured keep_alive for chat on ``dep``, or None: only generative models, only when set."""
+        return dep.keep_alive_s if dep.role == "generative" and dep.keep_alive_s else None
+
+    def _schedule_keep_alive(self, dep: Deployment) -> None:
+        """Start the keep_alive call in the background; the client's answer never waits for it."""
+        configured = self._keep_alive_for(dep)
+        if configured is None:
+            return
+        task = asyncio.get_running_loop().create_task(self._keep_alive(dep, configured))
+        self._keep_alive_tasks.add(task)
+        task.add_done_callback(self._keep_alive_tasks.discard)
+
+    async def _send_keep_alive(self, dep: Deployment, seconds: int) -> None:
+        await self._lifecycle_call(dep, {"keep_alive": f"{int(seconds)}s"}, KEEP_ALIVE_CALL_TIMEOUT_S)
+
+    async def _keep_alive(self, dep: Deployment, configured: int) -> None:
+        # Logged values: the deployment id and an outcome word or error kind. Never a request or answer text.
+        # Without the lifecycle manager's guard nothing is sent: an unguarded call could load a model outside
+        # admission. The guard returns a fixed outcome code.
+        try:
+            if self.keep_alive_runner is None:
+                outcome = "skipped_no_guard"
+            else:
+                outcome = await self.keep_alive_runner(dep, configured, lambda n: self._send_keep_alive(dep, n))
+            if outcome.startswith("failed"):
+                log.warning("keep_alive for %s: %s", dep.id, outcome)
+            else:
+                log.debug("keep_alive for %s: %s", dep.id, outcome)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:  # pragma: no cover - background work must never surface into a request
+            log.warning("keep_alive for %s failed (%s)", dep.id, e.__class__.__name__)
+
+    async def settle_keep_alive(self) -> None:
+        """Wait for the keep_alive calls started so far (tests and orderly shutdown)."""
+        tasks = list(self._keep_alive_tasks)
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+    async def aclose(self) -> None:
+        for t in list(self._keep_alive_tasks):
+            t.cancel()
+        await self.settle_keep_alive()
+        await super().aclose()
 
     async def embeddings(self, dep: Deployment, body: dict[str, Any], timeout: float | None = None) -> UpstreamResponse:
         fwd = {k: v for k, v in body.items() if k in ("input", "encoding_format", "dimensions")}

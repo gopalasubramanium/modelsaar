@@ -46,13 +46,16 @@ residency is re-observed after every operation.
 from __future__ import annotations
 
 import asyncio
+import math
 import time
 import uuid
 from collections import deque
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from .adapters.base import AdapterError
+from .adapters.ollama import OllamaAdapter
 from .pulls import PullManager
 from .registry import Deployment
 from .routing.admission import AdmissionRejected
@@ -80,6 +83,11 @@ class Lease:
         return {"id": self.id, "deployment": self.deployment, "holder": self.holder, "expires_in_s": round(max(0.0, self.expires_at - time.time()), 1)}
 
 
+# How long the fresh residency listing before a keep_alive refresh may take (seconds); past it, the refresh is
+# skipped. Bounded because it runs under the model's lifecycle lock.
+KEEP_ALIVE_RESIDENCY_TIMEOUT_S = 10.0
+
+
 class LifecycleManager:
     def __init__(self, router: Router) -> None:
         self.router = router
@@ -90,9 +98,16 @@ class LifecycleManager:
         self._place_lock = asyncio.Lock()
         # Opt-in model downloads (lifecycle.allow_pull): their own module, the same history.
         self.pulls = PullManager(router, self._record)
+        # WO 3.1 keep_alive refreshes: outcome codes and deployment ids only (no request or answer text).
+        self.keep_alive_counts: dict[str, int] = {}
+        self.keep_alive_history: deque[dict[str, Any]] = deque(maxlen=50)
         if any(a.cfg.lifecycle.auto_evict for a in router.adapters.values()):
             router.admission.eviction_plan = lambda dep: [d.id for d in self._eviction_plan(dep) or []] or None
             router.admission.make_room = self.make_room
+        # Operator keep_alive after chat (WO 3.1): every refresh goes through the guard below.
+        for a in router.adapters.values():
+            if isinstance(a, OllamaAdapter):
+                a.keep_alive_runner = self.keep_alive_after_chat
 
     # ------------------------------------------------------------------ #
     def _cfg(self, dep: Deployment):  # type: ignore[no-untyped-def]
@@ -171,6 +186,66 @@ class LifecycleManager:
         for k in [k for k, v in self._leases.items() if v.expires_at <= now]:
             self._leases.pop(k, None)
         return [v for v in self._leases.values() if dep_id is None or v.deployment == dep_id]
+
+    async def keep_alive_after_chat(self, dep: Deployment, configured_s: int, send: Callable[[int], Awaitable[None]]) -> str:
+        """Refresh the operator keep_alive after a chat answer (WO 3.1), only where that cannot load a model
+        outside the gateway's control. Returns a fixed outcome code, also kept in ``keep_alive_refresh``.
+
+        In order, each check skipping the refresh when it fails:
+
+        * the backend is managed (``lifecycle.managed: true``; the config already refuses ``keep_alive_s``
+          elsewhere, this is the runtime check);
+        * no load or unload holds the physical model's lock, and no name of the model is draining;
+        * under that lock (taken without waiting, right after the check, so an unload cannot start meanwhile):
+          a fresh residency listing from the runtime, read now, shows the model resident;
+        * a reservation is available at once (``Admission.try_acquire``): no queueing, no eviction, inside the
+          pool's slots and memory budget.
+
+        Only then is the call sent, under the lock and the reservation; the reservation is released afterwards
+        without touching the least-recently-used time. The value sent is the larger of the configured seconds
+        and the longest remaining lease on any alias, so a lease is never shortened."""
+        outcome = await self._keep_alive_refresh(dep, configured_s, send)
+        self.keep_alive_counts[outcome] = self.keep_alive_counts.get(outcome, 0) + 1
+        self.keep_alive_history.append({"at": time.time(), "deployment": dep.id, "outcome": outcome})
+        return outcome
+
+    async def _keep_alive_refresh(self, dep: Deployment, configured_s: int, send: Callable[[int], Awaitable[None]]) -> str:
+        adapter = self.router.adapters.get(dep.backend_id)
+        lc = self._cfg(dep)
+        if adapter is None or lc is None or not lc.managed:
+            return "skipped_unmanaged"
+        adm = self.router.admission
+        lock = self._lock_for(dep)
+        aliases = self._aliases(dep)
+        if lock.locked():
+            return "skipped_lifecycle_operation"
+        if any(d.id in adm.draining for d in aliases):
+            return "skipped_draining"
+        async with lock:
+            try:
+                loaded = await asyncio.wait_for(adapter.loaded_models(), KEEP_ALIVE_RESIDENCY_TIMEOUT_S)
+            except asyncio.TimeoutError:
+                loaded = None
+            if loaded is None:
+                return "skipped_residency_unknown"
+            if dep.model not in loaded:
+                return "skipped_not_resident"
+            if any(d.id in adm.draining for d in aliases):
+                return "skipped_draining"
+            reservation, why = adm.try_acquire(dep)
+            if reservation is None:
+                return f"skipped_{why}"
+            try:
+                now = time.time()
+                remaining = [lease.expires_at - now for d in aliases for lease in self._live_leases(d.id)]
+                seconds = max([int(configured_s), *(math.ceil(r) for r in remaining)])
+                try:
+                    await send(seconds)
+                except AdapterError as e:
+                    return f"failed_{e.kind}"
+            finally:
+                await reservation.release(record_use=False)
+        return "sent" if seconds == configured_s else "sent_lease"
 
     def _record(self, op: str, dep_id: str, outcome: str, detail: str = "") -> dict[str, Any]:
         rec = {"at": time.time(), "operation": op, "deployment": dep_id, "outcome": outcome, "detail": redact(detail)[:200]}
@@ -427,4 +502,5 @@ class LifecycleManager:
             "leases": [x.as_dict() for x in self._live_leases()],
             "draining": sorted(self.router.admission.draining),
             "history": list(self.history),
+            "keep_alive_refresh": {"counts": dict(sorted(self.keep_alive_counts.items())), "recent": list(self.keep_alive_history)},
         }

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlsplit
@@ -46,6 +46,9 @@ class UpstreamStream:
     _response: httpx.Response
     _stream_ctx: Any
     started_at: float = field(default_factory=time.monotonic)
+    # Called once after the stream is closed (WO 3.1: the Ollama adapter schedules its keep_alive call here).
+    # It must not raise into the caller or delay it: it only schedules work.
+    on_close: Callable[[], None] | None = None
 
     async def aiter_bytes(self) -> AsyncIterator[bytes]:
         """Yield raw bytes. A read timeout while the stream is open is typed as an
@@ -67,6 +70,12 @@ class UpstreamStream:
             await self._stream_ctx.__aexit__(None, None, None)
         except Exception:  # pragma: no cover - best effort
             pass
+        hook, self.on_close = self.on_close, None
+        if hook is not None:
+            try:
+                hook()
+            except Exception:  # pragma: no cover - a hook only schedules work; never break the close
+                pass
 
 
 class BaseAdapter:

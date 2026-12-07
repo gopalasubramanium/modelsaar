@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator, model_validator
 
 from . import CONFIG_VERSION
 
@@ -137,6 +137,7 @@ class ResourcePool(StrictModel):
     memory_evidence: Literal["observed", "estimate"] = "observed"
 
 
+KEEP_ALIVE_MAX_S = 7 * 24 * 3600  # 604800: the largest keep_alive_s the gateway accepts (7 days)
 _PULL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,180}:[A-Za-z0-9][A-Za-z0-9._-]{0,60}")
 
 
@@ -266,6 +267,14 @@ class BackendConfig(StrictModel):
     # documented chat-style embeddings request (POST /v1/embeddings with `messages`); "auto" uses it when
     # the server is detected as vLLM; "none" refuses media items for this backend.
     multimodal_embeddings: Literal["auto", "vllm_chat", "none"] = "auto"
+    # Ollama with lifecycle.managed: true only (WO 3.1). Seconds the runtime keeps a generative model loaded
+    # after a chat call through the gateway, from 1 to 604800 (7 days). Applied by a prompt-less native
+    # POST /api/generate after the answer, because the OpenAI-compatible endpoint does not document keep_alive
+    # (docs/clients/ollama.md); that call can load a model, so it is a managed lifecycle operation, refreshed
+    # only for a model observed resident and within admission (skipped otherwise).
+    # Whole seconds only (a bool or a string such as "5m" is refused). Omitted: nothing is sent and the runtime's
+    # own default applies. deployments[].keep_alive_s overrides it.
+    keep_alive_s: StrictInt | None = Field(default=None, ge=1, le=KEEP_ALIVE_MAX_S)
 
     @field_validator("base_url")
     @classmethod
@@ -273,6 +282,17 @@ class BackendConfig(StrictModel):
         if not (v.startswith("http://") or v.startswith("https://")):
             raise ValueError("base_url must start with http:// or https://")
         return v.rstrip("/")
+
+    @model_validator(mode="after")
+    def _keep_alive_backend(self) -> BackendConfig:
+        if self.keep_alive_s is not None and self.type != "ollama":
+            raise ValueError(f"backend {self.id}: keep_alive_s is supported only on type: ollama backends, not {self.type}")
+        if self.keep_alive_s is not None and not self.lifecycle.managed:
+            raise ValueError(
+                f"backend {self.id}: keep_alive_s needs lifecycle.managed: true (the keep_alive call can load a model, "
+                "and the gateway loads models only on managed backends)"
+            )
+        return self
 
 
 class Capabilities(StrictModel):
@@ -324,6 +344,8 @@ class DeploymentOverride(StrictModel):
     memory_gb_estimate: float | None = None
     quality_prior: dict[str, float] | None = None  # task -> 0..1, labelled "operator"
     intended_use_note: str | None = None
+    # Managed Ollama backends only (WO 3.1): overrides backends[].keep_alive_s for this deployment, 1 to 604800 s.
+    keep_alive_s: StrictInt | None = Field(default=None, ge=1, le=KEEP_ALIVE_MAX_S)
 
 
 # --------------------------------------------------------------------------- #
@@ -1045,6 +1067,21 @@ class Config(StrictModel):
         for b in self.backends:
             if b.resource_pool and b.resource_pool not in pools:
                 raise ValueError(f"backend {b.id} references unknown resource_pool {b.resource_pool}")
+        backend_cfgs = {b.id: b for b in self.backends}
+        for o in self.deployments:
+            if o.keep_alive_s is None:
+                continue
+            b = backend_cfgs.get(o.backend)
+            if b is None or b.type != "ollama":
+                raise ValueError(
+                    f"deployments[{o.backend}/{o.model}]: keep_alive_s needs a configured type: ollama backend "
+                    f"(backend {o.backend!r} is {b.type if b is not None else 'not configured'})"
+                )
+            if not b.lifecycle.managed:
+                raise ValueError(
+                    f"deployments[{o.backend}/{o.model}]: keep_alive_s needs lifecycle.managed: true on backend {o.backend!r} "
+                    "(the keep_alive call can load a model, and the gateway loads models only on managed backends)"
+                )
         if self.security.trust_loopback:
             # Checked before the LAN rule so that each refusal names trust_loopback as the blocker.
             if self.server.host != "127.0.0.1":
