@@ -2,6 +2,91 @@
 
 Compact state so another session can continue without repeating finished work.
 
+## State (2026-12-08, Phase 3: WO 3.8 passed independent review, committed locally)
+
+* Branch `feat/phase-3-vram-clients`; WO 3.8 is committed locally as "Refresh the OpenCode client target and its
+  protocol tests" (parent `7a51783`, WO 3.7, "Add a Cline target to client-config"). Not pushed. The eight
+  untracked `.DS_Store` files are untouched; no user settings file was read or written.
+* **WO 3.8 passed independent review in attempt 1 of 3.** The reviewer's results on the final tree:
+  * `ruff check src tests` passed; `git diff --check` clean.
+  * `pytest -rs -k opencode`: 11 passed, 1491 deselected.
+  * Full suite: 1470 passed, 32 skipped in 487.64s, exit 0. SHA-256 over the tracked diff plus the three new
+    files `d73338beba9f6ffe6cdcb1c40549178f32b20201e3e66b8bc5a4443d2ed0a66c`, identical before and after.
+  * The eight-file scope checked; the generated V1/V2 JSON confirmed unchanged and `opencode-v2` retained. No GX10
+    contact and no remote write.
+
+  (Claude's own hash below, `b52dada2…`, was taken before this file was edited to record the evidence, so it
+  differs from the reviewer's final-tree hash.)
+* **WO 3.8 (refresh the OpenCode target and its tests), attempt 1 of 3.**
+  * *Emitted JSON unchanged.* Both `client-config opencode` (V1) and `opencode-v2` emit byte-for-byte the same JSON
+    as before: SHA-256 `3d75692d67d70c7f1852e9f883a80242237e672a92b489d9135196c5216a96d5` over the V1, V2 and
+    proposed-patch JSON for three targets, identical before and after the change. `opencode-v2` is kept.
+  * *Wording only.* The V1 output now says the V1 top-level `provider` key is "DEPRECATED BUT STILL SUPPORTED"
+    and recommends `opencode-v2` for new configs. Its Responses wording now matches `docs/clients/opencode.md`:
+    ModelSaar's Responses subset has not been run with OpenCode (NOT RUN); it no longer says ModelSaar "does not
+    implement" it. The V2 output names the 2026-12-08 sources, the redirect, the recorded 2026-12-05 OpenCode 2.3.0
+    run, and labels other releases NOT RUN. Both headers carry the 2026-12-08 check date.
+* **Sources (read 2026-12-08), and the schema diff since 2026-10-11:**
+  * `opencode.ai/v2/docs/providers/` and `/v2/docs/migrate-v1/` redirect (301) to the same paths under
+    `opencode.ai/docs/`, which now describe the V2 shape and list `@opencode/ai/providers/openai-compatible` for
+    OpenAI-format APIs, with `/v1` in every example base URL. V1 keys appear only in the migration guide, which
+    says "The V1 config format remains supported".
+  * The config schema (`opencode.ai/config.json`, 75,825 bytes, SHA-256 `6fd8a9c8…c9be9b9`) accepts both shapes
+    and marks top-level `provider` `"deprecated": true`. Every key either target emits is still present; V1
+    `limit` and `cost` still require `context`/`output` and `input`/`output`, which are emitted. New V2
+    `compatibility` fields exist; none is emitted. The migration guide maps `setCacheKey` to
+    `compatibility.supportsPromptCacheKey`; ModelSaar does not emit it and its effect with OpenCode is unverified.
+  * A subagent also reported a `streamUsage` statement in the docs; it was not found on the pages Claude read, so
+    it is not used.
+* **Tests (all new, no existing test changed):**
+  * `tests/fixtures/opencode_schema_subset_2026-12-08.json`: a pinned subset of the schema (source, fetch date,
+    full-schema SHA-256; only the property names and required lists the targets depend on). Tests never fetch.
+  * `tests/test_client_config_opencode.py`, 7 tests: dated sources and `opencode-v2` kept; the fixture is pinned
+    and records the deprecation; every V1 and V2 key emitted (three targets) is in the subset, with required
+    `limit`/`cost` keys present, no V1 keys in a V2 entry and no `compatibility`; the exact emitted JSON; the V1
+    text's deprecation label, V2 recommendation and Responses NOT RUN wording; the V2 text's sources and run record.
+  * `tests/test_protocol_opencode.py`, 4 tests, with only the fields the 2026-10-11 source notes support (native
+    `tools`, `stream: true`, no `tool_choice`; the system prompt and tool definitions are illustrative):
+    the shape is accepted; a streamed turn returns reassembled native tool calls, a `tool_calls` finish and
+    `[DONE]`, with `tools` forwarded and no `tool_choice` added; the `role: "tool"` follow-up stays pinned with
+    `failover_allowed=false`, gets `502` with no other model asked under an injected HTTP 500 while a control
+    turn fails over, and is served streamed after recovery with the `tool_call_id` intact; no canary reaches logs
+    or decisions.
+* **Mutation checks:** 120 s timeout per mutation, byte-for-byte backup restored, SHA-256 over `git diff` plus the
+  three new files identical before and after. All 10 were caught:
+  * V1 deprecation label dropped;
+  * V2 not recommended in the V1 text;
+  * Responses claim not labelled NOT RUN;
+  * an extra V1 option key emitted;
+  * a V2 `compatibility` field emitted;
+  * a V1 key in a V2 model;
+  * V1 `limit.output` dropped;
+  * V2 releases not labelled NOT RUN;
+  * tool round trip allowing failover;
+  * tools not forwarded by the Ollama adapter.
+* **Docs:** `docs/clients/opencode.md`: the check date, "Use V2 for new configs", V1 headed "deprecated but still
+  supported", a "Sources and schema changes (2026-12-08)" section and an "OpenCode-shaped traffic (fixture tests)"
+  section. Its API-mentioning units cite A02, A03 and A03a, or E03 with NOT RUN in their own text. No claim registry
+  entry changed. `README.md` unchanged.
+* Collection 1491 to 1502 (+11); `site/facts.py` `TEST_COUNTS.total` 1502.
+* Evidence (Claude, attempt 1): on the tree whose SHA-256 over `git diff` plus the three new files is
+  `b52dada27621170a5fbb2cb37a48a5b3819d3de48d00a8f77705ab6aef42cbb6`:
+  * `$V/bin/ruff check src tests`: All checks passed.
+  * `git diff --check`: clean; no whitespace errors in the three new files.
+  * `$V/bin/pytest -rs -k opencode`: 11 passed, 1491 deselected.
+  * Neighbour tests (`test_claim_coverage.py`, `test_site_claims.py`, `test_client_config_claude_code.py`,
+    `test_client_config_cursor.py`, `test_client_config_cline.py`, `test_protocol_cline.py`,
+    `test_hardening_2026_10_11.py`, `test_acceptance.py`, `test_site_stale_phrases.py`,
+    `test_units.py::test_client_config_generation_and_idempotent_apply`,
+    `test_units.py::test_cli_init_discover_explain_doctor`): 146 passed.
+  * Claim registry: 441 entries, 0 errors. Collection: 1502.
+  * Full suite `$V/bin/pytest -rs`: 1470 passed, 32 skipped in 490.84s (the 32 baseline skips), the SHA-256
+    identical before and after the run. Only this file was edited afterwards, to record these numbers; no test
+    reads it.
+* NOT RUN: real OpenCode use beyond the recorded 2026-12-05 V2 run (OpenCode 2.3.0), including the V1 config and
+  other releases; the effect of V2 `compatibility` fields; live hardware (no GX10); the site build/check
+  (`markdown` unavailable).
+
 ## State (2026-12-08, Phase 3: WO 3.7 passed independent review, committed locally)
 
 * Branch `feat/phase-3-vram-clients`; WO 3.7 is committed locally as "Add a Cline target to client-config"

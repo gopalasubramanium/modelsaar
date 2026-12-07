@@ -144,7 +144,7 @@ class _Counts(dict):
 # tests/test_site_claims.py::test_the_site_test_count_is_what_pytest_collects compare `total` with the collection.
 # `reviewer` is what tests/independent_review_* collect (29). `sandbox` is quoted on no page and no check reads it;
 # it is not verified (`-k sandbox` selects 9).
-TEST_COUNTS = _Counts(total=1491, reviewer=29, sandbox=7)
+TEST_COUNTS = _Counts(total=1502, reviewer=29, sandbox=7)
 
 
 # ---- support matrix: one row per claim, with the kind of evidence behind it ------------------------
