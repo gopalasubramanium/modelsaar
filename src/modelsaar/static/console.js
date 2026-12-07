@@ -414,6 +414,21 @@
     root.append(el('h3', { text: 'Why this deployment' }));
     root.append(el('ul', { class: 'plain-list why' }, x.why.map((s) => el('li', { text: s }))));
     if (x.chosen) root.append(candidateCard(x.chosen, true));
+    const mem = x.memory;
+    if (mem && typeof mem === 'object') {
+      const b = mem.budget, gb = (v) => (typeof v === 'number' ? fmtNum(v, 2) + ' GB' : String(v));
+      root.append(el('h3', { text: 'Memory and residency at decision time' }));
+      root.append(kv([
+        ['Resident', mem.resident + ' (' + mem.residency_basis + ')'],
+        ['Resident in ' + mem.scope, Array.isArray(mem.resident_set) ? (mem.resident_set.length ? mem.resident_set.join(', ') : 'none') : 'unknown'],
+        ['Residency not reported', mem.residency_not_reported.length ? mem.residency_not_reported.join(', ') : null],
+        ['Memory budget', b && typeof b === 'object' ? gb(b.memory_gb) + ' (' + b.kind + ', margin ' + gb(b.margin_gb) + ', fits ' + b.fits + ')' : String(b)],
+        ['In use / with this model', b && typeof b === 'object' ? gb(b.in_use_gb) + ' / ' + gb(b.with_choice_gb) : null],
+        ['This model', b && typeof b === 'object' ? gb(b.this_model_gb) + ' (' + b.this_model_source + ')' : null],
+        ['Estimated load', el('span', {}, [kindBadge('estimate'), ' ' + (typeof mem.load_estimate.ms === 'number' ? fmtMs(mem.load_estimate.ms) : String(mem.load_estimate.ms)) + ' (' + mem.load_estimate.basis + ')'])],
+        ['Would evict', mem.would_evict + (mem.evict.length ? ': ' + mem.evict.join(', ') : '') + ' (' + mem.evict_basis + ')'],
+      ]));
+    } else if (mem) root.append(el('p', { class: 'muted small', text: 'Memory and residency: ' + mem + ' (a record from before they were recorded).' }));
     const rt = researchTable([x.chosen].concat(x.alternatives).filter(Boolean));
     if (rt) root.append(el('h3', { text: 'Research trial counts (imported by the operator)' }), rt, el('p', { class: 'muted small', text: 'Counts from earlier trials, bound to each deployment\'s fingerprint. They are not a check of this request\'s answer.' }));
 

@@ -2,10 +2,100 @@
 
 Compact state so another session can continue without repeating finished work.
 
+## State (2026-12-08, Phase 3: WO 3.3 passed independent review, awaiting local commit)
+
+* Branch `feat/phase-3-vram-clients` at `8325989` (WO 3.2, "Make the cold-load penalty tunable and visible", parent
+  `07c5140`; independently verified: exact eight paths, no tracked changes). Not pushed. The eight untracked
+  `.DS_Store` files are untouched.
+* **WO 3.3 passed independent review in attempt 1 of 3, on the exact corrected tree (after the review follow-up
+  below), and awaits its local commit.** Independent results: ruff passed; `git diff --check` clean;
+  `pytest -rs tests/test_admin_console.py -k "memory or resident"` 8 passed, 91 deselected; claim, console,
+  cold-load and auto-evict tests 169 passed; full suite 1408 passed, 32 skipped in 474.97s; `git diff` SHA-256
+  identical before and after the run (`6e5c600a1eb691b54b598753420daf072e1a79c2b19592f8dc79f8f6bd9f10b9`).
+  Claude's own record below is kept as it was: its first full run on that tree had one failure in the existing
+  timing-sensitive repeatability test (`test_eval_stats.py`, policy "auto (live routing)"), followed by 15 of 15
+  isolated passes and a passing full rerun; that failure is not proven unrelated. After the review only `PLAN.md`
+  and this file were edited, to record it; no code, test or site file changed. The record below is the attempt as
+  reviewed.
+* **WO 3.3 (VRAM state in explanations).** Design (chosen by Claude; reasons):
+  * Recorded at decision time, explained from the record. The router adds `memory` to each eligible candidate
+    (`Candidate.memory`, `Router._memory_explanation`), next to the existing per-candidate `memory:` note, from
+    `Admission.memory_view` (the same figures admission uses) and the adapters' residency reports. The console's
+    `explain()` and `modelsaar explain` read only the record, as every other part of the explanation does, so a
+    stored decision is explained with what was true then, not with today's residency.
+  * Read-only: no new admission rule. The only addition to admission is `memory_holders(dep)`, an accessor. The
+    eviction plan (`admission.eviction_plan`, set only with opt-in `auto_evict`) is asked when the choice does
+    not fit, never carried out; what was really unloaded stays `Decision.evictions`.
+  * Fields: `resident` (true/false/"unknown") and its basis (`observed`, `carried_forward`, `not_reported`,
+    `not_yet_observed`); the resident set of the pool (or backend) and `residency_not_reported`; `budget` (null
+    without `memory_gb`; else `memory_gb`, `margin_gb`, `in_use_gb`, `with_choice_gb`, `this_model_gb` and its
+    source, `already_counted`, `fits`, `unknown`, `unattributed`, `observation_age_s`); `would_evict`
+    (false/true/"unknown"), `evict`, `evict_basis`. The estimated load cost comes from the existing `cold_load`
+    (0 when resident).
+  * Unknown is "unknown", never 0: a runtime that does not report residency is never read as "not resident"; an
+    unknown own figure makes `this_model_gb` and `with_choice_gb` unknown, an unknown other member makes
+    `in_use_gb` unknown as well, and so does the candidate's own unknown figure once it is already counted, and `would_evict` is "unknown" whenever a counted figure is unknown (admission
+    under `unknown_memory_policy: allow` still counts 0; the explanation does not show it).
+  * Shown: `explain()` returns `memory` (the chosen candidate's) and each candidate view has one, with a one-line
+    `summary`; `modelsaar explain` prints a `memory:` line for the chosen deployment; the console page has a
+    "Memory and residency at decision time" section. Records from before WO 3.3 say "not recorded".
+* Excerpt (fixture `hot:8b` resident at 6 GB by `/api/ps`, `cold:14b` declared 9 GB; budget 24 GB, then 12 GB with
+  `auto_evict`; 1 GB margin):
+  `ollama/cold:14b: resident no (the runtime's own list of resident models); resident in pool pool: ollama/hot:8b;
+  memory budget 24.0 GB (margin 1.0 GB): in use 6.0 GB, 15.0 GB with this model (9.0 GB, operator override);
+  estimated load 7200 ms (estimate, from memory-heuristic); would evict: no.` With the 12 GB budget:
+  `... memory budget 12.0 GB ... would evict: yes (ollama/hot:8b).` A dry run never unloaded it.
+* Review follow-up (attempt 1, before any commit): independent review found that a candidate of unknown size that
+  admission already counts (assumed resident after it answered on a runtime with no memory report) got a numeric
+  `in_use_gb` that silently left out its unknown size. Fixed in `Router._memory_explanation`: `in_use_gb` is
+  "unknown" when an unknown figure is already in use, the candidate's own included. Admission is unchanged. A
+  regression test (the 8th) dispatches once to such a runtime and checks `in_use_gb`, `with_choice_gb` and
+  `would_evict` are "unknown"; it failed on the earlier code (`in_use_gb` was a number) and passes now.
+* Tests: 8 new tests appended (7 in the reviewed attempt, then the regression test) to `tests/test_admin_console.py` (selected by `-k "memory or resident"`), fixture
+  only: a resident choice (resident set, budget, use 6.0 GB with and without the choice, load 0, no eviction, exact
+  summary); a cold choice (use 6.0 GB, 15.0 GB with it, its 9.0 GB, the `cold_load` estimate); a cold choice that
+  does not fit under `auto_evict` naming the resident model it would evict, with no lifecycle request sent; a vLLM
+  runtime without residency or memory reports, with and without a budget (resident, resident set, figures and
+  `would_evict` all "unknown", budget "not configured"); an unknown neighbour assumed resident after it answered
+  makes the pool's use unknown while the candidate's 9 GB stays known; recorded figures missing from a record show
+  "unknown" and an older record says "not recorded"; `modelsaar explain` prints the `memory:` line. The 8th: an
+  unknown-size candidate already counted after it answered shows its use as unknown. Each checks that a canary
+  prompt appears in no output. No existing test was changed.
+* Mutation checks (120 s timeout per mutation, byte-for-byte backup restored, working diff SHA identical before and
+  after): all 10 caught - an unknown neighbour counted as 0 (missed by the first six tests; the seventh test was
+  added for it), with-choice unknown shown as a number, own unknown as 0, a cold model's in-use including itself,
+  unreported residency read as not resident, the eviction plan ignored, memory not recorded, a resident load not 0,
+  the console showing unknown as 0, the explanation omitting memory.
+* Docs: `docs/routing.md` (subsection "Residency and the memory budget in each explanation (WO 3.3)" with the
+  excerpt), `docs/admin-console.md` (one bullet). No claim in `site/claims.json` changed.
+* Collection 1432 to 1440 (+8); `site/facts.py` `TEST_COUNTS.total` 1440.
+* Evidence (Claude, attempt 1, after the review follow-up): on the tree whose `git diff` hashes to `f81e8f9a…` (no new
+  untracked files):
+  * `$V/bin/ruff check src tests`: All checks passed. `git diff --check`: clean.
+  * `$V/bin/pytest -rs tests/test_admin_console.py -k "memory or resident"`: 8 passed, 91 deselected in 3.72s (the
+    regression test was renamed to contain "memory" so this selection includes it; it was first run as
+    `-k already_counted_after` and failed on the code before the fix).
+  * Claim, console and neighbour tests (`test_claim_coverage.py`, `test_site_claims.py`, `test_admin_console.py`,
+    `test_cold_load_penalty.py`, `test_auto_evict.py`): 169 passed in 42.05s; registry validator 441 entries, 0
+    errors (no claim changed); collection 1440.
+  * Full suite `$V/bin/pytest -rs`, first run: 1 failed, 1407 passed, 32 skipped in 476.87s. The failure was
+    `tests/test_eval_stats.py::test_the_report_statistics_repeat_across_runs_apart_from_measured_latency`, policy
+    "auto (live routing)": two same-seed simulated runs differed. That policy keeps a wall-clock latency term (see
+    WO 2.9 above: no universal fixed-seed guarantee). The test then passed 15 of 15 runs in isolation on the same
+    tree, and a second full run passed: 1408 passed, 32 skipped in 476.11s. The tree hash was identical before
+    and after each run. Read as a timing-dependent failure of an existing test under full-suite load; not proven
+    unrelated, but the memory explanation is read-only and does not feed ranking. No test was changed for it.
+  * Only this file was edited after these runs, to record them; no test reads it.
+* Earlier evidence, before the review follow-up (superseded): focused 7 passed; neighbours 168 passed; full suite
+  1407 passed, 32 skipped in 476.27s on the tree whose `git diff` hashed to `9fc06936…`.
+* NOT RUN: a live run on real hardware (no GX10), a browser render of the console page (`console.js` was parsed
+  with macOS JavaScriptCore via `osascript -l JavaScript`; no browser), the site build/check (`markdown`
+  unavailable).
+
 ## State (2026-12-08, Phase 3: WO 3.2 complete)
 
-* Branch `feat/phase-3-vram-clients`, WO 3.2 committed locally on top of `07c5140` (WO 3.1) as "Make the cold-load
-  penalty tunable and visible". Not pushed. The eight untracked `.DS_Store` files are untouched.
+* Branch `feat/phase-3-vram-clients`, WO 3.2 committed locally on top of `07c5140` (WO 3.1) as `8325989` ("Make the
+  cold-load penalty tunable and visible"). Not pushed. The eight untracked `.DS_Store` files are untouched.
 * **WO 3.2 (tunable cold-load penalty) passed independent review in attempt 1 of 3.** Independent results on the
   corrected tree: ruff clean; `pytest -rs -k 'cold or residency or load_aware'` 60 passed, 1372 deselected;
   claim/console tests 123 passed; `git diff --check` clean; full standard suite 1400 passed, 32 skipped in

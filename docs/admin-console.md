@@ -82,6 +82,11 @@ Opening a request shows, in sentences:
   only generative deployments. The de-duplicated list of all
   remedies below the table is the one a refused request's 422 body carries (`error.modelsaar.remedies`,
   next to `blockers`); that body is unchanged.
+* **Memory and residency at decision time** — for the chosen deployment (and each alternative): the
+  resident set, the pool's memory budget and how much was counted in use with and without this choice, the
+  estimated load cost, and whether the choice would evict (and which models). A figure the runtime does not
+  report reads "unknown", never 0. Records from before this was recorded say "not recorded". See
+  [routing](routing.md#residency-and-the-memory-budget-in-each-explanation-wo-33).
 * **Pins, moves and failures** — whether failover to another model was allowed, the note that says why
   not, and what pinned the request: a **tool round trip** (the turn carries results of tool calls that
   deployment issued), a **continuation** (reasoning state only that deployment can use) or a **session**

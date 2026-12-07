@@ -39,6 +39,10 @@ class Candidate:
     # WO 3.2: what fed residency_cost - residency, the load estimate and its provenance, and the configured
     # cold-load penalty applied to it (0 for a resident candidate). Numbers and labels only.
     cold_load: dict[str, Any] = field(default_factory=dict)
+    # WO 3.3: residency and the pool memory budget at decision time (Router._memory_explanation): the resident
+    # set, budget and use, this model's figure and whether choosing it would evict. Ids, numbers and labels only;
+    # "unknown" where the runtime does not report a value. Empty when nothing was computed.
+    memory: dict[str, Any] = field(default_factory=dict)
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -55,6 +59,7 @@ class Candidate:
             "score": round(self.score, 4),
             "notes": self.notes,
             **({"cold_load": self.cold_load} if self.cold_load else {}),
+            **({"memory": self.memory} if self.memory else {}),
         }
 
 

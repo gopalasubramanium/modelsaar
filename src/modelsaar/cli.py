@@ -513,6 +513,12 @@ def cmd_explain(args: argparse.Namespace) -> None:
         print("candidates:")
         for c in dec["candidates"]:
             print(f"  {c['deployment']:40s} score={c['score']:+.3f} quality={c['quality']:.2f}±{c['uncertainty']:.2f} [{c['evidence']}] latency={c['latency_cost']:.2f} residency={c['residency_cost']:.2f} {c['notes']}")
+        from .admin_console import memory_explanation
+
+        chosen_c = next((c for c in dec["candidates"] if c.get("deployment") == dec.get("chosen")), None)
+        if chosen_c is not None:
+            m = memory_explanation(chosen_c)
+            print("memory: " + (m["summary"] if isinstance(m, dict) else f"{m} (record from before residency was recorded)"))
     if dec.get("research"):
         print(f"research: {dec['research']}")
     if dec.get("exclusions"):

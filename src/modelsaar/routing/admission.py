@@ -372,6 +372,11 @@ class Admission:
             "fits": total + s.memory_margin_gb <= s.memory_gb and not (unknown and s.unknown_memory_policy == "reject"),
         }
 
+    def memory_holders(self, dep: Deployment) -> int:
+        """Active or uncertain reservations of ``dep`` in its pool's memory count (0 without a pool)."""
+        s = self._pools.get(dep.resource_pool) if dep.resource_pool else None
+        return s.holders.get(dep.id, 0) if s is not None else 0
+
     def memory_blocker(self, dep: Deployment) -> str | None:
         v = self.memory_view(dep)
         if v is None:

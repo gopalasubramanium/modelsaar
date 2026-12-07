@@ -378,6 +378,47 @@ unknown estimate, because one unknown model makes the budget unverifiable. The c
 with the pool slot; `/admin/status` shows `memory_reserved_gb`, the holders and
 `memory_assumed_resident`.
 
+### Residency and the memory budget in each explanation (WO 3.3)
+
+Every eligible candidate in a decision record carries `memory`: what the gateway knew about residency and
+the pool's memory budget when it ranked that candidate. `modelsaar explain` prints it for the chosen
+deployment as one `memory:` line, and the admin console's explanation shows it under "Memory and residency at
+decision time" (and for each alternative). It is read-only: it applies no admission rule and changes nothing.
+
+* **Resident set.** The deployments resident in the candidate's pool (or its backend when it has no pool) as
+  the runtime last listed them. `resident` is `true`/`false` from a successful listing, the last good listing
+  when the latest one failed (`carried_forward`), or `"unknown"` when the runtime does not report residency
+  (`not_reported`, for example a vLLM server) or has not been listed yet. A runtime that does not report
+  residency is never read as "not resident"; such deployments are listed in `residency_not_reported`, and when
+  no member reports, the resident set is `"unknown"`.
+* **Budget and use.** `budget` is `null` without a `memory_gb` for the pool ("not configured" in the
+  explanation). Otherwise it has the pool's `memory_gb` and `margin_gb`, `in_use_gb` (what was counted
+  without this choice), `with_choice_gb` (with it; equal to `in_use_gb` when the model is already counted),
+  `this_model_gb` and its source, and `fits`. The figures are the [counted figures above](#which-figure-is-counted-for-a-model-memory_evidence).
+  **Unknown memory is `"unknown"`, never 0.** Admission under `unknown_memory_policy: allow` still counts an
+  unknown figure as 0; the explanation does not show that 0. Any unknown member makes `with_choice_gb`
+  unknown, and `in_use_gb` is unknown when an unknown figure is already in use: another member's, or the
+  candidate's own once it is counted (for example assumed resident after it answered on a runtime that reports
+  no memory).
+* **Estimated load cost.** 0 ms for a resident model; otherwise the candidate's `cold_load` estimate and its
+  provenance ([cold-load penalty](#cold-load-penalty-routingcold_load_penalty)). When residency is unknown,
+  the estimate applies only if the model is not resident.
+* **Would it evict.** `would_evict` is `false` when there is no budget or the choice fits; `true`, with the
+  ids in `evict`, when it does not fit and opt-in `lifecycle.auto_evict` has a plan that frees enough
+  ([lifecycle](lifecycle.md)); `"unknown"` when a counted figure is unknown. The plan is asked, never
+  carried out at decision time: what was really unloaded is the record's `evictions`.
+* **No prompt text.** Ids, numbers and fixed labels only.
+
+Explanation excerpt (fixture: `hot:8b` resident at 6 GB by `/api/ps`, `cold:14b` declared 9 GB, pool budget
+24 GB with a 1 GB margin, then 12 GB with `auto_evict`; `tests/test_admin_console.py -k "memory or resident"`):
+
+```text
+memory: ollama/cold:14b: resident no (the runtime's own list of resident models); resident in pool pool: ollama/hot:8b; memory budget 24.0 GB (margin 1.0 GB): in use 6.0 GB, 15.0 GB with this model (9.0 GB, operator override); estimated load 7200 ms (estimate, from memory-heuristic); would evict: no.
+memory: ollama/cold:14b: resident no (the runtime's own list of resident models); resident in pool pool: ollama/hot:8b; memory budget 12.0 GB (margin 1.0 GB): in use 6.0 GB, 15.0 GB with this model (9.0 GB, operator override); estimated load 7200 ms (estimate, from memory-heuristic); would evict: yes (ollama/hot:8b).
+```
+
+Fixture evidence only; a live run on real hardware is NOT RUN.
+
 ## Slow and saturated deployments (`routing.load`, time budgets)
 
 Ranking (section D) decides which deployment is expected to answer *best*. Two things it does not see are

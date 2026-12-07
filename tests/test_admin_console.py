@@ -1214,3 +1214,226 @@ def test_validation_messages_do_not_echo_configuration_values():
     assert ac._validation_text(y.value).startswith("the configuration could not be processed (") and "SECRET" not in ac._validation_text(y.value)
     assert ac._validation_text(ac._SettingsProblem("would alter other settings")) == "would alter other settings"
     assert "SECRET" not in ac._validation_text(ValueError("url http://u:SECRETPW@h/ is bad"))
+
+
+# --------------------------------------------------------------------------- #
+# WO 3.3: residency and the memory budget in each explanation
+# --------------------------------------------------------------------------- #
+GB = 1_000_000_000
+HOT8, COLD14 = "ollama/hot:8b", "ollama/cold:14b"
+MEM_CANARY = "WO33-CANARY-res1dent-7f3c9a"
+MEMORY_KEYS = {"resident", "residency_basis", "residency_observed_age_s", "scope", "resident_set", "residency_not_reported", "budget", "load_estimate", "would_evict", "evict", "evict_basis", "summary"}
+
+
+@pytest.fixture
+def vram_backend():
+    f = FakeBackend([
+        FakeModel("hot:8b", ["completion", "tools"], 8192, parameter_size="8B", loaded=True, ps_size_bytes=6 * GB),
+        FakeModel("cold:14b", ["completion", "tools"], 8192, parameter_size="14B", size_bytes=9 * GB),
+    ])  # fmt: skip
+    f.start()
+    yield f
+    f.stop()
+
+
+def _vram_gateway(fake, memory_gb: float | None = 24.0, **lifecycle) -> Gateway:
+    from modelsaar.config import LifecycleConfig
+
+    return start(fake, **{
+        "resource_pools": (ResourcePool(id="pool", max_concurrent=2, max_queue=4, queue_timeout_s=5.0, memory_gb=memory_gb, memory_margin_gb=1.0),),
+        "backends": (BackendConfig(id="ollama", type="ollama", base_url=f"http://127.0.0.1:{fake.port}", resource_pool="pool", lifecycle=LifecycleConfig(**lifecycle)),),
+        "deployments": (
+            DeploymentOverride(backend="ollama", model="hot:8b", quality_prior={"general": 0.60}),
+            DeploymentOverride(backend="ollama", model="cold:14b", quality_prior={"general": 0.90}, memory_gb_estimate=9.0),
+        ),
+    })  # fmt: skip
+
+
+def _dry(g, model: str, content: str = "hello") -> dict:
+    r = g.admin.post("/admin/console/explain", json={"model": model, "messages": [{"role": "user", "content": content}]})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_a_resident_choice_explains_its_resident_set_budget_use_and_no_eviction(vram_backend):
+    g = _vram_gateway(vram_backend)
+    try:
+        x = _dry(g, HOT8, MEM_CANARY)
+        m = x["memory"]
+        assert x["chosen"]["deployment"] == HOT8 and m == x["chosen"]["memory"] and set(m) == MEMORY_KEYS
+        assert m["resident"] == "yes" and m["residency_basis"] == "the runtime's own list of resident models"
+        assert m["scope"] == "pool pool" and m["resident_set"] == [HOT8] and m["residency_not_reported"] == []
+        b = m["budget"]
+        assert b["memory_gb"] == 24.0 and b["margin_gb"] == 1.0 and b["kind"] == "unified" and b["fits"] == "yes"
+        assert b["this_model_gb"] == 6.0 and b["this_model_source"].startswith("observed") and b["already_counted"] is True
+        assert b["in_use_gb"] == 6.0 and b["with_choice_gb"] == 6.0, "a resident model adds nothing to the count"
+        assert m["load_estimate"] == {"ms": 0, "basis": "resident: nothing to load"}
+        assert m["would_evict"] == "no" and m["evict"] == [] and "fits" in m["evict_basis"]
+        assert m["summary"] == (
+            f"{HOT8}: resident yes (the runtime's own list of resident models); resident in pool pool: {HOT8}; "
+            f"memory budget 24.0 GB (margin 1.0 GB): in use 6.0 GB, 6.0 GB with this model (6.0 GB, {b['this_model_source']}); "
+            "estimated load 0 ms (resident: nothing to load); would evict: no."
+        )
+        rec = x["record"]["candidates"][0]["memory"]
+        assert rec["resident"] is True and rec["would_evict"] is False and rec["budget"]["in_use_gb"] == 6.0
+        assert MEM_CANARY not in json.dumps(x)
+    finally:
+        g.gw.stop()
+
+
+def test_a_cold_choice_explains_the_memory_it_adds_and_its_estimated_load_cost(vram_backend):
+    g = _vram_gateway(vram_backend)
+    try:
+        x = _dry(g, COLD14, MEM_CANARY)
+        m = x["memory"]
+        assert x["chosen"]["deployment"] == COLD14 and set(m) == MEMORY_KEYS
+        assert m["resident"] == "no" and m["resident_set"] == [HOT8], "the resident set is what is loaded at decision time, not the choice"
+        assert m["residency_basis"] == "the runtime's own list of resident models", "absent from a successful listing is observed, not unknown"
+        b = m["budget"]
+        assert b["in_use_gb"] == 6.0 and b["this_model_gb"] == 9.0 and b["with_choice_gb"] == 15.0 and b["already_counted"] is False
+        assert b["this_model_source"].startswith("operator") and b["fits"] == "yes" and b["unknown"] == []
+        cl = x["record"]["candidates"][0]["cold_load"]
+        assert m["load_estimate"]["ms"] == cl["load_estimate_ms"] > 0 and m["load_estimate"]["basis"] == f"estimate, from {cl['load_source']}"
+        assert m["would_evict"] == "no" and m["evict"] == []
+        assert "resident no" in m["summary"] and "in use 6.0 GB, 15.0 GB with this model" in m["summary"] and f"estimated load {cl['load_estimate_ms']} ms" in m["summary"]
+        assert MEM_CANARY not in json.dumps(x)
+    finally:
+        g.gw.stop()
+
+
+def test_a_cold_choice_that_needs_room_names_the_resident_model_it_would_evict_without_evicting(vram_backend):
+    g = _vram_gateway(vram_backend, memory_gb=12.0, managed=True, auto_evict=True)  # 6 resident + 9 + 1 margin > 12
+    try:
+        x = _dry(g, COLD14)
+        m = x["memory"]
+        assert m["budget"]["fits"] == "no" and m["budget"]["with_choice_gb"] == 15.0
+        assert m["would_evict"] == "yes" and m["evict"] == [HOT8] and "auto_evict" in m["evict_basis"]
+        assert f"would evict: yes ({HOT8})" in m["summary"]
+        # A dry run asks the plan; it never carries it out.
+        assert vram_backend.lifecycle_requests == [] and vram_backend.models["hot:8b"].loaded
+        assert "evictions" not in x["record"] or x["record"]["evictions"] == []
+    finally:
+        g.gw.stop()
+
+
+def test_unknown_residency_and_memory_are_shown_as_unknown_never_zero():
+    fake = FakeBackend([FakeModel("vl:7b", ["completion", "tools"], 8192, parameter_size="7B")], flavor="vllm")
+    fake.start()
+    try:
+        for memory_gb in (24.0, None):
+            g = start(fake, **{
+                "resource_pools": (ResourcePool(id="pool", max_concurrent=2, max_queue=4, queue_timeout_s=5.0, memory_gb=memory_gb),),
+                "backends": (BackendConfig(id="oai", type="openai_compatible", base_url=f"http://127.0.0.1:{fake.port}", resource_pool="pool"),),
+                "deployments": (),
+            })  # fmt: skip
+            try:
+                x = _dry(g, "auto", MEM_CANARY)
+                m = x["memory"]
+                assert x["chosen"]["deployment"] == "oai/vl:7b"
+                assert m["resident"] == "unknown" and m["residency_basis"] == "not reported by this runtime"
+                assert m["resident_set"] == "unknown" and m["residency_not_reported"] == ["oai/vl:7b"] and m["residency_observed_age_s"] is None
+                assert "only if it is not resident" in m["load_estimate"]["basis"]
+                if memory_gb is None:
+                    assert m["budget"] == "not configured" and m["would_evict"] == "no" and "no memory budget" in m["evict_basis"]
+                    assert "memory budget not configured" in m["summary"]
+                else:
+                    b = m["budget"]
+                    assert b["this_model_gb"] == "unknown" and b["in_use_gb"] == "unknown" and b["with_choice_gb"] == "unknown" and b["unknown"] == ["oai/vl:7b"]
+                    assert m["would_evict"] == "unknown" and "unknown" in m["evict_basis"]
+                    assert "in use unknown GB, unknown GB with this model (unknown GB, unknown)" in m["summary"]
+                    rec = x["record"]["candidates"][0]["memory"]["budget"]
+                    assert rec["this_model_gb"] == "unknown" and rec["in_use_gb"] == "unknown" and rec["with_choice_gb"] == "unknown"
+                assert "resident unknown" in m["summary"] and "resident in pool pool: unknown" in m["summary"]
+                assert MEM_CANARY not in json.dumps(x)
+            finally:
+                g.gw.stop()
+    finally:
+        fake.stop()
+
+
+def test_memory_figures_from_a_record_are_unknown_when_missing_and_older_records_say_not_recorded():
+    assert ac.memory_explanation({"deployment": "a/b"}) == "not recorded"
+    m = ac.memory_explanation({"deployment": "a/b", "memory": {"resident": "unknown", "residency_basis": "not_reported", "scope": "pool p", "resident_set": "unknown",
+                                                               "budget": {"memory_gb": 24.0, "margin_gb": 0.0, "in_use_gb": None, "with_choice_gb": None, "this_model_gb": None, "fits": True},
+                                                               "would_evict": "unknown", "evict": [], "evict_basis": "memory_unknown"}})  # fmt: skip
+    assert m["budget"]["in_use_gb"] == "unknown" and m["budget"]["with_choice_gb"] == "unknown" and m["budget"]["this_model_gb"] == "unknown"
+    assert m["load_estimate"] == {"ms": "unknown", "basis": "not recorded"} and m["would_evict"] == "unknown"
+    # An older record (before WO 3.3) is explained with what it has.
+    x = ac.explain({"request_id": "req_old", "chosen": "a/b", "candidates": [{"deployment": "a/b", "score": 0.5, "quality": 0.5}], "outcome": "ok"})
+    assert x["memory"] == "not recorded" and x["chosen"]["memory"] == "not recorded"
+
+
+def test_modelsaar_explain_prints_the_resident_set_and_memory_budget_without_the_prompt(vram_backend):
+    import os
+    import subprocess
+    import sys
+
+    g = _vram_gateway(vram_backend)
+    try:
+        env = {**os.environ, "MODELSAAR_CONFIG": str(g.tmp / "config.yaml"), "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src")}
+        r = subprocess.run([sys.executable, "-m", "modelsaar.cli", "explain", "--model", HOT8, "--message", MEM_CANARY], capture_output=True, text=True, env=env, timeout=120)
+        assert r.returncode == 0, r.stderr
+        line = next(ln for ln in r.stdout.splitlines() if ln.startswith("memory: "))
+        assert line.startswith(f"memory: {HOT8}: resident yes") and f"resident in pool pool: {HOT8}" in line and "memory budget 24.0 GB" in line and "would evict: no." in line
+        assert MEM_CANARY not in r.stdout and MEM_CANARY not in r.stderr
+    finally:
+        g.gw.stop()
+
+
+def test_an_unknown_resident_neighbour_makes_the_pool_use_unknown_not_zero(vram_backend):
+    """The candidate's own figure is known (9 GB), but a model on a runtime that reports neither residency nor
+    memory is assumed resident after it answered: the pool's use is then unknown, not counted as 0."""
+    from modelsaar.config import LifecycleConfig
+
+    other = FakeBackend([FakeModel("vl:7b", ["completion", "tools"], 8192, parameter_size="7B")], flavor="vllm")
+    other.start()
+    g = start(vram_backend, **{
+        "resource_pools": (ResourcePool(id="pool", max_concurrent=2, max_queue=4, queue_timeout_s=5.0, memory_gb=24.0),),
+        "backends": (
+            BackendConfig(id="ollama", type="ollama", base_url=f"http://127.0.0.1:{vram_backend.port}", resource_pool="pool", lifecycle=LifecycleConfig()),
+            BackendConfig(id="oai", type="openai_compatible", base_url=f"http://127.0.0.1:{other.port}", resource_pool="pool"),
+        ),
+        "deployments": (DeploymentOverride(backend="ollama", model="cold:14b", quality_prior={"general": 0.90}, memory_gb_estimate=9.0),),
+    })  # fmt: skip
+    try:
+        before = _dry(g, COLD14)["memory"]
+        assert before["budget"]["in_use_gb"] == 6.0 and before["residency_not_reported"] == ["oai/vl:7b"], "not counted before it ever answered"
+        r = g.client.post("/v1/chat/completions", json={"model": "oai/vl:7b", "messages": [{"role": "user", "content": "hi"}]})
+        assert r.status_code == 200, r.text
+        m = _dry(g, COLD14, MEM_CANARY)["memory"]
+        b = m["budget"]
+        assert b["this_model_gb"] == 9.0 and "oai/vl:7b" in b["unknown"]
+        assert b["in_use_gb"] == "unknown" and b["with_choice_gb"] == "unknown" and m["would_evict"] == "unknown"
+        assert m["resident_set"] == [HOT8], "the reporting runtime's resident set stays known"
+    finally:
+        g.gw.stop()
+        other.stop()
+
+
+def test_an_unknown_memory_candidate_already_counted_after_it_answered_makes_its_use_unknown_not_a_number():
+    """Review follow-up: a runtime that reports neither residency nor memory answers once, so admission assumes
+    its model resident and counts it (at an unknown size). The next explanation of that same model must not show
+    the pool's use as a number that silently leaves out the unknown size."""
+    fake = FakeBackend([FakeModel("vl:7b", ["completion", "tools"], 8192, parameter_size="7B")], flavor="vllm")
+    fake.start()
+    g = start(fake, **{
+        "resource_pools": (ResourcePool(id="pool", max_concurrent=2, max_queue=4, queue_timeout_s=5.0, memory_gb=24.0),),
+        "backends": (BackendConfig(id="oai", type="openai_compatible", base_url=f"http://127.0.0.1:{fake.port}", resource_pool="pool"),),
+        "deployments": (),
+    })  # fmt: skip
+    try:
+        r = g.client.post("/v1/chat/completions", json={"model": "oai/vl:7b", "messages": [{"role": "user", "content": "hi"}]})
+        assert r.status_code == 200, r.text
+        x = _dry(g, "oai/vl:7b", MEM_CANARY)
+        m, rec = x["memory"], x["record"]["candidates"][0]["memory"]
+        assert rec["budget"]["already_counted"] is True, "assumed resident after it answered"
+        assert rec["budget"]["unknown"] == ["oai/vl:7b"]
+        b = m["budget"]
+        assert b["this_model_gb"] == "unknown" and b["in_use_gb"] == "unknown" and b["with_choice_gb"] == "unknown"
+        assert rec["budget"]["in_use_gb"] == "unknown" and rec["budget"]["with_choice_gb"] == "unknown"
+        assert m["would_evict"] == "unknown" and m["resident"] == "unknown"
+        assert "in use unknown GB, unknown GB with this model" in m["summary"]
+        assert MEM_CANARY not in json.dumps(x)
+    finally:
+        g.gw.stop()
+        fake.stop()

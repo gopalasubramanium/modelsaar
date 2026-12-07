@@ -156,6 +156,96 @@ class Router:
         }
         self.admission.reconcile_residency(self.registry.all(), observed)
 
+    def _residency_of(self, d: Deployment) -> tuple[bool | str, str]:
+        """(resident, basis) for one deployment as the gateway knows it now: "unknown" when its runtime does
+        not report residency, never read as "not resident"."""
+        a = self.adapters.get(d.backend_id)
+        if a is None or not getattr(a, "reports_residency", False):
+            return "unknown", "not_reported"
+        ok = a.last_residency_observation_ok
+        if ok is False:
+            return bool(d.loaded), "carried_forward"
+        if ok is True:  # a successful listing: present means resident, absent means not resident
+            return bool(d.loaded), "observed"
+        return "unknown", "not_yet_observed"
+
+    def _memory_explanation(self, dep: Deployment, mv: dict[str, Any] | None) -> dict[str, Any]:
+        """WO 3.3: residency and the pool memory budget as they stood when ``dep`` was ranked. Read-only: it
+        applies no admission rule and changes nothing (the eviction plan is asked, never carried out; whether
+        an eviction really happened is ``Decision.evictions``). Ids, numbers and labels only. A figure the
+        gateway does not have is the string "unknown", never 0."""
+        resident, basis = self._residency_of(dep)
+        pool = dep.resource_pool
+        scope_deps = self.admission.pool_members(pool) if pool else self.registry.by_backend(dep.backend_id)
+        scope_deps = scope_deps or self.registry.by_backend(dep.backend_id)
+        resident_set: list[str] = []
+        not_reported: list[str] = []
+        for d in sorted(scope_deps, key=lambda x: x.id):
+            r, _ = self._residency_of(d)
+            if r == "unknown":
+                not_reported.append(d.id)
+            elif r:
+                resident_set.append(d.id)
+        out: dict[str, Any] = {
+            "resident": resident,
+            "residency_basis": basis,
+            "residency_observed_age_s": round(time.time() - dep.loaded_observed_at, 1) if dep.loaded_observed_at and resident != "unknown" else None,
+            "scope": f"pool {pool}" if pool else f"backend {dep.backend_id}",
+            # Every member's runtime is silent about residency: the resident set itself is unknown.
+            "resident_set": resident_set if (resident_set or not not_reported) else "unknown",
+            "residency_not_reported": not_reported,
+        }
+        if mv is None:
+            out["budget"] = None
+            out["would_evict"] = False
+            out["evict"] = []
+            out["evict_basis"] = "no_budget"
+            return out
+        unknown = [str(u) for u in mv["unknown"]]
+        own = mv["sources"].get(dep.id) or {}
+        own_gb = own.get("gb")
+        # Already counted without this choice: resident (observed or assumed) under this or another name.
+        alias_resident = any(
+            str(src.get("source") or "").startswith(f"same model on the same server as {dep.id} ") and did in mv["counted"]
+            for did, src in mv["sources"].items()
+        )
+        already = resident is True or dep.id in mv["assumed_resident"] or alias_resident or (self.admission.memory_holders(dep) > 0)
+        others_unknown = [u for u in unknown if u != dep.id]
+        # In use without this choice is unknown when an unknown figure is in it: another member's, or this
+        # candidate's own when it is already counted (resident, assumed resident after it answered, or held).
+        if others_unknown or (already and own_gb is None):
+            in_use: float | str = "unknown"
+        elif already:
+            in_use = mv["estimated_gb"]
+        else:
+            in_use = "unknown" if own_gb is None else round(mv["estimated_gb"] - own_gb, 2)
+        out["budget"] = {
+            "pool": mv["pool"], "kind": mv["kind"], "evidence": mv["evidence"],
+            "memory_gb": mv["memory_gb"], "margin_gb": mv["margin_gb"],
+            "in_use_gb": in_use,
+            "with_choice_gb": "unknown" if unknown else mv["estimated_gb"],
+            "this_model_gb": "unknown" if own_gb is None else own_gb,
+            "this_model_source": own.get("source") or "unknown",
+            "already_counted": already,
+            "unknown": unknown,
+            "unattributed": [f"{u['backend']}/{u['model']}" for u in mv["unattributed"]],
+            "fits": mv["fits"],
+            "policy_unknown": mv["policy_unknown"],
+            "observation_age_s": mv["observation_age_s"],
+        }  # fmt: skip
+        plan_fn = self.admission.eviction_plan
+        plan = plan_fn(dep) if (plan_fn is not None and not mv["fits"]) else None
+        if unknown:
+            out["would_evict"], out["evict_basis"] = "unknown", "memory_unknown"
+            out["evict"] = list(plan or [])
+        elif mv["fits"]:
+            out["would_evict"], out["evict"], out["evict_basis"] = False, [], "fits"
+        elif plan:
+            out["would_evict"], out["evict"], out["evict_basis"] = True, list(plan), "auto_evict_plan"
+        else:
+            out["would_evict"], out["evict"], out["evict_basis"] = False, [], "does_not_fit"
+        return out
+
     def not_contacted(self, adapter: BaseAdapter) -> bool:
         """Under local_only a backend declared remote is never contacted: no discovery, health or residency
         request, so neither metadata requests nor the backend's configured key leave the host."""
@@ -729,6 +819,7 @@ class Router:
                 )
                 if c.deployment.id in mv["unknown"]:
                     c.notes.append("memory estimate unknown for this deployment (admitted under unknown_memory_policy=allow)")
+            c.memory = self._memory_explanation(c.deployment, mv)
         # --- slow and saturated deployments: estimates, an optional move, time budgets -------------
         ranked_first = cands[0]
         tool_bound = bool(req.is_tool_result_turn and dec.affinity.get("tool_round_trip"))

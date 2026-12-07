@@ -399,6 +399,97 @@ def _cold_penalty_words(c: dict[str, Any]) -> str:
     return f", plus a configured cold-load penalty of {pen} ms" if isinstance(pen, (int, float)) and not isinstance(pen, bool) and pen > 0 else ""
 
 
+_RESIDENCY_BASIS = {
+    "observed": "the runtime's own list of resident models",
+    "not_yet_observed": "the runtime reports residency, but no listing has been read from it yet",
+    "carried_forward": "the last successful residency listing (the latest listing failed, so it was kept)",
+    "not_reported": "not reported by this runtime",
+}
+_EVICT_BASIS = {
+    "no_budget": "the pool has no memory budget, and the gateway unloads models only to fit one",
+    "fits": "it fits the pool's memory budget as counted",
+    "auto_evict_plan": "it does not fit as counted; opt-in lifecycle.auto_evict would unload these idle models first",
+    "does_not_fit": "it does not fit as counted and no eviction plan frees enough; admission decides at dispatch",
+    "memory_unknown": "a figure in the pool's count is unknown, so whether loading it needs room cannot be told",
+}
+
+
+def _gb(v: Any) -> Any:
+    """A recorded GB figure as shown: a number, or "unknown". Never 0 for a figure that is not known."""
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else "unknown"
+
+
+def _yes_no(v: Any) -> str:
+    return "yes" if v is True else "no" if v is False else "unknown"
+
+
+def memory_explanation(c: dict[str, Any]) -> dict[str, Any] | str:
+    """WO 3.3: residency and the pool memory budget for one recorded candidate, in plain terms. Built only
+    from ``candidates[].memory`` (recorded since WO 3.3; older records say "not recorded") and ``cold_load``.
+    Unknown memory is "unknown", never 0. Ids, numbers and labels only."""
+    m = c.get("memory")
+    if not isinstance(m, dict) or not m:
+        return NOT_RECORDED
+    resident = _yes_no(m.get("resident"))
+    rs = m.get("resident_set")
+    resident_set = [str(x) for x in rs] if isinstance(rs, list) else "unknown"
+    cl = c.get("cold_load") if isinstance(c.get("cold_load"), dict) else {}
+    est, src, prov = cl.get("load_estimate_ms"), cl.get("load_source"), cl.get("load_provenance")
+    if resident == "yes":
+        load: dict[str, Any] = {"ms": 0, "basis": "resident: nothing to load"}
+    elif isinstance(est, (int, float)) and not isinstance(est, bool):
+        load = {"ms": est, "basis": f"{prov or 'estimate'}, from {src or 'a source not recorded'}" + (", only if it is not resident (the runtime does not report residency)" if resident == "unknown" else "")}
+    else:
+        load = {"ms": "unknown", "basis": NOT_RECORDED}
+    b = m.get("budget") if isinstance(m.get("budget"), dict) else None
+    budget: dict[str, Any] | str
+    if b is None:
+        budget = "not configured"
+    else:
+        budget = {
+            "pool": b.get("pool"), "kind": b.get("kind"), "evidence": b.get("evidence"),
+            "memory_gb": _gb(b.get("memory_gb")), "margin_gb": _gb(b.get("margin_gb")),
+            "in_use_gb": _gb(b.get("in_use_gb")), "with_choice_gb": _gb(b.get("with_choice_gb")),
+            "this_model_gb": _gb(b.get("this_model_gb")), "this_model_source": str(b.get("this_model_source") or "unknown"),
+            "already_counted": bool(b.get("already_counted")), "fits": _yes_no(b.get("fits")),
+            "unknown": [str(x) for x in b.get("unknown") or []], "unattributed": [str(x) for x in b.get("unattributed") or []],
+            "observation_age_s": _num(b.get("observation_age_s")),
+        }  # fmt: skip
+    ev = m.get("evict") if isinstance(m.get("evict"), list) else []
+    out: dict[str, Any] = {
+        "resident": resident,
+        "residency_basis": _RESIDENCY_BASIS.get(str(m.get("residency_basis")), NOT_RECORDED),
+        "residency_observed_age_s": _num(m.get("residency_observed_age_s")),
+        "scope": str(m.get("scope") or ""),
+        "resident_set": resident_set,
+        "residency_not_reported": [str(x) for x in m.get("residency_not_reported") or []],
+        "budget": budget,
+        "load_estimate": load,
+        "would_evict": _yes_no(m.get("would_evict")),
+        "evict": [str(x) for x in ev],
+        "evict_basis": _EVICT_BASIS.get(str(m.get("evict_basis")), NOT_RECORDED),
+    }
+    out["summary"] = _memory_sentence(c.get("deployment"), out)
+    return out
+
+
+def _memory_sentence(dep: Any, m: dict[str, Any]) -> str:
+    rs = m["resident_set"]
+    parts = [
+        f"{dep}: resident {m['resident']} ({m['residency_basis']})",
+        f"resident in {m['scope']}: " + (("none" if not rs else ", ".join(rs)) if isinstance(rs, list) else "unknown"),
+    ]
+    b = m["budget"]
+    if isinstance(b, dict):
+        parts.append(f"memory budget {b['memory_gb']} GB (margin {b['margin_gb']} GB): in use {b['in_use_gb']} GB, {b['with_choice_gb']} GB with this model ({b['this_model_gb']} GB, {b['this_model_source']})")
+    else:
+        parts.append("memory budget not configured")
+    ld = m["load_estimate"]
+    parts.append(f"estimated load {ld['ms']} ms ({ld['basis']})")
+    parts.append(f"would evict: {m['would_evict']}" + (f" ({', '.join(m['evict'])})" if m["evict"] else ""))
+    return "; ".join(parts) + "."
+
+
 def _cand_view(c: dict[str, Any], rank: int, rec: dict[str, Any] | None = None) -> dict[str, Any]:
     kind, words = evidence_kind(c.get("evidence"))
     notes = [str(n) for n in c.get("notes") or []]
@@ -416,6 +507,7 @@ def _cand_view(c: dict[str, Any], rank: int, rec: dict[str, Any] | None = None) 
         "estimates": estimates,
         "notes": [n for n in notes if not n.startswith(("latency:", "load:"))],
         **(_facts(rec, c.get("deployment")) if rec is not None else {}),
+        "memory": memory_explanation(c),
     }  # fmt: skip
     t = c.get("timing")
     if isinstance(t, dict) and t:
@@ -638,6 +730,8 @@ def explain(rec: dict[str, Any]) -> dict[str, Any]:
         "asked": asked, "chosen": chosen, "why": why, "alternatives": alternatives,
         "excluded": excluded, "remedies": [str(x) for x in rec.get("remedies") or []],
         "pinning": pinning, "locality": locality,
+        # WO 3.3: residency and the memory budget for the chosen deployment at decision time
+        "memory": chosen["memory"] if chosen is not None else NOT_RECORDED,
         "continuity": continuity, "happened": happened,
         "recorded_reasons": [str(x) for x in rec.get("reasons") or []],
         "config_hash": rec.get("config_hash"), "registry_version": rec.get("registry_version"),
