@@ -80,22 +80,23 @@ def test_unreliable_or_self_judging_runs_say_so(jfake):
         g.gw.stop()
 
 
-def test_the_judge_leaves_scoring_unchanged_and_the_harness_is_the_reviewed_wo_2_8_version():
+def test_the_judge_leaves_scoring_unchanged_and_the_harness_is_the_reviewed_wo_2_9_version():
     """The judge is an addition next to the reviewed evaluator, not a change to it: scoring.py is
     byte-identical to main 6e3c2ea1 (its sha256 at that commit), so the scoring rules are unchanged.
-    harness.py is pinned to its reviewed WO 2.8 version: the approved two-turn evaluation path for tool
+    harness.py is pinned to its reviewed WO 2.9 version: the approved two-turn evaluation path for tool
     follow-up tasks (WO 2.3), value-free scorer details for suite 2 vision (WO 2.4) and long_context tasks,
     the long_context budget table in report conditions (WO 2.5), and value-free outcome details on every
     evaluator path, including resumed records and withheld upstream error text (WO 2.5a), and the in-memory
     ``abstained`` flag on research records, false on a resumed record that lacks a boolean one, with the aggregate
     ``research_outcomes`` counts (WO 2.6), and the ``statistics`` block from ``stats.py`` beside the unchanged
     existing numbers (WO 2.7), and the calibration-selected strongest single-model baseline with paired
-    comparisons, the no-test-tuning record and the simulated config SHA-256 (WO 2.8). Any other
+    comparisons, the no-test-tuning record and the simulated config SHA-256 (WO 2.8), and the ``--suite``
+    loader with per-file suite hashes and the Markdown/HTML report writers (WO 2.9). Any other
     change to either file must update this exact full-file hash under review."""
     root = Path(ev.__file__).parent
     want = {
         "scoring.py": "a06604e8236096899d6d45e164427592aa31d07737f51de8da7ae8d7ce000073",
-        "harness.py": "798d7db5bd2bfe51d38afb12c3864e94c6bc6092b173ba2b9e27cf7c541a7ab7",
+        "harness.py": "e1e14367274d73408385f2971c70624db4b50dba6c409910fc0f363743733518",
     }
     for name, sha in want.items():
         assert hashlib.sha256((root / name).read_bytes()).hexdigest() == sha, name

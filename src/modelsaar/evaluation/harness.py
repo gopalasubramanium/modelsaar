@@ -65,6 +65,37 @@ def dataset_revision(tasks: list[dict[str, Any]], path: Path | None = None) -> d
     return {"tasks_file": str(p), "tasks_file_sha256": file_sha, "tasks_run_sha256": hashlib.sha256(canon.encode("utf-8")).hexdigest()}
 
 
+# Named task suites for ``modelsaar eval --suite``: the files under fixtures/, loaded in this order.
+SUITES: dict[str, tuple[str, ...]] = {
+    "suite2": tuple(f"suite2-{s}.jsonl" for s in ("general_chat", "strict_json", "coding_with_tools", "vision", "long_context", "research")),
+}
+SUITE_FILES_SHA256_METHOD = "SHA-256 (full hex) of the suite's task files' bytes concatenated in the listed order"
+
+
+def load_suite(name: str, limit: int = 0) -> list[dict[str, Any]]:
+    """Every task of the named suite, file by file in :data:`SUITES` order; ``limit`` keeps the first tasks."""
+    if name not in SUITES:
+        raise SystemExit(f"unknown suite {name!r}; known suites: {', '.join(sorted(SUITES))}")
+    tasks: list[dict[str, Any]] = []
+    for fname in SUITES[name]:
+        tasks += load_tasks(FIXTURES.parent / fname)
+    return tasks[:limit] if limit else tasks
+
+
+def suite_revision(name: str, tasks: list[dict[str, Any]]) -> dict[str, Any]:
+    """The suite's identity: each task file's SHA-256, one SHA-256 over all of them (``tasks_file_sha256``), and
+    the SHA-256 of the canonical JSON of the tasks actually run, as :func:`dataset_revision` computes it."""
+    files = {f: (FIXTURES.parent / f).read_bytes() for f in SUITES[name]}
+    run = dataset_revision(tasks, FIXTURES.parent / SUITES[name][0])["tasks_run_sha256"]
+    return {
+        "tasks_suite": name,
+        "tasks_files_sha256": {f: hashlib.sha256(b).hexdigest() for f, b in files.items()},
+        "tasks_file_sha256": hashlib.sha256(b"".join(files.values())).hexdigest(),
+        "tasks_file_sha256_method": SUITE_FILES_SHA256_METHOD,
+        "tasks_run_sha256": run,
+    }
+
+
 def _git_commit() -> str | None:
     try:
         p = subprocess.run(["git", "rev-parse", "HEAD"], cwd=Path(__file__).parent, capture_output=True, text=True, timeout=5)
@@ -1163,13 +1194,16 @@ def _checkpoint_path(args) -> Path | None:  # type: ignore[no-untyped-def]
 
 
 def run_eval_cli(args) -> None:  # type: ignore[no-untyped-def]
+    suite = getattr(args, "suite", None)
+    if suite and args.tasks:
+        raise SystemExit("--suite and --tasks name different task sets; give one of them")
     tasks_path = Path(args.tasks) if args.tasks else None
-    tasks = load_tasks(tasks_path, args.limit)
+    tasks = load_suite(suite, args.limit) if suite else load_tasks(tasks_path, args.limit)
     checkpoint = _checkpoint_path(args)
     resume = bool(getattr(args, "resume", False))
     if resume and not checkpoint:
         raise SystemExit("--resume needs --checkpoint PATH (or --out, whose checkpoint is <out>.records.jsonl)")
-    conditions = dataset_revision(tasks, tasks_path)
+    conditions = suite_revision(suite, tasks) if suite else dataset_revision(tasks, tasks_path)
     if args.mode == "simulated":
         rep = run_simulated(tasks, seed=args.seed, checkpoint=checkpoint, resume=resume, conditions=conditions)
     else:
@@ -1178,6 +1212,16 @@ def run_eval_cli(args) -> None:  # type: ignore[no-untyped-def]
     if args.out:
         Path(args.out).write_text(json.dumps(rep, indent=2), encoding="utf-8")
         print(f"\nreport written to {args.out}")
+    md, page = getattr(args, "report_md", None), getattr(args, "report_html", None)
+    if md or page:
+        from .report import render_html, render_markdown
+
+        if md:
+            Path(md).write_text(render_markdown(rep, tasks), encoding="utf-8", newline="\n")
+            print(f"Markdown report written to {md}")
+        if page:
+            Path(page).write_text(render_html(rep, tasks), encoding="utf-8", newline="\n")
+            print(f"HTML report written to {page}")
 
 
 SIMULATED_CONFIG_IDENTITY = (

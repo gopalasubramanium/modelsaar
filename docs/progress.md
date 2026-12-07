@@ -6,6 +6,47 @@ Compact state so another session can continue without repeating finished work.
 
 * Branch `feat/phase-2-eval`, created from the Phase 1 tip `2c7c15e` ("Document Phase 1 onboarding changes and
   record the phase"). No other branch was created or changed. Not pushed.
+* **WO 2.9 complete.** It passed independent review in attempt 1 of 3 and was committed locally on
+  feat/phase-2-eval as "Render reproducible Markdown and HTML evaluation reports". Not pushed, no remote writes.
+  Reproducible Markdown and HTML report (WO 2.9 section of `docs/work-orders/phase-2-eval.md`).
+  * New `src/modelsaar/evaluation/report.py`: `policy_selection`, `report_sections`, `render_markdown`,
+    `render_html` (inline style only; no script, asset or link). Reads only outcome fields from the records.
+  * `harness.py` (sha256 `e1e14367274d73408385f2971c70624db4b50dba6c409910fc0f363743733518`): `SUITES`,
+    `load_suite`, `suite_revision` (per-file, combined and run SHA-256s), and `run_eval_cli` handling `--suite`
+    (refused with `--tasks`), `--report-md` and `--report-html`. The text report, `evaluate` and every policy are
+    unchanged. `tests/test_judge.py` pin updated exactly (now `..._wo_2_9_version`). `cli.py`: the three flags.
+  * Determinism rule (orchestrator steering during attempt 1: choose a conservative rule, never fake timings or
+    force a policy). fixed-fast (lowest measured calib p50) was `sim/sim-small:1b` in one same-seed suite 2 run and
+    `sim/sim-code:7b` in the others, so fixed-fast and rules are always left out. fixed-strong and the strongest single
+    model are left out on a top-calibration-success tie, along with `generated_at`, latencies, overhead, paths and
+    deployment fingerprints (they hash the per-run loopback port in simulated mode). The report's "Excluded from
+    this report" section names each item with its reason. auto is kept: its ranking includes a latency cost from the
+    calib p50, but its per-task deployment, outcome and status were identical in a sample of 7 same-seed suite 2
+    runs (seed 7). Wording made precise after code review: the renderer is deterministic for a fixed report
+    projection; the exact same-seed CLI pair was byte-identical; the 7-run sample found auto stable, but timing
+    could still change it, so there is no universal fixed-seed guarantee (stated in the module, the report's
+    intro and Routing section, and `docs/evaluation.md`).
+  * Exact CLI twice (`--suite suite2 --seed 7`, outputs in `/private/tmp`): Markdown
+    `75990f0abd15ea3ae73669653a3816e9bc7ffbbadcaa455a8e7c51ec7c29635c` both runs, HTML
+    `dc59d826d4d80df5c07d47079518b59a7adb66d359374baf7641528863dfcedd` both runs; `cmp` identical. A first
+    version that listed fingerprints differed in exactly those three lines.
+  * `tests/test_eval_report.py` (7 tests): two-run byte identity, exclusions stated, self-contained HTML, canary
+    absent from Markdown/HTML/JSON/checkpoint/stdout, tie rule, renderers ignore record text, `--suite` with
+    `--tasks` refused. Collection 1374 (`site/facts.py` updated). Docs: `docs/evaluation.md` WO 2.9 section.
+  * Gates on the final tree (Claude): `ruff check src tests` passed; `gen_suite2.py --check` exit 0; focused
+    report/judge/site-claims tests 29 passed; full suite 1342 passed, 32 skipped in 459.13s; `git diff --check`
+    clean.
+  * Independent review (attempt 1 of 3, passed): renderer, CLI wiring, canary coverage, filters and final docs
+    reviewed; `ruff check src tests` passed; `gen_suite2.py --check` exit 0; focused
+    `pytest -k "eval_report or judge or site_claims"` 33 passed, 1341 deselected; exact CLI twice plus `cmp`:
+    Markdown `75990f0abd15ea3ae73669653a3816e9bc7ffbbadcaa455a8e7c51ec7c29635c` and HTML
+    `dc59d826d4d80df5c07d47079518b59a7adb66d359374baf7641528863dfcedd` in both runs (the same hashes as Claude's);
+    full suite 1342 passed, 32 skipped in 459.55s; `git diff --check` clean. Both full runs were on the final code
+    and tests.
+  * Limitations kept: byte identity is evidence for these same-seed runs, not a universal guarantee (auto's
+    ranking has a calib-p50 latency term; stable in the 7-run sample only); the hashes hold for this tree only (the
+    report states `git_commit`); fixed-fast, rules and tie-decided baselines are not in the Markdown/HTML reports.
+  * NOT RUN: a live suite 2 run, the site build/check (`markdown` absent).
 * **WO 2.8 complete.** It passed independent review in attempt 1 of 3 and was committed locally on
   feat/phase-2-eval as "Compare auto with the strongest single-model baseline". Not pushed, no remote writes.
   Strongest single-model baseline and paired comparison (WO 2.8 section of `docs/work-orders/phase-2-eval.md`).

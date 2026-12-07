@@ -1187,6 +1187,7 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("eval", help="run the evaluation harness")
     s.add_argument("--mode", choices=["simulated", "live"], default="simulated")
     s.add_argument("--tasks", help="JSONL task file (default: built-in synthetic fixtures)")
+    s.add_argument("--suite", choices=["suite2"], help="run a built-in task suite (all six suite2 files); not with --tasks")
     s.add_argument("--out", help="write the JSON report here")
     s.add_argument("--limit", type=int, default=0)
     s.add_argument("--seed", type=int, default=7)
@@ -1200,6 +1201,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--checkpoint", help="per-task record file (JSONL) for resumable runs; default <out>.records.jsonl when --out is given")
     s.add_argument("--resume", action="store_true", help="skip tasks already recorded in the checkpoint file")
     s.add_argument("--allow-concurrent", action="store_true", help="live mode: run even if a gateway/other process listens on the configured port")
+    s.add_argument("--report-md", metavar="PATH", help="also write a reproducible Markdown report (task ids and scores only; no timings)")
+    s.add_argument("--report-html", metavar="PATH", help="also write a reproducible, self-contained HTML report (no scripts or external assets)")
     s.set_defaults(fn=cmd_eval)
 
     s = sub.add_parser("sandbox", help="verify that model-written code can only run isolated on this host (used by eval code tasks)")

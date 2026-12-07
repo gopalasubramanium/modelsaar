@@ -364,6 +364,95 @@ simulated_config_sha256: 6a2f15d4203a1e5827613df9d8a1064b79478a11082b4657ba164e7
   SHA-256 is the routing hash before and after the test split and is the same across runs; the hash covers the
   config and fake models but not ports or paths.
 
+## Reproducible Markdown and HTML report (WO 2.9)
+
+```
+modelsaar eval --mode simulated --suite suite2 --seed 7 --report-md /private/tmp/r1.md --report-html /private/tmp/r1.html
+```
+
+* `--suite suite2` runs all six suite 2 files in this order: general_chat, strict_json, coding_with_tools, vision,
+  long_context, research (360 tasks). It cannot be combined with `--tasks`. The conditions record `tasks_suite`,
+  each file's SHA-256 (`tasks_files_sha256`), one SHA-256 over the six files' bytes in that order
+  (`tasks_file_sha256`, with its method) and the SHA-256 of the tasks actually run (`tasks_run_sha256`).
+* `--report-md PATH` and `--report-html PATH` write the report in addition to the unchanged text report (and the
+  JSON report with `--out`). Nothing is published; the files are written only where you point them.
+
+**What is deterministic, and what is only observed.** The renderers are deterministic: they are pure functions of a
+fixed projection of the JSON report (no clock, no randomness), so the same projection gives the same bytes. Whether
+two runs give the same projection is not enforced. The projection leaves out every value known to vary between runs
+or machines, and the report's last section, "Excluded from this report", names each one and why:
+
+* **fixed-fast** is the deployment with the lowest measured calibration p50, so it can differ between runs
+  (observed: `sim/sim-small:1b` in one same-seed suite 2 run, `sim/sim-code:7b` in others). **rules** sends some
+  categories to fixed-fast. Both are left out of every table, with the `auto vs fixed-fast` comparison.
+* **fixed-strong** (p50 tie-break) and **the strongest single model** (p95 tie-break) are shown only when the top
+  calibration success is held by one deployment; on a tie a measured latency decides them and they are left out.
+* **Wall-clock values:** `generated_at`, p50/p95 latency and routing overhead.
+* **Machine-specific values:** the checkpoint and task-file paths (the files are identified by their SHA-256), and
+  the deployment fingerprints, which hash the serving endpoint. In simulated mode that endpoint is a loopback port
+  chosen per run; `simulated_config_sha256` identifies the config with that port normalised.
+
+All of these stay in the JSON report (`--out`); the excluded policies and the latency figures also stay in the text
+report. The evaluator's semantics are unchanged: fixed-fast is still chosen by measured latency, and no timing is
+fixed or faked.
+
+**auto** is included, with a caveat. Its ranking includes a latency cost from the measured calibration p50 (a
+quality-weighted score), so run timing could still change auto's choices. Nothing forces them. In a sample of seven
+same-seed (seed 7) simulated suite 2 runs measured for this work order, auto's per-task deployments, outcomes and
+statuses were identical, as were the test and calib sweeps, the task-label accuracy and the routing mistakes. That
+is a sample, not a guarantee: there is no universal fixed-seed byte-identity guarantee. The report states the caveat
+in its Routing section. The exact CLI pair below was byte-identical, and the strict two-run equality test passed on
+the final tree; either would fail if a run's timing changed auto.
+
+**Content: task ids and scores only.** Per-task scores are `1`, `0` or `skipped`, by task id and stratum, for auto,
+the strongest single model and fixed-strong (when shown). The renderers read only outcome fields from the records:
+no prompt, completion, expected value, scorer detail or error text. The HTML is one document with an inline style
+sheet; it has no script, external asset or link.
+
+**Evidence (simulated, seed 7, source `feat/phase-2-eval` with this change, uncommitted at the time).** The exact
+command above, run twice into `/private/tmp/r1.*` and `/private/tmp/r2.*` (`shasum -a 256`):
+
+```
+75990f0abd15ea3ae73669653a3816e9bc7ffbbadcaa455a8e7c51ec7c29635c  /private/tmp/r1.md
+75990f0abd15ea3ae73669653a3816e9bc7ffbbadcaa455a8e7c51ec7c29635c  /private/tmp/r2.md
+dc59d826d4d80df5c07d47079518b59a7adb66d359374baf7641528863dfcedd  /private/tmp/r1.html
+dc59d826d4d80df5c07d47079518b59a7adb66d359374baf7641528863dfcedd  /private/tmp/r2.html
+```
+
+These hashes hold for this tree only: the report states `git_commit`, so the same command on another commit gives
+other bytes. The first version of the report listed deployment fingerprints and the two runs differed in exactly
+those three lines; that is why they are excluded. Excerpt (Results, test split):
+
+```
+| policy | success | 95% CI | scored | skipped | completion | violations |
+|---|---|---|---|---|---|---|
+| auto (live routing) | 0.059 | [0.032, 0.105] | 170 | 10 | 0.956 | 8 |
+| strongest single model (calibrated) | 0.059 | [0.032, 0.105] | 170 | 10 | 0.767 | 42 |
+| fixed-strong (calibrated) | 0.059 | [0.032, 0.105] | 170 | 10 | 0.767 | 42 |
+| random (diagnostic) | 0.018 | [0.006, 0.051] | 170 | 10 | 0.811 | 34 |
+| oracle (offline upper bound, not available at runtime) | 0.059 | [0.032, 0.105] | 170 | 10 | 1.000 | 0 |
+```
+
+Simulated: fake backends with scripted correctness. These numbers check the harness and routing mechanics, not
+model quality. The 10 skipped tasks are suite 2 `code_exec` tasks, skipped because no sandbox backend exists on this
+host. A live suite 2 run (GX10) is NOT RUN.
+
+**Tests** (`tests/test_eval_report.py`, 7 tests):
+
+* two real same-seed suite 2 runs through `run_eval_cli` give equal Markdown and HTML SHA-256s; the body holds every
+  suite file hash, the combined and run hashes, the simulated config hash and a score row for every test task, and
+  no timestamp;
+* the exclusions are named in the body and absent from every table above them;
+* the HTML has no script, `http:`/`https:`, `src=`, `href=`, `url(`, `@import`, `<link`, `<iframe`, `<img` or
+  inline event handler;
+* a unique canary planted in a calib and a test task prompt is absent from the Markdown, the HTML, the JSON report,
+  the checkpoint records and the printed output;
+* the exclusion rule on a calibration tie; the renderers ignore record and condition text; `--suite` with `--tasks`
+  is refused.
+
+Generated files go to a fresh directory under `/private/tmp` (the platform temp directory where that does not
+exist) and are removed afterwards.
+
 ## Reporting rules
 
 * Report per-category results with uncertainty; never a single universal "% better".
