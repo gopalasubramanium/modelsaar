@@ -168,7 +168,9 @@ models); live on the GX10 (owner's check, 2026-12-05): a stored fact recalled in
 
 Authentication accepts `x-api-key: <ModelSaar key>` or `Authorization: Bearer`; `anthropic-version` is
 accepted and ignored. Errors use Anthropic's envelope (`{"type": "error", "error": {...}}`) and keep the
-gateway's `code` and `modelsaar` diagnostics.
+gateway's `code` and `modelsaar` diagnostics. Every `400` refusal of something the gateway does not translate
+names what to change in `error.modelsaar.remedies` (since WO 3.5; for example "omit `thinking` or send
+{"type": "disabled"}"); a malformed request is typed but carries a remedy only where one is spelled out.
 
 | request | disposition |
 |---|---|

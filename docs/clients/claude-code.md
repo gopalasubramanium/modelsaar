@@ -92,10 +92,41 @@ The same rules as the other targets:
 * Re-applying is idempotent: "already up to date (idempotent)", with no backup.
 * `--dry-run` prints the proposed file (key masked) and writes nothing.
 
-## What to expect from Claude Code traffic (not verified here)
+## Claude Code-shaped traffic (WO 3.5, fixture tests)
 
-* ModelSaar's Messages endpoint refuses `thinking` budgets, `top_k`, server tools and documents with `400`. It
-  answers `POST /v1/messages/count_tokens` with `501`, an endpoint Claude Code's gateway page calls optional.
-  <!-- claim: A17 --> Whether a real Claude Code release sends any of these on a normal turn is NOT RUN. That is
-  work order 3.5's subject (protocol tests for Claude Code traffic). <!-- claim: E03 -->
-* No Claude Code plugin is provided, and the Anthropic translation is unchanged by this target.
+`tests/test_protocol_translations.py` (`-k claude_code`) sends requests shaped like what Claude Code's gateway page
+<https://code.claude.com/docs/en/llm-gateway-protocol> (read 2026-12-08) says it sends, to the fixture backend. A
+real Claude Code session is NOT RUN. <!-- claim: E03 --> What the fixture tests show:
+
+* **Served:** block-form `system` with `cache_control` (recorded as advisory), several custom tools,
+  `tool_choice` `auto` and `none`, `metadata.user_id`, streamed turns with the full event sequence through
+  `message_stop`, base64 image blocks (only a vision deployment qualifies), `thinking: {"type": "disabled"}`.
+* **Pinned tool follow-up:** a streamed turn returns two `tool_use` blocks. The turn that carries their
+  `tool_result` blocks stays on the deployment that issued them, with `failover_allowed=false` and
+  `pin_reason` `tool_round_trip`. When that deployment fails with HTTP 500, the answer is `502` and no other model
+  is asked; an ordinary turn at the same moment fails over. Once the deployment answers again, the follow-up is
+  served there.
+* **Refused before any model is asked, each with a typed error and a remedy in `error.modelsaar.remedies`:**
+  - `thinking: {"type": "adaptive"}` and `{"type": "enabled", "budget_tokens": N}`;
+  - `output_config`, `context_management`, tool `strict` and `defer_loading`, server tools, `top_k`;
+  - `role: "system"` entries in `messages`, documents, images inside a tool result, file-id images, citations,
+    unknown fields.
+
+  `tool_choice` `any` or a named tool is refused on the Ollama path rather than weakened.
+* **422, not dropped:** replayed assistant `thinking` blocks need reasoning continuation. Where no deployment has
+  it verified, the turn is refused with blockers and remedies.
+* **Token counting:** `POST /v1/messages/count_tokens` keeps its typed `501 unsupported_protocol` and reaches no
+  model. Claude Code's page calls this endpoint optional and says Claude Code then estimates from characters; how a
+  real Claude Code reacts to a `501` is NOT RUN. <!-- claim: A17 --> <!-- claim: E03 -->
+* **Nothing logged:** a canary in every request reaches no decision record and no log line.
+
+**Finding (documentation evidence, not a run).** Claude Code's gateway page says it sends
+`thinking: {"type": "adaptive"}` for model ids it does not recognise. ModelSaar alias names are such ids, and
+ModelSaar refuses that field. The page also says that after a `400` naming the thinking type, Claude Code retries
+once with the other type, which is refused too. So a real Claude Code turn through ModelSaar may be refused unless
+thinking is off on the client side. The page names a switch (`CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING=1`) only for
+specific Anthropic models. Whether any Claude Code setting avoids it for an alias, and whether Claude Code then
+works, is NOT RUN. <!-- claim: E03 -->
+
+No Claude Code plugin is provided, and the Anthropic translation is unchanged by WO 3.4. WO 3.5 adds only the
+remedies on refusals.

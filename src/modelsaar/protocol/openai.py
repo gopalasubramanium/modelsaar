@@ -83,15 +83,21 @@ SESSION_ID_MAX_LEN = 256
 
 
 class ProtocolError(Exception):
-    def __init__(self, message: str, status: int = 400, code: str = "invalid_request_error", param: str | None = None):
+    def __init__(self, message: str, status: int = 400, code: str = "invalid_request_error", param: str | None = None, remedies: list[str] | None = None):
         super().__init__(message)
         self.message = message
         self.status = status
         self.code = code
         self.param = param
+        # What the client can change to be served (WO 3.5). Only refusals that name one carry it, as
+        # error.modelsaar.remedies; every other error body is unchanged.
+        self.remedies = list(remedies or [])
 
     def body(self) -> dict[str, Any]:
-        return {"error": {"message": self.message, "type": self.code, "param": self.param, "code": self.code}}
+        err: dict[str, Any] = {"message": self.message, "type": self.code, "param": self.param, "code": self.code}
+        if self.remedies:
+            err["modelsaar"] = {"remedies": self.remedies}
+        return {"error": err}
 
 
 class ToolFunction(BaseModel):

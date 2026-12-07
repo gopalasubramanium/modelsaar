@@ -2,7 +2,100 @@
 
 Compact state so another session can continue without repeating finished work.
 
-## State (2026-12-08, Phase 3: WO 3.4 passed independent review, awaiting local commit)
+## State (2026-12-08, Phase 3: WO 3.5 passed independent review, awaiting local commit)
+
+* Branch `feat/phase-3-vram-clients` at `3506c6b` (WO 3.4, "Add a Claude Code target to client-config", parent
+  `2b7f422`; independently validated). Not pushed. The eight untracked `.DS_Store` files are untouched; no user
+  settings file was read or written.
+* **WO 3.5 passed independent review in attempt 1 of 3, and awaits its local commit.** Independent results on the
+  exact reviewed tree:
+  * `ruff check src tests` passed; `git diff --check` clean.
+  * `PYTHONPATH=src pytest -rs -p no:cacheprovider tests/test_protocol_translations.py`: 61 passed.
+  * Claim registry: 441 entries, 0 errors.
+  * Full pytest: 1440 passed, 32 skipped in 487.48s.
+  * SHA-256 of `git diff` before and after the full run:
+    `3031e7003f2d8288ed91183a6eab18643fd6fb02f597afa63ccaef73bd913e19`, unchanged.
+
+  The reviewer's first launch, in a restricted process, failed before any test ran because binding a local loopback
+  port was denied. The same protocol command then passed with local test-network access. That launch is not a test
+  failure.
+* **Orchestrator decision:** keep refusing `thinking: {"type": "adaptive"}` with the typed 400 and its remedy (no
+  translation change). The documented Claude Code alias compatibility risk (the finding below) stays open; a real
+  Claude Code session is NOT RUN. `count_tokens` stays the existing typed 501; real client behaviour is NOT RUN.
+  There was no GX10 or live hardware run and no site build. After the review only `PLAN.md` and this file were
+  edited, to record it. The record below is the attempt as reviewed.
+* **WO 3.5 (Anthropic Messages protocol tests for Claude Code traffic).** Evidence and decisions:
+  * Source: <https://code.claude.com/docs/en/llm-gateway-protocol>, read 2026-12-08. It says token counting is
+    optional ("falls back to a character-based estimate"), that Claude Code sends `thinking: {"type": "adaptive"}` for
+    unrecognised model ids, and that it may send `output_config`, `context_management`, `cache_control`, tool
+    `strict`/`defer_loading` and `role: "system"` entries. On a `400` naming the thinking type, Claude Code retries
+    once with the other type.
+  * `count_tokens`: kept as the existing typed `501 unsupported_protocol` (claim A17), not implemented. The docs call
+    the endpoint optional, and an estimate here would be a ModelSaar guess presented as the model's count. How a real
+    Claude Code reacts to the `501` is NOT RUN.
+  * Refusals: every `400` refusal of something the gateway does not translate now carries
+    `error.modelsaar.remedies` (`ProtocolError(remedies=…)`, `anthropic._bad`, with explicit remedies at each refusal
+    and a default "remove `<param>`"). Which requests are accepted or refused is unchanged. Error bodies without a
+    remedy are byte-identical (unit-tested). This answers the order's "typed error with a remedy" for Messages
+    refusals.
+  * Not changed: `thinking: {"type": "adaptive"}` is still refused (with a remedy). Accepting it as "the deployment
+    decides its own reasoning" is a translation change for the orchestrator to decide, not made here.
+  * **Finding (documentation, not a run):** because ModelSaar aliases are unrecognised model ids to Claude Code, a
+    real Claude Code turn may be refused unless client-side thinking is off. The only switch the page names applies to
+    specific Anthropic models. NOT RUN. Recorded in `docs/clients/claude-code.md`.
+* Pinned-turn evidence (`test_messages_claude_code_streamed_tool_use_then_tool_result_stays_pinned_with_no_failover`):
+  * A streamed turn with three tools returns two `tool_use` blocks from `ollama/small:1b`, with the full event
+    sequence through `message_stop`.
+  * That model is then set to answer HTTP 500. An ordinary turn fails over (control: `failover[0]` names it, and
+    another deployment answers).
+  * The streamed `tool_result` follow-up gets `502` (Anthropic envelope, `api_error`, `upstream_error`), and the
+    fixture saw exactly one request, to `small:1b`. The decision has `failover_allowed: false`, `pin_reason:
+    tool_round_trip`, `affinity.tool_round_trip` set to the issuing deployment, and only that deployment's own
+    failure in `failover`.
+  * After recovery, the same follow-up is served there, streamed.
+* Tests: 22 new cases (10 test functions) appended to `tests/test_protocol_translations.py`, selected by
+  `-k "claude_code or remedies_unit"`:
+  * system blocks and three tools (translation exact; the backend gets the system role and the tools);
+  * `tool_choice` `auto` with parallel disabled (the Ollama adapter's documented not-forwarded note is recorded),
+    `none` (tools withheld, recorded), and `any` or a named tool (refused, not weakened);
+  * the pinned streamed tool follow-up with the injected 500;
+  * image blocks (vision-only routing, exact translation, refusals for images in tool results and file-id images);
+  * `thinking` `adaptive` and `enabled` (typed `400` with a remedy);
+  * `thinking` `disabled` served; replayed thinking history gets `422` with continuation blockers and remedies;
+  * 12 unsupported-field cases, each a typed `400` with an exact remedy and nothing dispatched;
+  * `count_tokens` (`501`, nothing dispatched);
+  * no canary prompt text in any log record or decision;
+  * a remedies unit test, including byte-identical bodies without a remedy.
+
+  No existing test was changed.
+* Mutation checks (120 s timeout per mutation, byte-for-byte backup restored, working diff SHA identical before and
+  after): all 9 caught. They were: a tool round trip allowing failover, remedies omitted from the body, adaptive
+  thinking silently accepted, `output_config`/`context_management` accepted, no default remedy (missed by the first
+  run; explicit remedies for citations and metadata plus a unit test were added), citations silently dropped, tool
+  `strict` accepted, later system blocks dropped, and an image silently dropped.
+* Docs:
+  * `docs/protocols.md`: one sentence on `error.modelsaar.remedies`.
+  * `docs/clients/claude-code.md`: the fixture-verified Claude Code-shaped behaviour, the pinned-turn result, the
+    `count_tokens` decision and the adaptive-thinking finding, all with NOT RUN labels.
+
+  No claim registry entry changed.
+* Collection 1450 to 1472 (+22); `site/facts.py` `TEST_COUNTS.total` 1472.
+* Evidence (Claude, attempt 1): on the tree whose `git diff` SHA-256 is
+  `f0e92b4828b4c278b841263f15c624513e541caafcf99aa808fc748a39e86f3d` (no new untracked files):
+  * `$V/bin/ruff check src tests`: All checks passed. `git diff --check`: clean, after whitespace-only blank
+    lines in the two docs were fixed.
+  * `$V/bin/pytest -rs tests/test_protocol_translations.py`: 61 passed in 24.88s (39 existing + 22 new).
+  * Focused `-k "claude_code or remedies_unit"`: 22 passed, 39 deselected in 8.58s.
+  * Neighbour tests (`test_claim_coverage.py`, `test_site_claims.py`, `test_acceptance.py`,
+    `test_hardening_2026_10_11.py`, `test_conversations.py`, `test_hosted_tools.py`): 149 passed in 86.69s;
+    registry validator 441 entries, 0 errors (no claim changed); collection 1472.
+  * Full suite `$V/bin/pytest -rs`: 1440 passed, 32 skipped in 485.35s (the 32 baseline skips), the SHA-256
+    identical before and after the run. Only this file was edited afterwards, to record these numbers; no test
+    reads it.
+* NOT RUN: a real Claude Code session (the adaptive-thinking finding is from documentation only); live hardware (no
+  GX10); the site build/check (`markdown` unavailable).
+
+## State (2026-12-08, Phase 3: WO 3.4 passed independent review, committed as `3506c6b`)
 
 * Branch `feat/phase-3-vram-clients` at `2b7f422` (WO 3.3, "Explain residency and memory budget in each decision",
   parent `8325989`; independently validated). Not pushed. The eight untracked `.DS_Store` files are untouched.
