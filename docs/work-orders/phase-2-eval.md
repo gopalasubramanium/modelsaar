@@ -298,6 +298,95 @@ Each order is limited to three attempts.
   6. Never delete, skip or weaken tests or assertions.
   7. One feature branch per phase; small imperative commits only after independent validation; no remote writes or pushes.
 
+### WO 2.5a: Value-free evaluator outcome details (invariant 1 remediation)
+
+Inserted by the orchestrator after the WO 2.6 audit (finding D7), to run and commit **before** WO 2.6. It is
+its own atomic order with its own three-attempt limit and commit; it is not folded into WO 2.6.
+
+* **Read first:**
+  * `evaluation/harness.py` (`run_one`, `_follow_up`, `_resumable`, `_finish`, `summarize`, the oracle in
+    `evaluate`, `run_eval_cli`, `_tool_detail`, `_final_detail`, `_vision_detail`, `_ANSWER_ONLY_STRATA`)
+  * `evaluation/scoring.py` (every scorer's detail string; read only, not changed)
+  * `evaluation/judge.py` (records hold booleans only; no change expected)
+  * `server.py` upstream-error relay and `adapters/base.py` `_post_json` (backend error text up to 500 chars)
+  * `docs/evaluation.md` (checkpoint wording), `docs/evaluation-suite2.md` (records sections)
+  * frozen `tests/independent_review_2026_10_11/test_evaluator_remaining_contracts.py` and
+    `tests/independent_review_2026_10_12/test_checkpoint_closure.py` (pins `checkpoint_format == 2`)
+* **Problem (audit, read-only, recorded before authoring):** `score()` returns a detail string that can quote
+  the expected value and parts of the model's reply. The harness stores it verbatim as the record's `detail`
+  except for suite 2 tool tasks and the `vision` and `long_context` strata. A record's `detail` reaches the
+  checkpoint JSONL (`_finish`), `report["records"]` (written by `--out`), the oracle entry, and, for skipped
+  tasks, `summarize`'s `skip_reasons` and the printed report.
+  * Confirmed raw paths:
+    * `general_chat` (60 tasks): `contains` / `contains_any` details name the expected value(s);
+      `number` details give the reply's last number and the expected one.
+    * `strict_json` (60): `json_schema` failures give `field k=<reply value> != <expected value>`.
+    * `coding_with_tools` `code_exec` (20, no tools, so `_value_free` is false): failures quote up to 200
+      characters of captured output, the expected output, up to 300 characters of stderr, and runner error
+      text naming identifiers from the model's code.
+    * the legacy `tasks.jsonl` path (all 47 tasks, every scorer), including `tool_call` success details that
+      list argument names and expected argument substrings.
+  * Possible path, not observed in a fixture: for a non-200 answer the harness stores
+    `HTTP <status>: <code>: <message[:160]>`. For `upstream_*` codes the message is the backend's own error
+    text, relayed after secret redaction only, so it could quote the request.
+  * Already value-free (no change): suite 2 tool tasks (both turns), `vision`, `long_context`, the
+    `nonempty` scorer, transport errors, the turn-2 `moved` detail (deployment ids), skipped `code_exec`
+    reasons (sandbox availability), the judge's records (booleans), the stderr progress lines (ids only).
+* **Objective:** store only value-free outcome details on every evaluator path, with scoring unchanged.
+  * One mapping in the harness turns `(task, ok, raw detail)` into a value-free detail; `run_one`, both turns
+    of `_follow_up`, and records reused by `--resume` go through it. The existing value-free strings stay
+    byte-identical: `answer: correct|incorrect` (vision, long_context), `tool call <name>: <reason>` (suite 2
+    tool tasks) and the two-turn final-turn detail `final answer: correct|incorrect` (WO 2.3).
+  * Proposed vocabulary (exact, finalised in review): `contains`, `contains_any`, `number` →
+    `answer: correct|incorrect`; `json_schema` → `json: correct`, `json: not JSON`, `json: schema mismatch`,
+    `json: a checked field differs`; `tool_call` → the existing `_tool_detail` for every task; `code_exec` →
+    `[<backend>] passed` or `[<backend>] failed: <fixed classes>` (exit code number, no result record, model code
+    did not run, harness did not complete, output differs), never output, stderr or runner error text;
+    `skipped: ...`, `nonempty`, `empty`, `malformed response` and `unknown scorer` stay as they are.
+  * Non-200: gateway-generated codes keep their message (it names locations, blockers and remedies, not
+    request values); `upstream_*` codes keep status and code and replace the message with a fixed
+    "upstream message withheld".
+  * Resume: `checkpoint_format` stays 2 (a frozen test pins it). A reused record's `detail` passes through the
+    same mapping before it enters the run's records and report. Checkpoint lines already on disk are not
+    rewritten.
+* **Non-goals:**
+  * changing `score()`, `SCORER_VERSION`, task fixtures, `tasks.jsonl` or the generator;
+  * changing gateway logging, decision records or error bodies;
+  * rewriting published artefacts under `docs/live-runs/` (the phase constraint keeps them unchanged; they
+    contain raw details from before this order, which the docs will say).
+* **Acceptance criteria:**
+  * For every scorer and both turn kinds, a regression test sends replies carrying unique sentinel text and
+    asserts that no sentinel, expected value, prompt text, tool result or captured output reaches the record,
+    the checkpoint line, `report["records"]`, `skip_reasons`, the rendered report or stderr.
+  * The tests cover the legacy `tasks.jsonl` path and every existing suite 2 stratum, `code_exec` with a stub
+    runner, an `upstream_error` reply carrying a sentinel, and a resumed raw record.
+  * `ok`, the success rates and every denominator are unchanged; `scoring.py` and `SCORER_VERSION` keep their
+    pins.
+  * Exact pin updates only: the harness hash in `tests/test_judge.py`, and any assertion on a now-withheld
+    raw detail (exact value; never removed or loosened).
+  * `docs/evaluation.md`, `docs/evaluation-suite2.md` and `docs/verification-report.md` (the sentence about
+    record contents) say what records hold and that older checkpoints and published runs hold raw details.
+* **Allowed files:** `src/modelsaar/evaluation/harness.py`; a new `tests/test_eval_record_privacy.py`;
+  exact-value updates in `tests/test_judge.py`, `tests/test_evaluation.py` and the `tests/test_suite2_*.py`
+  files where a record detail is asserted; `docs/evaluation.md`, `docs/evaluation-suite2.md`,
+  `docs/verification-report.md` (that sentence only); this section; `docs/progress.md`; `PLAN.md`; the
+  `site/facts.py` test count. Frozen `tests/independent_review_*` are not edited.
+* **Commands:** `$V/bin/ruff check src tests`; `$V/bin/pytest -rs tests/test_eval_record_privacy.py`; the
+  evaluation, judge and suite 2 tests; `$V/bin/python scripts/gen_suite2.py --check`; collection against the
+  site count; `git diff --check`; the standard gate.
+* **Evidence:** the path table above with before and after details; test output; the unchanged fixture,
+  `scoring.py` and `SCORER_VERSION` pins.
+* **Commit gate:** one commit after independent validation. Subject:
+  `Keep evaluator outcome details free of task and answer text`.
+* **Invariants:**
+  1. Logs, decisions and exports contain no prompt or completion text by default.
+  2. Capabilities are `supported`/`unsupported`/`unknown`; `unknown` never qualifies; unserviceable requests return HTTP 422 with blockers and remedies; images, tools and schemas are never silently dropped.
+  3. Tool follow-up turns stay pinned to the originating deployment with `failover_allowed=false`.
+  4. Core dependencies stay lean; heavy PII, cloud and tray dependencies are optional extras.
+  5. Every site or docs claim is backed by passing fixture or live evidence, or labelled **NOT RUN**.
+  6. Never delete, skip or weaken tests or assertions.
+  7. One feature branch per phase; small imperative commits only after independent validation; no remote writes or pushes.
+
 ### WO 2.6: `research` tasks (offline source snapshots)
 
 * **Read first:**
@@ -310,12 +399,38 @@ Each order is limited to three attempts.
   * Each task asks a question with a gold answer and a required source id.
   * The scorer checks both the answer and the cited source id.
   * Include unanswerable cases whose gold answer is an abstention.
+* **Scope decisions (orchestrator, after the read-only audit; recorded before authoring):** WO 2.6 starts
+  only after WO 2.5a is committed, and then uses its value-free detail mapping.
+  * D1 Scorer: the existing `json_schema` scorer with exact `checks` on `answer` and `source_id`; no new
+    scorer, no `SCORER_VERSION` change. The research row of the strata table in `docs/evaluation-suite2.md`
+    gains `json_schema`.
+  * D2 Request: the prompt asks for the JSON object; no `response_format`, so no `json_schema` capability is
+    required to route the tasks.
+  * D3 Category: `rag`, with wording that avoids research-intent phrases (proven with `research_intent`).
+  * D4 Abstention: 60 tasks, 48 answerable and 12 unanswerable (two per family, six per split); the fixed gold
+    pair `{"answer": "UNANSWERABLE", "source_id": "NONE"}`; a top-level boolean `answerable` on every research
+    task, checked by the schema validator. Every research record carries a required boolean `abstained`
+    (clarification 1, orchestrator review): computed in memory only, true exactly when the reply parses as a
+    JSON object equal to the abstention pair (`answer` `UNANSWERABLE`, `source_id` `NONE`), false otherwise
+    (including a reply that is not JSON or not a 200). No answer text is stored.
+  * D5 Reporting: every task stays in the overall totals; a `research_outcomes` report block gives answerable
+    and unanswerable results with separate denominators. Alongside accuracy it gives, with explicit
+    denominators, the false-abstention count and rate over answerable tasks (abstained when an answer was
+    there) and the correct-abstention count and rate over unanswerable tasks.
+  * D6 Harness: value-free research details (through WO 2.5a's mapping) and the `research_outcomes` block,
+    with tests and an exact harness pin update.
+  * Passages are in the request. No-network acceptance (clarification 2, orchestrator review), deterministic
+    and all-local: all 60 fixtures run through a test gateway and the fake backend while socket connections
+    are guarded; the guard fails before any non-loopback connection is made; only the expected loopback
+    gateway and fake-backend ports are contacted; the fake backend saw every request; no task has tools or a
+    URL; hosted tools are off; and a reserved external address (TEST-NET, 192.0.2.1) as a negative control is
+    refused by the guard before any traffic.
 * **Non-goals:**
   * live web search
   * R1 receipts
   * claim-level adjudication
 * **Acceptance criteria:**
-  * No network access: a test asserts the fixture transport is used.
+  * No network access: a test asserts the fixture transport is used (as expanded by clarification 2 above).
   * Abstention tasks are scored separately and reported with their own denominator.
 * **Commands:**
   * `$V/bin/python scripts/gen_suite2.py --check`

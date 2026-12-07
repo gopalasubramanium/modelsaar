@@ -6,6 +6,48 @@ Compact state so another session can continue without repeating finished work.
 
 * Branch `feat/phase-2-eval`, created from the Phase 1 tip `2c7c15e` ("Document Phase 1 onboarding changes and
   record the phase"). No other branch was created or changed. Not pushed.
+* **WO 2.5a complete.** It passed independent review in attempt 1 of 3 and was committed locally on
+  feat/phase-2-eval as "Keep evaluator outcome details free of task and answer text". Not pushed, no remote
+  writes.
+  Value-free evaluator outcome details (invariant 1 remediation, inserted by the orchestrator after the WO 2.6
+  audit; its own order and commit, before WO 2.6). Scope and audit: the WO 2.5a section of
+  `docs/work-orders/phase-2-eval.md`. The two WO 2.6 clarifications (required `abstained` boolean with
+  false/correct-abstention counts; the expanded no-network criterion) are recorded there; WO 2.6 is not started.
+  * Confirmed raw paths before the fix: `general_chat` (contains, contains_any, number), `strict_json`
+    (json_schema field values), `coding_with_tools` `code_exec` (captured output, stderr, runner errors), and
+    every legacy `tasks.jsonl` scorer; possible path: relayed `upstream_*` error text in non-200 details.
+  * `harness.py` (sha256 `57737e408a346fd76f2882c5b68fa1b59b39b3d1d0f33e64df25bb86e5bbea54`): one mapping
+    (`value_free_detail`, `_record_detail`) applied to single requests, both turns of a two-turn task, and
+    records reused by `--resume` (`_resumed_detail`); `_http_detail` withholds `upstream_*` message text. Existing
+    value-free strings are byte-identical: `answer: correct|incorrect` (vision, long_context),
+    `tool call <name>: <reason>` (suite 2 tool tasks) and the two-turn `final answer: correct|incorrect`
+    (WO 2.3). `checkpoint_format` stays 2 (a frozen test pins it); checkpoint files already on disk are not
+    rewritten.
+  * Unchanged: `scoring.py` (sha256 `a06604e8…0073`), `SCORER_VERSION`, `tasks.jsonl`, the five suite 2 fixtures
+    (generator `--check` exit 0, same hashes), the generator, gateway logging and decision records,
+    `docs/live-runs/` (their record details remain raw; the docs say so).
+  * `tests/test_eval_record_privacy.py` (10 tests; `httpx.MockTransport` and a stub sandbox, nothing listens or
+    connects): `evaluate` over all 47 legacy tasks and two calib and two test tasks per suite 2 stratum, scorer
+    and turn kind, in four reply modes (right, wrong, near, upstream) with sentinel words. Every record detail
+    fully matches the vocabulary; no sentinel, prompt opening, tool result, expected text or expected output in
+    the checkpoint, report JSON, rendered report, stdout or stderr. A raw-detail comparison run gives identical
+    `ok` values and summaries. Also: skipped code tasks, a resumed raw record (no request sent, file not
+    rewritten), idempotence and the gateway/upstream message rule. Mutation checks: disabling the mapping, the
+    upstream rule or the resume mapping each makes the tests fail (5, 2 and 1 failures).
+  * `tests/test_judge.py`: harness pin updated exactly and the pin test renamed and redocumented for WO 2.5a;
+    the scoring pin is unchanged.
+  * Docs: `docs/evaluation.md` (record vocabulary, older checkpoints, published runs), `docs/evaluation-suite2.md`
+    (records paragraph), `docs/verification-report.md` (one sentence).
+  * Gates (Claude): Ruff passed; generator `--check` exit 0; record-privacy 10 passed; evaluation and judge
+    45 passed, 6 skipped; suite 2 tests 189 passed; site claims 18 passed; frozen review tests 29 passed;
+    collection 1293 (`site/facts.py` total 1283 → 1293); `git diff --check` clean; full suite: 1261 passed, 32 skipped in 414.43s (the same 32 baseline skips).
+  * Independent review (orchestrator): one doc correction (the two-turn `final answer: correct|incorrect`
+    detail added to the documented vocabulary); the pin-test rename approved. Independent validation, green:
+    Ruff clean; `gen_suite2.py --check` clean with the five prior fixture hashes unchanged; focused
+    privacy/evaluation/judge/schema/generation/coding/vision/long_context set 244 passed, 6 skipped; full
+    pytest 1261 passed, 32 skipped in 414.67s; `git diff --check` clean; collection 1293 matching
+    `site/facts.py`; diff limited to the nine allowed tracked files plus `tests/test_eval_record_privacy.py`.
+  * NOT RUN: the site build/check (`markdown` absent); live evaluation (no model, network or GX10).
 * **WO 2.5 complete.** It passed independent review and was committed locally on feat/phase-2-eval as "Add
   long-context evaluation tasks with explicit budgets". Not pushed, no remote writes. Attempt 1 of 3.
   Long-context retrieval tasks within the approved decisions 1–5 (WO 2.5 section of

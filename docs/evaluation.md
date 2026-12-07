@@ -104,8 +104,30 @@ Live mode starts an in-process gateway from your config on a free port. Because 
 admission cannot coordinate with another instance using the same backends, the run refuses to start
 while a gateway listens on the configured port unless you pass `--allow-concurrent`. Long runs are
 resumable: `--checkpoint PATH` (default `<out>.records.jsonl` with `--out`) appends one sanitised
-record per request (ids, status, latency, scorer detail — never prompts), and `--resume` skips
-recorded tasks whose deployment fingerprint is unchanged. The report records exact deployments
+record per request (ids, status, latency, and a value-free outcome detail — never prompts), and `--resume`
+skips recorded tasks whose deployment fingerprint is unchanged.
+
+**Record details are value-free** (WO 2.5a). The scorers' own details can quote the expected value, the
+answer's number, JSON field values, captured program output, stderr and runner errors, so the harness records
+only an outcome from a fixed vocabulary, on every path (single requests, both turns of a two-turn task,
+records reused by `--resume`, the report's records and oracle, `skip_reasons`, the printed report):
+
+| scorer | recorded detail |
+|---|---|
+| `contains`, `contains_any`, `number` | `answer: correct` or `answer: incorrect` |
+| `json_schema` | `json: correct`, `json: not JSON`, `json: schema mismatch` or `json: a checked field differs` |
+| `tool_call` | `tool call <name>: valid`, or a fixed reason such as `arguments lack the expected content` |
+| `code_exec` | `[<sandbox>] passed`, or `[<sandbox>] failed:` with `exit code N`, `no result record`, `output differs` or `runner reported a failure`; a skipped task keeps its sandbox reason |
+| `nonempty` | `nonempty` or `empty` |
+| two-turn tool task (suite 2, WO 2.3) | `turn 1: tool call <name>: <reason>`, then, when turn 2 was answered by the same deployment, `; turn 2: final answer: correct` or `; turn 2: final answer: incorrect` (the final turn's `contains`, `contains_any` or `number` detail is never kept) |
+
+A non-200 answer is recorded as `HTTP <status>: <code>: <message>` with the gateway's own message; for
+`upstream_*` codes, whose message is the backend's relayed error text, the message is replaced by
+`upstream message withheld`. Scores, success rates, denominators and `SCORER_VERSION` are unchanged. A
+checkpoint file written before WO 2.5a is not rewritten: its lines keep their raw details, and only the
+records a resumed run reuses are mapped. The published runs under `docs/live-runs/` predate WO 2.5a and stay
+unchanged (Phase 2 keeps published reports as they are): their record details include expected values,
+answer numbers, tool arguments and program error text, but no prompts. The report records exact deployments
 (model, parameter size, quantization, runtime, context, fingerprint, endpoint), the conditions
 (`max_tokens`, temperature, seed, scorer version, git commit, sandbox backend, dataset revision),
 date, sample counts and every request's outcome. `scripts/live_verify.sh` wraps probes, wire-level
@@ -136,7 +158,8 @@ rerun — when it happens — will be reported as a separate run with its own sc
 32/32 vs 31/32 and recorded 0 vs 1 capability violations; reported end-to-end p95 7.958 s vs 4.760 s;
 routing overhead p95 0.98 ms (a separate quantity). The `long-01` difference occurred on the same
 model and its cause has not been isolated; the live classifier was disabled. Full manifest, exact
-comparison and the 173 sanitised records: `live-runs/2026-10-11-gx10-hardening/MANIFEST.md` (the
+comparison and the 173 sanitised records (written before WO 2.5a; see above for what their details hold):
+`live-runs/2026-10-11-gx10-hardening/MANIFEST.md` (the
 aggregates reproduce from the records with `scripts/eval_aggregate.py`; the run has
 `resumed_records = 0`). This is the result the website quotes.
 

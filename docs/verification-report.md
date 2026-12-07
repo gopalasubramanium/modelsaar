@@ -194,7 +194,8 @@ Caveats: n = 32 (CIs overlap everywhere); `max_tokens 400` systematically penali
 models (qwen3.6, gemma4) — a matched larger budget was not run in this pass; served context for
 unloaded models was assumed 4096; 3 of 8 deployments swept; one hardware/runtime; synthetic tasks.
 Complete sanitised per-request records: `eval-live.json.records.jsonl` (173 records: ids, status,
-latency, scorer detail; no prompts); machine-readable aggregates: `eval-live.json`.
+latency, scorer detail; no prompts; written before WO 2.5a, so the scorer details include expected values,
+answer numbers, tool arguments and program error text); machine-readable aggregates: `eval-live.json`.
 
 ### Installer and website (branch `website/modelsaar-com`)
 

@@ -94,6 +94,13 @@ tasks, and WO 2.4 only to store value-free vision scorer details, not to apply b
 `long_context` budgets and records them in the report's conditions, still without applying them; making the
 harness use them is a later change.
 
+**Records** (WO 2.5a): every suite 2 task, like every `tasks.jsonl` task, is recorded with a value-free
+outcome detail only, never an expected value, an answer's text or number, a JSON field value or program
+output; see [Evaluation](evaluation.md) for the vocabulary. The vision, long_context and two-turn tool details
+below were value-free before WO 2.5a and keep their exact strings; WO 2.5a extends the rule to
+`general_chat`, `strict_json` and the `code_exec` tasks of `coding_with_tools`, which until then stored the
+scorer's own detail.
+
 ## Splits
 
 * Calibration (`calib`) and test (`test`) tasks come from **disjoint template families**.

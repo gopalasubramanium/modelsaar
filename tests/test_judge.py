@@ -80,17 +80,18 @@ def test_unreliable_or_self_judging_runs_say_so(jfake):
         g.gw.stop()
 
 
-def test_the_judge_leaves_scoring_unchanged_and_the_harness_is_the_reviewed_wo_2_5_version():
+def test_the_judge_leaves_scoring_unchanged_and_the_harness_is_the_reviewed_wo_2_5a_version():
     """The judge is an addition next to the reviewed evaluator, not a change to it: scoring.py is
     byte-identical to main 6e3c2ea1 (its sha256 at that commit), so the scoring rules are unchanged.
-    harness.py is pinned to its reviewed WO 2.5 version: the approved two-turn evaluation path for tool
+    harness.py is pinned to its reviewed WO 2.5a version: the approved two-turn evaluation path for tool
     follow-up tasks (WO 2.3), value-free scorer details for suite 2 vision (WO 2.4) and long_context tasks,
-    and the long_context budget table in report conditions (WO 2.5). Any other change to either file must
-    update this exact full-file hash under review."""
+    the long_context budget table in report conditions (WO 2.5), and value-free outcome details on every
+    evaluator path, including resumed records and withheld upstream error text (WO 2.5a). Any other change to
+    either file must update this exact full-file hash under review."""
     root = Path(ev.__file__).parent
     want = {
         "scoring.py": "a06604e8236096899d6d45e164427592aa31d07737f51de8da7ae8d7ce000073",
-        "harness.py": "35673307bb36a7667ab910853e1faaa1c53a615a2f4e82b5e2669f056dd44e5e",
+        "harness.py": "57737e408a346fd76f2882c5b68fa1b59b39b3d1d0f33e64df25bb86e5bbea54",
     }
     for name, sha in want.items():
         assert hashlib.sha256((root / name).read_bytes()).hexdigest() == sha, name

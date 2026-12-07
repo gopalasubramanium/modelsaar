@@ -19,6 +19,7 @@ from __future__ import annotations
 import hashlib
 import json
 import random
+import re
 import statistics
 import subprocess
 import sys
@@ -147,7 +148,7 @@ def _tool_detail(task: dict[str, Any], ok: bool | None, detail: str) -> str:
     name = task["expected"].get("name")
     if ok:
         return f"tool call {name}: valid"
-    reason = next((text for key, text in _TOOL_FAILURES if key in detail), "rejected")
+    reason = next((text for key, text in _TOOL_FAILURES if key in detail or text in detail), "rejected")
     return f"tool call {name}: {reason}"
 
 
@@ -157,6 +158,86 @@ def _final_detail(ok: bool | None) -> str:
 
 def _vision_detail(ok: bool | None) -> str:
     return "answer: correct" if ok else "answer: incorrect"
+
+
+# Every other scorer detail is reduced to a fixed vocabulary before it is recorded (WO 2.5a, invariant 1): the
+# scorers' own details quote expected values, the answer's number, JSON field values, captured program output,
+# stderr and runner errors. Records, checkpoints, reports and logs keep only these value-free outcomes.
+_KEPT_DETAILS = ("nonempty", "empty", "malformed response")
+_BACKEND = re.compile(r"^\[([A-Za-z0-9_.-]{1,40})\]")
+_HTTP_DETAIL = re.compile(r"^HTTP (\d{3}): ([A-Za-z0-9_.-]+): ")
+UPSTREAM_WITHHELD = "upstream message withheld"
+
+
+def _json_detail(ok: bool | None, detail: str) -> str:
+    if ok:
+        return "json: correct"
+    if "not JSON" in detail:
+        return "json: not JSON"
+    if "conform" in detail or "schema mismatch" in detail:
+        return "json: schema mismatch"
+    return "json: a checked field differs"
+
+
+def _code_detail(ok: bool | None, detail: str) -> str:
+    m = _BACKEND.match(detail)
+    backend = f"[{m.group(1)}]" if m else "[sandbox]"
+    if ok:
+        return f"{backend} passed"
+    reasons = []
+    code = re.search(r"exit code (-?\d+)", detail)
+    if code:
+        reasons.append(f"exit code {int(code.group(1))}")
+    if "no result record" in detail:
+        reasons.append("no result record")
+    if ("harness output " in detail and " != expected " in detail) or "output differs" in detail:
+        reasons.append("output differs")
+    return f"{backend} failed: " + ("; ".join(reasons) if reasons else "runner reported a failure")
+
+
+def value_free_detail(task: dict[str, Any], ok: bool | None, detail: str) -> str:
+    """The detail kept for a scored answer: the outcome only, never an expected value, answer text, field value,
+    program output or error text. ``score()`` itself is unchanged; this only decides what is recorded."""
+    d = str(detail or "")
+    if d.startswith("skipped") or d in _KEPT_DETAILS or d.startswith("unknown scorer"):
+        return d  # a sandbox-availability reason or a fixed scorer text: no task or answer content
+    kind = task["expected"]["type"]
+    if kind == "tool_call":
+        return _tool_detail(task, ok, d)
+    if kind == "json_schema":
+        return _json_detail(ok, d)
+    if kind == "code_exec":
+        return _code_detail(ok, d)
+    return _vision_detail(ok)  # contains, contains_any, number, and any other answer scorer
+
+
+def _record_detail(task: dict[str, Any], ok: bool | None, detail: str) -> str:
+    """Suite 2 tool tasks and the answer-only strata keep their WO 2.3-2.5 strings; everything else is mapped."""
+    if _value_free(task) and task["expected"]["type"] == "tool_call":
+        return _tool_detail(task, ok, detail)
+    if task.get("stratum") in _ANSWER_ONLY_STRATA:
+        return _vision_detail(ok)
+    return value_free_detail(task, ok, detail)
+
+
+def _http_detail(status: int, err: dict[str, Any]) -> str:
+    """A non-200 answer: status and code, plus the gateway's own message. A backend's relayed error text
+    (``upstream_*`` codes) can quote the request, so it is withheld."""
+    code = err.get("code")
+    message = UPSTREAM_WITHHELD if str(code).startswith("upstream_") else str(err.get("message"))[:160]
+    return f"HTTP {status}: {code}: {message}"
+
+
+def _resumed_detail(task: dict[str, Any], rec: dict[str, Any]) -> str:
+    """A checkpoint record reused by --resume may predate WO 2.5a; its detail is mapped the same way before it
+    enters this run's records and report (the checkpoint file itself is not rewritten)."""
+    d = str(rec.get("detail") or "")
+    m = _HTTP_DETAIL.match(d)
+    if m:
+        return f"HTTP {m.group(1)}: {m.group(2)}: {UPSTREAM_WITHHELD}" if m.group(2).startswith("upstream_") else d
+    if d.startswith(("transport:", "turn 1: ")):
+        return d  # transport errors carry no task content; two-turn details were value-free from WO 2.3
+    return _record_detail(task, rec.get("ok"), d)
 
 
 def long_context_conditions(tasks: list[dict[str, Any]]) -> dict[str, Any]:
@@ -322,6 +403,7 @@ class EvalRun:
         if prev is not None:
             self.resumed += 1
             rec = dict(prev)
+            rec["detail"] = _resumed_detail(task, rec) if isinstance(task, dict) else rec.get("detail")
             rec["resumed"] = True
             self.records.append(rec)  # already in the checkpoint file
             return rec
@@ -351,18 +433,14 @@ class EvalRun:
             self._follow_up(task, model, policy, r.json(), rec)
         elif r.status_code == 200:
             ok, detail = score(task, r.json())
-            if _value_free(task) and task["expected"]["type"] == "tool_call":
-                detail = _tool_detail(task, ok, detail)
-            elif task.get("stratum") in _ANSWER_ONLY_STRATA:
-                detail = _vision_detail(ok)
-            rec["ok"], rec["detail"] = ok, detail
+            rec["ok"], rec["detail"] = ok, _record_detail(task, ok, detail)
             if ok is None:
                 rec["skipped"] = True
         else:
             rec["ok"] = False
             try:
                 err = r.json().get("error", {})
-                rec["detail"] = f"HTTP {r.status_code}: {err.get('code')}: {str(err.get('message'))[:160]}"
+                rec["detail"] = _http_detail(r.status_code, err)
                 rec["violation"] = r.status_code == 422
             except Exception:
                 rec["detail"] = f"HTTP {r.status_code}"
@@ -378,8 +456,7 @@ class EvalRun:
         ``follow_up.expected``. Only ids, status, latency and value-free scorer details are recorded: no prompt,
         tool result, argument value or answer text."""
         ok1, detail1 = score(task, resp1)
-        if _value_free(task):
-            detail1 = _tool_detail(task, ok1, detail1)
+        detail1 = _record_detail(task, ok1, detail1)
         if ok1 is not True:
             rec["ok"], rec["detail"], rec["continuity"] = False, f"turn 1: {detail1}", "not_reached"
             return
@@ -409,7 +486,7 @@ class EvalRun:
         if r.status_code != 200:
             try:
                 err = r.json().get("error", {})
-                why = f"HTTP {r.status_code}: {err.get('code')}: {str(err.get('message'))[:160]}"
+                why = _http_detail(r.status_code, err)
             except Exception:
                 why = f"HTTP {r.status_code}"
             rec["ok"], rec["detail"], rec["continuity"] = False, f"turn 1: {detail1}; turn 2: {why}", "not_answered"
@@ -418,9 +495,9 @@ class EvalRun:
             rec["ok"], rec["continuity"] = False, "moved"
             rec["detail"] = f"turn 1: {detail1}; turn 2 ran on {dep2}, not on the turn-1 deployment {rec.get('deployment')}"
             return
-        ok2, detail2 = score({**task, "expected": task["follow_up"]["expected"]}, r.json())
-        if _value_free(task):
-            detail2 = _final_detail(ok2)
+        final = {**task, "expected": task["follow_up"]["expected"]}
+        ok2, detail2 = score(final, r.json())
+        detail2 = _final_detail(ok2) if _value_free(task) else value_free_detail(final, ok2, detail2)
         rec["ok"], rec["detail"], rec["continuity"] = ok2, f"turn 1: {detail1}; turn 2: {detail2}", "same"
         if ok2 is None:
             rec["skipped"] = True
