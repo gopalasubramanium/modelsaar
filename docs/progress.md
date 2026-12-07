@@ -2,6 +2,41 @@
 
 Compact state so another session can continue without repeating finished work.
 
+## State (2026-12-08, Phase 4: WO 4.1 passed independent review, not yet committed)
+
+* Branch `feat/phase-4-cloud-burst`, created locally from the Phase 3 tip ("Document client targets and VRAM
+  controls; record Phase 3"). Not pushed. The eight untracked `.DS_Store` files are untouched; no GX10 contact, no
+  provider contact, no credential used.
+* **WO 4.1 passed independent review in attempt 1 of 3.** The orchestrator approved ADR-002, now `accepted`.
+  * *Scope:* one new design record, `docs/decisions/ADR-002-local-first-burst.md`; no code, configuration, test or
+    site change. Everything it names is to be built by WO 4.2–4.7 and is NOT RUN until then.
+  * *Content:* the `local_first_burst` mode and the `cloud` locality, distinct from `remote`; the provider and host
+    allow-list; the work order's H/B/O/Q predicate and case table reproduced verbatim (42 lines); stricter
+    refinements in §3.1; the flow; the WO 4.3 case list reproduced verbatim (31 lines); spend and request caps;
+    redaction; provenance fields; error shapes; invariants; consequences, rejected alternatives and approval
+    record.
+  * *Review correction (still attempt 1 of 3):* the §3.3 intro and a duplicated fragment were replaced by one
+    sentence. Refinement 7 dropped the earlier refusal of all-cloud aliases, which left case 9 with no valid
+    request shape. It now refuses only a request that names a `cloud` deployment id directly
+    (`422 no_eligible_deployment`, cloud count 0); an alias always goes through the predicate and considers only
+    its own `cloud` members; a non-cloud alias member that is not registered, or whose backend failed discovery
+    or health, counts in L as O; `no_local_candidate` applies only when the alias names no local or `remote`
+    member. The case 9 fixture shape and its companion assertions (direct cloud id refused; an unregistered
+    local member added gives O and no cloud) are recorded for WO 4.3. The predicate text did not change.
+* Evidence, independent (the reviewer, on the corrected ADR): ruff passed; diff whitespace check passed; the
+  predicate and case table reproduced exactly (42 lines) and the WO 4.3 case list exactly (31 lines); full
+  loopback-enabled suite 1471 passed, 32 skipped in 490.53s, exit 0; SHA-256 over `git diff` plus the ADR
+  `fe2aa48b302c26ba61afc71c7f8b785fb8bbc1c50d897c928aa49718be11c4ab`, identical before and after. The reviewer's
+  first run was blocked by the sandbox; that is environmental, not a code failure.
+* Evidence, Claude (attempt 1, corrected ADR): `$V/bin/ruff check src tests` passed; `git diff --check` clean;
+  `git diff --no-index --check /dev/null` on the ADR clean; full suite 1471 passed, 32 skipped, exit 0 (1503
+  collected; the duration line was suppressed by an extra `-q`), the same SHA-256 before and after. After the
+  full-suite run, only the ADR status and approval-record wording, `PLAN.md` and this file changed to record the
+  review; no test reads these files.
+* NOT RUN: a real cloud provider, credentials, live hardware/GX10, and `site/build.py` and `site/check_site.py`
+  (`markdown` not installed, not authorised to install).
+* Next: WO 4.2, only after the orchestrator validates these records and the local commit.
+
 ## State (2026-12-08, Phase 3 complete: WO 3.9 passed independent review, committed locally)
 
 * Branch `feat/phase-3-vram-clients`; WO 3.9 is committed locally as the Phase 3 closeout commit "Document client
