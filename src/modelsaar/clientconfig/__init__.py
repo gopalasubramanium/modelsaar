@@ -1,7 +1,7 @@
-"""Client configuration generators (Open WebUI, OpenClaw, OpenCode V1/V2, Hermes Agent, Claude Code).
+"""Client configuration generators (Open WebUI, OpenClaw, OpenCode V1/V2, Hermes Agent, Claude Code, Cursor).
 
 Every key emitted here was checked against the client's current primary
-documentation on 2026-10-11 (Claude Code: 2026-12-08; see docs/clients/*.md for sources). Generators
+documentation on 2026-10-11 (Claude Code and Cursor: 2026-12-08; see docs/clients/*.md for sources). Generators
 only *propose* changes; ``--apply`` writes a backup and merges into the file,
 preserving unrelated settings.
 """
@@ -52,7 +52,7 @@ class ClientTarget:
         return self.aliases or [AliasInfo("auto", 8192, False, False, "Best expected quality within limits")]
 
 
-CLIENTS = ("open-webui", "openclaw", "opencode", "opencode-v2", "hermes", "claude-code")
+CLIENTS = ("open-webui", "openclaw", "opencode", "opencode-v2", "hermes", "claude-code", "cursor")
 
 
 # --------------------------------------------------------------------------- #
@@ -350,6 +350,74 @@ Key: read from {t.api_key_file or 'the API key file'} at render time; shown mask
 
 
 # --------------------------------------------------------------------------- #
+# Cursor (WO 3.6). Sources, read on CURSOR_CHECKED (see docs/clients/cursor.md). cursor.com/docs now redirects to
+# docs.grok.com ("Grok Build"); its bring-your-own-key page says every request is routed through the vendor's servers
+# for final prompt building, and no page read documents a custom base URL, /v1 handling or custom model names.
+# Cursor staff answers on the official forum (CURSOR_SUPPORT, 2026-01-08 to 2026-05-25) name the setting
+# "Override OpenAI Base URL", say requests to it still go through Cursor's backend, that localhost and LAN endpoints
+# are not supported, and that a public HTTPS tunnel is the workaround. Text only: nothing is applied, the key is
+# never read or printed, and no tunnel is provided.
+CURSOR_CHECKED = "2026-12-08"
+CURSOR_DOCS = (
+    "https://cursor.com/docs/settings/api-keys (redirects to the next URL)",
+    "https://docs.grok.com/build/agents-window/help/models-and-usage/api-keys",
+    "https://docs.grok.com/build/agents-window/models-and-pricing",
+    "https://docs.grok.com/build/agents-window/help/troubleshooting/network",
+    "https://cursor.com/security (last updated 2026-08-25)",
+)
+CURSOR_SUPPORT = (
+    "https://forum.cursor.com/t/add-an-option-to-add-local-model-in-the-same-machine-or-lan-with-just-the-ip-and-http/148311 (staff answer 2026-01-08)",
+    "https://forum.cursor.com/t/how-can-i-use-a-local-llm-on-my-desktop-ai-computer/152419 (staff answers 2026-02-22, 2026-05-22, 2026-05-25)",
+)
+
+
+def cursor_text(t: ClientTarget) -> str:
+    names = "\n".join(f"  {a.name}" for a in t.alias_list())
+    docs = "\n".join(f"  {u}" for u in CURSOR_DOCS)
+    support = "\n".join(f"  {u}" for u in CURSOR_SUPPORT)
+    key_src = t.api_key_file or "~/.modelsaar/keys/api_keys"
+    return f"""# Cursor -> ModelSaar  (sources checked {CURSOR_CHECKED}; real Cursor use is NOT RUN)
+Official docs (cursor.com/docs now redirects to docs.grok.com, "Grok Build"):
+{docs}
+Cursor support statements (staff answers on the official forum, accessed {CURSOR_CHECKED}):
+{support}
+
+## Values ModelSaar serves
+Base URL:  {t.base_v1}
+API key:   {KEY_PLACEHOLDER}   (file: {key_src}; this command never reads or prints it)
+Models (ModelSaar aliases):
+{names}
+Where they would go: Settings > Models > "Override OpenAI Base URL", per the staff answers; the key in the
+OpenAI API key field, per the docs. The current docs do not show the base URL field. Whether the URL needs
+/v1 and how custom model names are added are documented nowhere we read: unverified.
+
+## These values do not work as printed: 127.0.0.1 is not reachable from Cursor
+- Docs: all requests are routed through the vendor's servers for final prompt building, even with your
+  own API key, and the key is sent with each request.
+- Staff: a custom base URL request still goes through Cursor's backend; direct connections to localhost or
+  a LAN IP are not supported; prompt building, context retrieval, Tab and Agent run on Cursor's side.
+So the connection to the base URL comes from Cursor's servers, for which 127.0.0.1 is themselves, not your
+machine. A gateway on loopback (the default) cannot be reached.
+
+## The workaround and its cost (not provided by ModelSaar; not tested: NOT RUN)
+Staff name a public HTTPS endpoint, for example an ngrok or Cloudflare tunnel, entered as the base URL
+(with /v1 for ModelSaar). This is no longer local-only use:
+- The tunnel exposes the gateway beyond this machine, to the internet. Anyone who finds the URL can
+  reach the gateway's API. Ordinary API-key authentication protects it only if security.trust_loopback
+  stays disabled (the default). That is why: never combine a tunnel or proxy with security.trust_loopback.
+  The tunnel's forwarded requests arrive from 127.0.0.1, and with that setting on, a request from 127.0.0.1
+  that carries no credential is accepted, so anyone with the URL would be accepted with no key.
+- Every prompt is forwarded through Cursor's servers, and through the tunnel provider's network, before it
+  reaches ModelSaar; the key goes with it. The docs say their zero data retention policy does not apply
+  with your own API key. The models still run on your hardware, but the traffic does not stay on it.
+- The admin API and console share the gateway's port: forward only /v1 paths if your proxy can.
+- Use a dedicated API key you can revoke, and close the tunnel when you are done.
+To keep everything on this machine, do not use Cursor with ModelSaar; use a client that connects to
+127.0.0.1 itself.
+"""
+
+
+# --------------------------------------------------------------------------- #
 def render(client: str, t: ClientTarget) -> str:
     if client == "open-webui":
         return open_webui(t)
@@ -363,6 +431,8 @@ def render(client: str, t: ClientTarget) -> str:
         return hermes_text(t)
     if client == "claude-code":
         return claude_code_text(t)
+    if client == "cursor":
+        return cursor_text(t)
     raise ValueError(f"unknown client {client}; choose one of {CLIENTS}")
 
 

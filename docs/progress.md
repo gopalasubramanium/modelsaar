@@ -2,7 +2,107 @@
 
 Compact state so another session can continue without repeating finished work.
 
-## State (2026-12-08, Phase 3: WO 3.5 passed independent review, awaiting local commit)
+## State (2026-12-08, Phase 3: WO 3.6 passed independent review, committed locally)
+
+* Branch `feat/phase-3-vram-clients`; WO 3.6 is committed locally as "Add a Cursor client-config target" (parent
+  `53b0d66`, WO 3.5, "Cover Claude Code's Messages traffic with protocol tests"). Not pushed. The eight untracked
+  `.DS_Store` files are untouched; no user settings file was read or written.
+* **WO 3.6 passed independent review in attempt 1 of 3.** Final reviewed tree: SHA-256 over `git diff` plus the
+  two new files `5269e53b2909f688e2241f246b9a66f98f0ed0aa58c257dafb8201bdd32bffc8`, identical before and after the
+  full run. On that tree:
+  * `ruff check src tests` passed; `git diff --check` clean; no whitespace errors in the new files.
+  * `-k "client_config and cursor"`: 7 passed, 1472 deselected. Neighbour tests: 71 passed.
+  * Claim registry 441 entries, 0 errors; collection 1479.
+  * Full pytest: 1447 passed, 32 skipped in 486.97s.
+
+  Two review changes came before it: two long lines of the rendered text re-wrapped (meaning unchanged), and the
+  security wording made precise in both the rendered text and the guide. Ordinary API-key authentication protects a
+  tunnelled gateway only while `security.trust_loopback` stays disabled (the default); that is why the output and
+  the guide say never to combine a tunnel or proxy with it, since forwarded requests arrive from `127.0.0.1` and a
+  credential-less request from there is accepted when it is on. Two assertions in the new test file were updated
+  to that wording. The attempt as first submitted is recorded below.
+* **WO 3.6 (`modelsaar client-config cursor`), attempt 1 of 3.** Text only, like `open-webui`. It prints:
+  * the base URL with `/v1`;
+  * a key placeholder and the key file's path (the key is not read);
+  * the alias names;
+  * the sources, with the check date;
+  * why `127.0.0.1` is unreachable;
+  * the tunnel workaround and what it costs.
+
+  `--apply`/`--dry-run` stop with the existing "configured through its UI/env; nothing to apply" and write
+  nothing. No tunnel, no auth change, no plugin.
+* **Sources (read 2026-12-08), kept apart in the output and in `docs/clients/cursor.md`:**
+  * *Official docs.* `cursor.com/docs` and `docs.cursor.com` now redirect to `docs.grok.com` ("Cursor is now Grok
+    Build"). The bring-your-own-key page says all requests are routed through the vendor's servers for final prompt
+    building, and that the key is sent with every request. It does not document a base-URL field, `/v1` or custom
+    model names. `cursor.com/security` was last updated 2026-08-25.
+  * *Cursor support statements.* Staff answers on the official forum, threads 148311 (2026-01-08) and 152419
+    (2026-02-22, 2026-05-22, 2026-05-25). They name Settings > Models > "Override OpenAI Base URL", and say that
+    custom-URL requests still go through Cursor's backend. They say direct localhost and LAN connections are not
+    supported, and give a public HTTPS endpoint (ngrok or Cloudflare Tunnel) as the workaround. The poster carries
+    the forum's team flair; the forum's "staff" flag is not set. The orchestrator supplied these threads mid-attempt;
+    Claude read both before citing them.
+  * *Unverified:* the exact current UI, whether the base URL needs `/v1`, and how custom models are added and
+    behave.
+* **Tunnel trade-off, as documented.** A tunnel is not local-only:
+  * it exposes the gateway beyond the machine; ordinary API-key authentication protects it only while
+    `security.trust_loopback` stays disabled (the default);
+  * every prompt and the key pass through Cursor's servers and the tunnel provider's network;
+  * the docs say zero data retention does not apply with your own key;
+  * that is why a tunnel must never be combined with `security.trust_loopback`: forwarded requests arrive from
+    `127.0.0.1`, where a request without a credential is accepted when the setting is on;
+  * forward only `/v1` paths;
+  * use a dedicated, revocable key.
+
+  The remedy is labelled NOT RUN.
+* **Tests:** `tests/test_client_config_cursor.py`, 7 new tests named `test_client_config_cursor_*`:
+  * target registration, sources and dates, no settings file, no patch;
+  * the exact rendered output, with docs and support listed apart;
+  * reachability, workaround and trade-off text;
+  * no key printed when one is set;
+  * `--docker` host;
+  * `--apply` refused, with nothing written;
+  * the CLI end to end against the fixture backend, with HOME isolated: no key in stdout or stderr, and no file
+    written.
+
+  No existing test was changed.
+* **Mutation checks:** 120 s timeout per mutation, byte-for-byte backup restored, working diff SHA identical before
+  and after. All 11 were caught:
+  * target not rendered;
+  * base URL without `/v1`;
+  * key printed when set;
+  * `trust_loopback` warning dropped;
+  * workaround not labelled NOT RUN;
+  * support URLs mixed into the docs list;
+  * tunnel implied to stay local;
+  * staff statement attributed to the docs;
+  * exposure beyond the machine not stated;
+  * only the first alias listed;
+  * key file path not shown.
+* **Docs:**
+  * new `docs/clients/cursor.md`;
+  * `README.md`: the `client-config cursor` line and the guide link.
+
+  No claim registry entry changed; the API-mentioning units cite E03 with NOT RUN in their own text.
+* Collection 1472 to 1479 (+7); `site/facts.py` `TEST_COUNTS.total` 1479.
+* Evidence (Claude, attempt 1 as first submitted, before the review changes above): on the tree whose SHA-256 over
+  `git diff` plus the two new files is
+  `315fcd1966801bea25811934779697ff709acc326ad965dc62c59794758ee41c`:
+  * `$V/bin/ruff check src tests`: All checks passed.
+  * `git diff --check`: clean. `git diff --no-index --check /dev/null` on each new file: no whitespace errors
+    reported.
+  * `$V/bin/pytest -rs -k "client_config and cursor"`: 7 passed, 1472 deselected in 1.18s.
+  * Neighbour tests (`test_claim_coverage.py`, `test_site_claims.py`, `test_client_config_claude_code.py`,
+    `test_hardening_2026_10_11.py`, `test_units.py::test_client_config_generation_and_idempotent_apply`): 71 passed
+    in 20.08s.
+  * Claim registry: 441 entries, 0 errors. Collection: 1479.
+  * Full suite `$V/bin/pytest -rs`: 1447 passed, 32 skipped in 483.10s (the 32 baseline skips), the SHA-256
+    identical before and after the run. Only this file was edited afterwards, to record these numbers; no test
+    reads it.
+* NOT RUN: real Cursor use; any tunnel; live hardware (no GX10); the site build/check (`markdown` unavailable). The
+  exact current Cursor UI, whether the base URL needs `/v1` and custom-model behaviour remain unverified.
+
+## State (2026-12-08, Phase 3: WO 3.5 passed independent review, committed as `53b0d66`)
 
 * Branch `feat/phase-3-vram-clients` at `3506c6b` (WO 3.4, "Add a Claude Code target to client-config", parent
   `2b7f422`; independently validated). Not pushed. The eight untracked `.DS_Store` files are untouched; no user
