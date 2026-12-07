@@ -10,7 +10,7 @@ fixed id order. All content is original and synthetic (Apache-2.0): names are in
 addresses use the reserved example.org and example.com domains only.
 
 Strata generated so far: ``general_chat`` and ``strict_json`` (WO 2.2), ``coding_with_tools`` (WO 2.3), ``vision``
-(WO 2.4). Standard library only, except that the vision images are drawn with Pillow (the ``dev`` extra, imported
+(WO 2.4), ``long_context`` (WO 2.5). Standard library only, except that the vision images are drawn with Pillow (the ``dev`` extra, imported
 only when the vision files are built). Pillow draws only axis-aligned rectangles and a fixed 5x7 glyph table in a
 fixed palette; the PNG bytes come from the standard-library encoder below, never from Pillow's PNG writer, so they
 do not depend on the Pillow or zlib build. Nothing is fetched, nothing is read from outside this repository and no
@@ -23,6 +23,7 @@ import argparse
 import base64
 import hashlib
 import json
+import math
 import random
 import struct
 import sys
@@ -40,6 +41,7 @@ GENERAL_CHAT_BUDGET = {"max_output_tokens": 128}
 STRICT_JSON_BUDGET = {"max_output_tokens": 256}
 CODING_WITH_TOOLS_BUDGET = {"max_output_tokens": 512}
 VISION_BUDGET = {"max_output_tokens": 64}
+LONG_CONTEXT_MAX_TOKENS = 64  # declared output allowance (budget.max_tokens); the harness does not apply it
 
 Task = dict[str, Any]
 
@@ -622,6 +624,193 @@ def vi_token_label(rng: random.Random) -> list[Task]:
             for i, (letters, code) in enumerate(labels, 1)]  # fmt: skip
 
 
+# ---------------------------------------------------------------------------------------------- long_context
+
+# Size classes bucket the gateway's input estimate (routing/tokens.py, default TokenEstimateConfig): half-open
+# ranges (floor, ceiling]. Documents are generated to 85-95% of the ceiling.
+SIZE_CLASSES = {"8k": (4096, 8192), "16k": (8192, 16384), "32k": (16384, 32768), "64k": (32768, 65536)}
+# Each 10-task family: 3, 3, 2 and 2 tasks in the 8k, 16k, 32k and 64k classes.
+CLASS_PLAN = ("8k", "8k", "8k", "16k", "16k", "16k", "32k", "32k", "64k", "64k")
+# The default estimate parameters, mirrored here only to size documents; tests check every task with the real
+# estimator (estimate_chat_tokens), so a drift between the two fails a test instead of mislabelling a task.
+CHARS_PER_TOKEN, SAFETY_MARGIN, PER_MESSAGE_OVERHEAD = 3.0, 0.05, 8
+SYLLABLES = ["bar", "cel", "dor", "fen", "gal", "hol", "kir", "lum", "mar", "nov", "pel", "quin", "ros", "sab", "tor",
+             "ul", "vel", "wyn", "yar", "zel", "bri", "cas", "dun", "eth", "fal", "gry", "hav", "ist", "jor", "kel"]  # fmt: skip
+FILLER_SUBJECTS = ["The morning crew", "A delivery van", "The night porter", "The east loading bay", "A visiting auditor",
+                   "The weather station", "The canteen", "A maintenance team", "The north gate", "The records office"]  # fmt: skip
+FILLER_VERBS = ["checked the shelves", "logged a routine visit", "swept the corridor", "restocked the cabinets",
+                "noted no changes", "closed the side door", "updated the notice board", "tested the lights",
+                "counted the crates", "filed the usual forms"]  # fmt: skip
+FILLER_TIMES = ["before noon", "after the break", "late in the shift", "at the start of the day", "during the inspection",
+                "while it rained", "near closing time", "on the second round"]  # fmt: skip
+LC_INSTRUCTION = "Read the document below and answer the question that follows it."
+
+
+def _estimated_input(chars: int) -> int:
+    """The default input estimate of a one-message request of ``chars`` Latin characters."""
+    return math.ceil((math.ceil(chars / CHARS_PER_TOKEN) + PER_MESSAGE_OVERHEAD) * (1 + SAFETY_MARGIN))
+
+
+def _name(rng: random.Random) -> str:
+    return "".join(rng.sample(SYLLABLES, 3)).capitalize()
+
+
+def _names(rng: random.Random, n: int, avoid: set[str]) -> list[str]:
+    """n distinct invented names, none a substring of another or of a name in ``avoid``."""
+    out: list[str] = []
+    while len(out) < n:
+        cand = _name(rng)
+        if all(cand not in o and o not in cand for o in out + sorted(avoid)):
+            out.append(cand)
+    return out
+
+
+def _lc_code(rng: random.Random, letters: int, digits: int, sep: str = "-") -> str:
+    return "".join(rng.choice("ACDEFHJKLMNPRTUVWXY") for _ in range(letters)) + sep + "".join(
+        rng.choice("0123456789") for _ in range(digits))  # fmt: skip
+
+
+def _filler(rng: random.Random) -> str:
+    return f"{rng.choice(FILLER_SUBJECTS)} {rng.choice(FILLER_VERBS)} {rng.choice(FILLER_TIMES)}."
+
+
+def _document(rng: random.Random, size_class: str, question: str, needles: list[str], record: Callable[[], str]) -> str:
+    """The user message: an instruction, a document of filler lines and distractor records (one record per four
+    lines) with the needle lines placed at seeded depths, and the question. Its estimated input lands at 85-95%
+    of the class ceiling."""
+    ceiling = SIZE_CLASSES[size_class][1]
+    target = rng.randint(int(ceiling * 0.86), int(ceiling * 0.94))
+    head, tail = f"{LC_INSTRUCTION}\n\n<document>\n", f"</document>\n\nQuestion: {question}"
+    lines: list[str] = []
+    size = len(head) + len(tail) + sum(len(n) + 1 for n in needles)
+    while True:
+        line = record() if len(lines) % 4 == 3 else _filler(rng)
+        if _estimated_input(size + len(line) + 1) > target:
+            break
+        lines.append(line)
+        size += len(line) + 1
+    for needle in needles:
+        lines.insert(int(len(lines) * rng.uniform(0.1, 0.9)), needle)
+    return head + "".join(line + "\n" for line in lines) + tail
+
+
+def _long(family: str, split: str, number: int, size_class: str, content: str, expected: dict[str, Any]) -> Task:
+    task = _base("long_context", "lc", family, split, number, "rag",
+                 {"max_tokens": LONG_CONTEXT_MAX_TOKENS, "max_input_tokens": SIZE_CLASSES[size_class][1]})  # fmt: skip
+    task["input_size_class"] = size_class
+    task["messages"] = _user(content)
+    task["expected"] = expected
+    return task
+
+
+def _lookup_records(rng: random.Random, sentence: str, value: Callable[[random.Random], Any], used_keys: set[str],
+                    used_values: set[str]) -> Callable[[], str]:  # fmt: skip
+    """Distractor records for one lookup document: each key and value is new and no substring of another."""
+
+    def record() -> str:
+        while True:
+            k, v = _name(rng), value(rng)
+            if all(k not in u and u not in k for u in used_keys) and all(str(v) not in u and u not in str(v) for u in used_values):
+                used_keys.add(k)
+                used_values.add(str(v))
+                return sentence.format(key=k, value=v)
+
+    return record
+
+
+def _chain_records(rng: random.Random, first: str, second: str, value: Callable[[random.Random], str], used_names: set[str],
+                   used_values: set[str]) -> Callable[[], str]:  # fmt: skip
+    """Distractor records for one two-hop document, alternating the two shapes; every name is fresh and the
+    values appear only in the second shape."""
+    turn = [0]
+
+    def fresh_name() -> str:
+        while True:
+            k = _name(rng)
+            if all(k not in u and u not in k for u in used_names):
+                used_names.add(k)
+                return k
+
+    def record() -> str:
+        turn[0] += 1
+        if turn[0] % 2:
+            return first.format(key=fresh_name(), middle=fresh_name())
+        while True:
+            v = value(rng)
+            if all(v not in u and u not in v for u in used_values):
+                used_values.add(v)
+                return second.format(middle=fresh_name(), value=v)
+
+    return record
+
+
+def _lookup_family(family: str, split: str, rng: random.Random, sentence: str, question: str, value: Callable[[random.Random], Any],
+                   expected: Callable[[Any], dict[str, Any]]) -> list[Task]:  # fmt: skip
+    """One key-value lookup per task: the needle and the distractor records share ``sentence``; every key and
+    value in a document is distinct, so the answer occurs exactly once."""
+    tasks = []
+    for i, size_class in enumerate(CLASS_PLAN, 1):
+        key = _names(rng, 1, set())[0]
+        answer = value(rng)
+        record = _lookup_records(rng, sentence, value, {key}, {str(answer)})
+        content = _document(rng, size_class, question.format(key=key), [sentence.format(key=key, value=answer)], record)
+        tasks.append(_long(family, split, i, size_class, content, expected(answer)))
+    return tasks
+
+
+def _chain_family(family: str, split: str, rng: random.Random, first: str, second: str, question: str,
+                  value: Callable[[random.Random], str]) -> list[Task]:  # fmt: skip
+    """Two-hop lookups: ``first`` links a key to a middle name and ``second`` links that name to the answer.
+    Distractor records come in the same two shapes with distinct names and values."""
+    tasks = []
+    for i, size_class in enumerate(CLASS_PLAN, 1):
+        key, middle = _names(rng, 2, set())
+        answer = value(rng)
+        record = _chain_records(rng, first, second, value, {key, middle}, {answer})
+        needles = [first.format(key=key, middle=middle), second.format(middle=middle, value=answer)]
+        content = _document(rng, size_class, question.format(key=key), needles, record)
+        tasks.append(_long(family, split, i, size_class, content, {"type": "contains", "value": answer}))
+    return tasks
+
+
+def lc_code_lookup(rng: random.Random) -> list[Task]:
+    return _lookup_family("lc-code-lookup", "calib", rng, "Depot {key} logs courier code {value}.",
+                          "Which courier code does depot {key} log? Reply with the code only.",
+                          lambda r: _lc_code(r, 2, 4), lambda v: {"type": "contains", "value": v})  # fmt: skip
+
+
+def lc_number_lookup(rng: random.Random) -> list[Task]:
+    return _lookup_family("lc-number-lookup", "calib", rng, "Station {key} recorded {value} millimetres of rain.",
+                          "How many millimetres of rain did station {key} record? Reply with the number in digits only.",
+                          lambda r: r.randint(100, 9999), lambda v: {"type": "number", "value": v, "tol": 0})  # fmt: skip
+
+
+def lc_two_hop(rng: random.Random) -> list[Task]:
+    return _chain_family("lc-two-hop", "calib", rng, "Parcel {key} was handed to courier {middle}.",
+                         "Courier {middle} carries badge {value}.",
+                         "Which badge does the courier who received parcel {key} carry? Reply with the badge only.",
+                         lambda r: _lc_code(r, 3, 3))  # fmt: skip
+
+
+def lc_serial_lookup(rng: random.Random) -> list[Task]:
+    return _lookup_family("lc-serial-lookup", "test", rng, "Archive shelf {key} holds the ledger with serial {value}.",
+                          "What is the serial of the ledger on archive shelf {key}? Reply with the serial only.",
+                          lambda r: _lc_code(r, 4, 5, sep=""), lambda v: {"type": "contains", "value": v})  # fmt: skip
+
+
+def lc_reading_lookup(rng: random.Random) -> list[Task]:
+    return _lookup_family("lc-reading-lookup", "test", rng, "Meter {key} showed a closing reading of {value} units.",
+                          "What closing reading did meter {key} show? Reply with the number in digits only.",
+                          lambda r: r.randint(10000, 99999), lambda v: {"type": "number", "value": v, "tol": 0})  # fmt: skip
+
+
+def lc_chain_lookup(rng: random.Random) -> list[Task]:
+    return _chain_family("lc-chain-lookup", "test", rng, "Ticket {key} was assigned to desk {middle}.",
+                         "Desk {middle} answers with passphrase {value}.",
+                         "Which passphrase does the desk assigned to ticket {key} answer with? Reply with the passphrase only.",
+                         lambda r: _lc_code(r, 2, 2) + "-" + _lc_code(r, 2, 2))  # fmt: skip
+
+
 # ---------------------------------------------------------------------------------------------- files
 
 FAMILIES: dict[str, list[tuple[str, Callable[[random.Random], list[Task]]]]] = {
@@ -635,6 +824,9 @@ FAMILIES: dict[str, list[tuple[str, Callable[[random.Random], list[Task]]]]] = {
     "vision": [("vi-count-squares", vi_count_squares), ("vi-colour-block", vi_colour_block),
                ("vi-token-print", vi_token_print), ("vi-count-mixed", vi_count_mixed),
                ("vi-colour-position", vi_colour_position), ("vi-token-label", vi_token_label)],
+    "long_context": [("lc-code-lookup", lc_code_lookup), ("lc-number-lookup", lc_number_lookup),
+                     ("lc-two-hop", lc_two_hop), ("lc-serial-lookup", lc_serial_lookup),
+                     ("lc-reading-lookup", lc_reading_lookup), ("lc-chain-lookup", lc_chain_lookup)],
 }  # fmt: skip
 
 

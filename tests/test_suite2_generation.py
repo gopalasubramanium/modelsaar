@@ -26,7 +26,8 @@ from modelsaar.evaluation.scoring import score
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "gen_suite2.py"
 FIXTURE_DIR = ROOT / "src" / "modelsaar" / "evaluation" / "fixtures"
-GENERATED = ("suite2-general_chat.jsonl", "suite2-strict_json.jsonl", "suite2-coding_with_tools.jsonl", "suite2-vision.jsonl")
+GENERATED = ("suite2-general_chat.jsonl", "suite2-strict_json.jsonl", "suite2-coding_with_tools.jsonl", "suite2-vision.jsonl",
+             "suite2-long_context.jsonl")
 # The WO 2.2 files stay byte-identical when later strata are added (per-family seeds).
 WO_2_2_SHA256 = {
     "suite2-general_chat.jsonl": "f4a1959d5863af0d79e1bfe4298eb825f8ed81ad591339774cabb70e846d2f55",
@@ -35,6 +36,10 @@ WO_2_2_SHA256 = {
 # The WO 2.3 file stays byte-identical when the vision stratum is added (WO 2.4).
 WO_2_3_SHA256 = {
     "suite2-coding_with_tools.jsonl": "13383586acb96d1a55363160a456e89d272da4aaaf605572b16e80fe7164643f",
+}
+# The WO 2.4 file stays byte-identical when the long_context stratum is added (WO 2.5).
+WO_2_4_SHA256 = {
+    "suite2-vision.jsonl": "37dff0a4f0250ad1111f120c85a1f05ac0e5caeb5cd80a0138ea60dfbf299b13",
 }
 SCHEMA_KEYS = {"type", "properties", "required", "additionalProperties", "items"}
 SCHEMA_TYPES = {"object", "array", "string", "integer", "number", "boolean"}
@@ -89,6 +94,13 @@ def test_the_wo_2_2_files_keep_their_exact_sha256() -> None:
 def test_the_wo_2_3_file_keeps_its_exact_sha256() -> None:
     gen = _generator().generate()
     for name, digest in WO_2_3_SHA256.items():
+        assert hashlib.sha256((FIXTURE_DIR / name).read_bytes()).hexdigest() == digest
+        assert hashlib.sha256(gen[name]).hexdigest() == digest
+
+
+def test_the_wo_2_4_file_keeps_its_exact_sha256() -> None:
+    gen = _generator().generate()
+    for name, digest in WO_2_4_SHA256.items():
         assert hashlib.sha256((FIXTURE_DIR / name).read_bytes()).hexdigest() == digest
         assert hashlib.sha256(gen[name]).hexdigest() == digest
 

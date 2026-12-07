@@ -6,6 +6,85 @@ Compact state so another session can continue without repeating finished work.
 
 * Branch `feat/phase-2-eval`, created from the Phase 1 tip `2c7c15e` ("Document Phase 1 onboarding changes and
   record the phase"). No other branch was created or changed. Not pushed.
+* **WO 2.5 complete.** It passed independent review and was committed locally on feat/phase-2-eval as "Add
+  long-context evaluation tasks with explicit budgets". Not pushed, no remote writes. Attempt 1 of 3.
+  Long-context retrieval tasks within the approved decisions 1–5 (WO 2.5 section of
+  `docs/work-orders/phase-2-eval.md`).
+  * Steering correction (orchestrator, during attempt 1): the D2 sentence that every task needs a context above
+    its class ceiling was false for the approved 85–95% targets, and is replaced in the work order.
+    `input_size_class` is an input-estimate bucket only, not a fit guarantee. A deployment fits exactly when its
+    context reaches input + output (400 sent) + 2048 reasoning on a thinking deployment. Class ranges and target
+    ranges are unchanged.
+  * `scripts/gen_suite2.py` writes `suite2-long_context.jsonl`: 60 tasks, six 10-task families (calib
+    `lc-code-lookup`, `lc-number-lookup`, `lc-two-hop`; test `lc-serial-lookup`, `lc-reading-lookup`,
+    `lc-chain-lookup`), 18/18/12/12 across 8k/16k/32k/64k, 9/9/6/6 per split. Each task declares
+    `budget.max_tokens` 64 and `max_input_tokens` = class ceiling. The file is 4,259,806 bytes, SHA-256
+    `08e91d77e87ab8a2f90cb48db96fdfe016b3a16dc99d2a70c47634990ec24838`.
+  * The four earlier suite 2 files are byte-identical: general_chat `f4a1959d…2f55`, strict_json
+    `9535161b…a7`, coding_with_tools `13383586…643f`, vision `37dff0a4…9b13` (generator `--check` exit 0; exact
+    pins in `tests/test_suite2_generation.py`, now including the WO 2.4 vision file).
+  * Size and fit, by class:
+
+    | class | tasks | estimates (no marker) | share of ceiling | file bytes | fit a plain deployment at the ceiling | fit a thinking deployment at the ceiling |
+    |---|---|---|---|---|---|---|
+    | 8k | 18 | 7058–7697 | 86.2–94.0% | 393,867 | 18 | 0 |
+    | 16k | 18 | 14135–15365 | 86.3–93.8% | 774,340 | 18 | 0 |
+    | 32k | 12 | 28382–30713 | 86.6–93.7% | 1,040,325 | 12 | 8 |
+    | 64k | 12 | 56715–60875 | 86.5–92.9% | 2,051,274 | 12 | 12 |
+
+  * Budgets: declared, not applied. The harness still sends `max_tokens` 400 (a test checks the sent body and
+    the decision's output allowance 400).
+  * Harness (`harness.py`, sha256 `35673307bb36a7667ab910853e1faaa1c53a615a2f4e82b5e2669f056dd44e5e`): value-free
+    `answer: correct|incorrect` details for `long_context`, and `long_context_budgets` in report conditions
+    (request `max_tokens` 400, `budgets_applied` false, per class: tasks, ceilings, declared `max_tokens`).
+    These are merged before the caller's conditions, so the caller's value wins a clash. The `tests/test_judge.py`
+    harness pin was updated exactly; the scoring pin `a06604e8…0073` and `SCORER_VERSION` are unchanged.
+  * Schema validator: `max_tokens` is accepted as an exclusive alias of `max_output_tokens` (neither or both is
+    refused). A `long_context` task needs a valid `input_size_class`, and `max_input_tokens` must equal the
+    class ceiling.
+  * `tests/test_suite2_long_context.py` (14 tests, fake backends on loopback) covers:
+    * exact-boundary fit: for the smallest- and largest-estimate task per class, a plain deployment at exactly
+      input + 400 and a thinking one at input + 400 + 2048 serve the task, while one token less gives 422 with
+      the exact blocker and no backend request;
+    * a ceiling and 131072 context matrix;
+    * context-only 422 (second steering correction): a controlled gateway with four local fake deployments and
+      no remote model, every context below each 64k task's exact required total (the largest plain one 1 below
+      the smallest input + 400, the thinking one 1 below the smallest input + 400 + 2048). Every 64k task gets
+      422 with exactly one context blocker per deployment, the context remedy alone, and no backend request;
+    * kept separately: against all six default fake deployments every 64k task also gets 422, with exact
+      blockers. The local ones serve at most 32768; the remote 128000 `cloud:latest` is blocked only by
+      `local_only`, and the remedies are the locality and context remedies;
+    * the conditions table and its merge;
+    * privacy of the checkpoint, logs and decisions.
+  * Gates:
+    * Ruff `check` on `src tests scripts/gen_suite2.py` passed. `ruff format --check` was not used as a gate:
+      it would reformat 106 files repo-wide.
+    * Generator `--check` exit 0.
+    * `-k "suite2 and long_context"` 20 passed.
+    * `tests/test_suite2_long_context.py` 14 passed.
+    * Schema, generation and judge tests: 144 passed.
+    * Those plus the vision, coding_with_tools and site-claims tests: 211 passed.
+    * Collection 1283 (`site/facts.py` total 1261 → 1283).
+    * `git diff --check` clean.
+    * Full suite (Claude): 1251 passed, 32 skipped in 414.09s (the same 32 baseline skips as WO 2.4). This ran
+      after the controlled 64k test was added and before the later validator error-message and assertion-only
+      correction below, so it is not a run of the final tree.
+  * Independent review: one correction within scope. A budget with neither output key is now refused with
+    "budget lacks an output allowance: max_output_tokens or its alias max_tokens", with the exact assertions in
+    `tests/test_suite2_schema.py` updated; after it, the schema, generation and judge tests passed (144).
+  * Independent validation (orchestrator), green:
+    * generator `--check` exit 0, all five exact hashes match;
+    * Ruff clean;
+    * collection 1283, matching `site/facts.py`;
+    * focused relevant set: 211 passed;
+    * full `pytest -rs -p no:cacheprovider` on the final corrected tree (after the error-message correction):
+      1251 passed, 32 skipped in 412.63s, exit 0 (19 Playwright, 7 isolation, 6 ONNX);
+    * `git diff --check` clean.
+  * NOT RUN:
+    * the site build/check (`markdown` absent);
+    * the real-file count check (5 of 6 strata exist);
+    * running suite 2 through `modelsaar eval`;
+    * real long-context accuracy and live runs (no model, network or GX10).
 * **WO 2.4 complete.** It passed independent review and was committed locally on feat/phase-2-eval as "Add
   synthetic vision evaluation tasks". Not pushed, no remote writes. Attempt 1 of 3. Synthetic vision tasks.
   * Approved scope (orchestrator, after the read-only audit: G1(a), G2(a), G3; recorded in

@@ -1,7 +1,7 @@
 """Suite 2 schema validator (WO 2.1; docs/evaluation-suite2.md).
 
 The validator lives here only and uses the standard library plus the routing task labels. It runs over every
-``src/modelsaar/evaluation/fixtures/suite2-*.jsonl`` that exists (four after WO 2.4), and fixtures check each
+``src/modelsaar/evaluation/fixtures/suite2-*.jsonl`` that exists (five after WO 2.5), and fixtures check each
 refusal and a valid two-task suite. The count rule (>= 50 per stratum, >= 300 in total) applies to the real
 files once all six stratum files exist; until then the real-file count check is NOT RUN.
 """
@@ -31,7 +31,10 @@ STRATA = ("general_chat", "coding_with_tools", "vision", "strict_json", "long_co
 SPLITS = ("calib", "test")
 SCORERS = ("nonempty", "contains", "contains_any", "number", "json_schema", "tool_call", "code_exec")
 REQUIRED = ("id", "stratum", "template_family", "split", "category", "messages", "budget", "expected")
-BUDGET_KEYS = ("max_output_tokens", "max_input_tokens")
+BUDGET_KEYS = ("max_output_tokens", "max_input_tokens", "max_tokens")
+# WO 2.5: ``max_tokens`` is an exclusive alias of ``max_output_tokens`` (the declared output allowance), and a
+# long_context task's ``input_size_class`` buckets the gateway's input estimate; ``max_input_tokens`` is its ceiling.
+SIZE_CLASSES = {"8k": 8192, "16k": 16384, "32k": 32768, "64k": 65536}
 # WO 2.3: a two-turn tool task's final turn is scored on text; tool schemas use what _basic_schema_check enforces.
 FOLLOW_UP_KEYS = {"tool_result", "expected"}
 FOLLOW_UP_SCORERS = ("contains", "contains_any", "number")
@@ -110,8 +113,10 @@ def record_errors(where: str, rec: dict[str, Any], stratum_of_file: str) -> list
         if not isinstance(budget, dict):
             errors.append(f"{where}: budget must be an object")
         else:
-            if "max_output_tokens" not in budget:
-                errors.append(f"{where}: budget lacks max_output_tokens")
+            if "max_output_tokens" not in budget and "max_tokens" not in budget:
+                errors.append(f"{where}: budget lacks an output allowance: max_output_tokens or its alias max_tokens")
+            if "max_output_tokens" in budget and "max_tokens" in budget:
+                errors.append(f"{where}: budget holds both max_output_tokens and its alias max_tokens; use exactly one")
             for key in BUDGET_KEYS:
                 if key in budget and not _positive_int(budget[key]):
                     errors.append(f"{where}: budget {key} must be a positive integer")
@@ -125,6 +130,7 @@ def record_errors(where: str, rec: dict[str, Any], stratum_of_file: str) -> list
     errors.extend(_tool_errors(where, rec))
     errors.extend(_follow_up_errors(where, rec))
     errors.extend(_image_errors(where, rec, stratum_of_file))
+    errors.extend(_size_class_errors(where, rec, stratum_of_file))
     return errors
 
 
@@ -228,6 +234,21 @@ def _image_errors(where: str, rec: dict[str, Any], stratum_of_file: str) -> list
     if stratum_of_file == "vision" and len(parts) != 1:
         errors.append(f"{where}: a vision task needs exactly one image part, not {len(parts)}")
     return errors
+
+
+def _size_class_errors(where: str, rec: dict[str, Any], stratum_of_file: str) -> list[str]:
+    """WO 2.5: ``input_size_class`` names one of the four classes; every task in the long_context file has one,
+    and its budget's ``max_input_tokens`` is that class's ceiling."""
+    if "input_size_class" not in rec:
+        return [f"{where}: a long_context task needs an input_size_class"] if stratum_of_file == "long_context" else []
+    size_class = rec["input_size_class"]
+    if not isinstance(size_class, str) or size_class not in SIZE_CLASSES:
+        return [f"{where}: input_size_class must be one of {', '.join(SIZE_CLASSES)}, not {size_class!r}"]
+    budget = rec.get("budget")
+    ceiling = SIZE_CLASSES[size_class]
+    if isinstance(budget, dict) and budget.get("max_input_tokens") != ceiling:
+        return [f"{where}: budget max_input_tokens must be the {size_class} class ceiling {ceiling}"]
+    return []
 
 
 def validate_files(files: dict[str, str]) -> list[str]:
@@ -442,8 +463,8 @@ def test_empty_or_mistyped_values_are_refused(field: str, value: Any, message: s
     ("budget", "messages"),
     [
         ([128], ["budget must be an object"]),
-        ({}, ["budget lacks max_output_tokens"]),
-        ({"max_input_tokens": 100}, ["budget lacks max_output_tokens"]),
+        ({}, ["budget lacks an output allowance: max_output_tokens or its alias max_tokens"]),
+        ({"max_input_tokens": 100}, ["budget lacks an output allowance: max_output_tokens or its alias max_tokens"]),
         ({"max_output_tokens": 0}, ["budget max_output_tokens must be a positive integer"]),
         ({"max_output_tokens": -5}, ["budget max_output_tokens must be a positive integer"]),
         ({"max_output_tokens": 1.5}, ["budget max_output_tokens must be a positive integer"]),
@@ -697,6 +718,55 @@ def test_image_parts_of_other_types_and_in_other_strata_are_checked_too() -> Non
     assert _one(chat) == [f"{W}: image part 0 must be an inline data:image/png;base64 URL; remote and file URLs are refused"]
 
 
+# ---------------------------------------------------------------------------------------------------- budgets and size classes (WO 2.5)
+
+LC = "suite2-long_context.jsonl:1"
+
+
+def _lc_task(**overrides: Any) -> dict[str, Any]:
+    task = _task(id="s2-lc-code-01", stratum="long_context", template_family="lc-code", category="rag",
+                 budget={"max_tokens": 64, "max_input_tokens": 8192}, input_size_class="8k",
+                 expected={"type": "contains", "value": "AB-1234"})  # fmt: skip
+    task.update(overrides)
+    return task
+
+
+def _lc(task: dict[str, Any]) -> list[str]:
+    return validate_files({"suite2-long_context.jsonl": _jsonl(task)})
+
+
+@pytest.mark.parametrize("size_class", ["8k", "16k", "32k", "64k"])
+def test_a_long_context_task_with_a_size_class_and_its_ceiling_is_accepted(size_class: str) -> None:
+    budget = {"max_tokens": 64, "max_input_tokens": SIZE_CLASSES[size_class]}
+    assert _lc(_lc_task(input_size_class=size_class, budget=budget)) == []
+
+
+def test_max_tokens_is_an_exclusive_alias_of_max_output_tokens() -> None:
+    assert _one(_task(budget={"max_tokens": 128})) == []
+    assert _one(_task(budget={"max_tokens": 128, "max_output_tokens": 128})) == [
+        f"{W}: budget holds both max_output_tokens and its alias max_tokens; use exactly one"
+    ]
+    assert _one(_task(budget={"max_tokens": 0})) == [f"{W}: budget max_tokens must be a positive integer"]
+    assert _one(_task(budget={"max_input_tokens": 100})) == [f"{W}: budget lacks an output allowance: max_output_tokens or its alias max_tokens"]
+
+
+def test_a_long_context_task_needs_a_known_size_class_with_its_ceiling() -> None:
+    no_class = _lc_task()
+    del no_class["input_size_class"]
+    assert _lc(no_class) == [f"{LC}: a long_context task needs an input_size_class"]
+    assert _lc(_lc_task(input_size_class="128k")) == [f"{LC}: input_size_class must be one of 8k, 16k, 32k, 64k, not '128k'"]
+    assert _lc(_lc_task(input_size_class=8192)) == [f"{LC}: input_size_class must be one of 8k, 16k, 32k, 64k, not 8192"]
+    assert _lc(_lc_task(budget={"max_tokens": 64, "max_input_tokens": 16384})) == [
+        f"{LC}: budget max_input_tokens must be the 8k class ceiling 8192"
+    ]
+    assert _lc(_lc_task(budget={"max_tokens": 64})) == [f"{LC}: budget max_input_tokens must be the 8k class ceiling 8192"]
+
+
+def test_a_size_class_outside_long_context_is_optional_but_still_checked() -> None:
+    assert _one(_task()) == []
+    assert _one(_task(input_size_class="huge")) == [f"{W}: input_size_class must be one of 8k, 16k, 32k, 64k, not 'huge'"]
+
+
 # ---------------------------------------------------------------------------------------------------- real files
 
 
@@ -709,7 +779,7 @@ def test_every_real_suite2_file_is_valid() -> None:
 
 
 def test_the_real_suite2_counts_once_every_stratum_file_exists() -> None:
-    """Enforced only when all six stratum files exist. Until then (four exist after WO 2.4) this check is NOT
+    """Enforced only when all six stratum files exist. Until then (five exist after WO 2.5) this check is NOT
     RUN on real files (docs/evaluation-suite2.md), and the test asserts that the file set is a partial one."""
     files = _real_suite_files()
     present = {file_stratum(name) for name in files}

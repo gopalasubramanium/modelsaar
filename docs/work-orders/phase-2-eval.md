@@ -234,6 +234,46 @@ Each order is limited to three attempts.
     from seeded synthetic text.
   * Each task declares `budget.max_tokens` and an input-size class.
   * Tasks exceeding every deployment's served context must yield 422 with context blockers.
+* **Scope clarification (orchestrator, after the read-only audit; decisions 1–5 approved):**
+  * Budget (1): `budget.max_tokens` is kept as written and means the task's declared output allowance. The
+    schema accepts it as an exclusive alias of `max_output_tokens`: a budget holds exactly one of the two.
+    `max_input_tokens` holds the task's class ceiling. Budgets are not applied to requests: the harness still
+    sends `max_tokens: 400`, and the docs and a test say so.
+  * Size classes (2): `input_size_class` is a bucket of the existing estimator's input estimate, with half-open
+    ranges `8k` (4096, 8192], `16k` (8192, 16384], `32k` (16384, 32768] and `64k` (32768, 65536]. Documents are
+    generated to about 85–95% of their class ceiling. The class is an input-estimate bucket only, not a fit
+    guarantee (orchestrator steering correction during implementation attempt 1; an earlier sentence here said
+    every task needs a context above its class ceiling, which is false for these targets). A deployment fits a
+    task exactly when its served context is at least the required total: input estimate + output allowance (the
+    request's `max_tokens`, 400 from the harness) + the 2048 reasoning allowance when the deployment supports
+    thinking. Class membership is proven through the existing estimator; fitting and exclusion are proven
+    through unchanged eligibility with test contexts just above and below each task's actual required total,
+    with and without the reasoning allowance. The context-only 422 proof uses a controlled test gateway with
+    local fake deployments only and no remote model, every context below each 64k task's exact required total:
+    every 64k task gets HTTP 422 with exactly one context blocker per deployment, the context remedy, and no
+    backend request. Separately, against the default fake inventory every 64k task also gets 422, with context
+    blockers on the local deployments (at most 32768) and only the `local_only` locality blocker on the remote
+    `cloud:latest` (128000); that test shows the remote exclusion and is kept. No serving assumption changes.
+  * Dataset (3): 60 tasks in six 10-task families, three wholly calib and three wholly test; each family has 3,
+    3, 2 and 2 tasks in the 8k, 16k, 32k and 64k classes (18/18/12/12 in all, at least 6 per class per split).
+    Seeded synthetic retrieval documents from the generator's per-family seed pattern; the existing suite 2
+    files stay byte-identical. The file is stored as a fixture: the estimated ~4.6 MB is below the 20 MiB
+    threshold, so load-time generation does not apply.
+  * Records (4): `long_context` scorer details are stored and logged value-free (invariant 1), with an exact
+    update of the harness pin in `tests/test_judge.py`. `score()` and `SCORER_VERSION` are unchanged.
+  * Report conditions (5): when `evaluate` receives `long_context` suite 2 tasks, the report's `conditions`
+    gain a compact table of tasks per input-size class and declared budget, merged with the caller's
+    conditions. No suite 2 CLI loading is added. A test covers this metadata; no live run.
+  * Docs stay honest: simulated scores do not measure long-context accuracy, and every unrun check is labelled
+    **NOT RUN**.
+  * Allowed files: `scripts/gen_suite2.py`; the new fixture `suite2-long_context.jsonl`; a new
+    `tests/test_suite2_long_context.py`; exact generation pins in `tests/test_suite2_generation.py` (including
+    a WO 2.4 vision hash pin); additive validation in `tests/test_suite2_schema.py` (`input_size_class` and
+    the exclusive `max_tokens` alias); `docs/evaluation-suite2.md`; this section; `docs/progress.md`;
+    `PLAN.md`; the `site/facts.py` test count; `evaluation/harness.py` (value-free `long_context` details and
+    the report-conditions table only); `tests/test_judge.py` (the exact-hash test's name, docstring and exact
+    harness pin only). No change to the tokenizer, `config.py`, eligibility, routing, adapters,
+    `fakebackend.py`, `scoring.py`, dependencies, `tasks.jsonl` or published reports.
 * **Non-goals:** changing token estimation or served-context assumptions.
 * **Acceptance criteria:**
   * Budgets are recorded in the report's conditions.

@@ -122,8 +122,9 @@ CHECKPOINT_FORMAT = 2  # records carry task_sha256 + conditions_key; format-1 re
 
 # Suite 2 tool tasks record value-free scorer details: the tool_call scorer's own detail names the expected
 # argument substrings, and a final-turn detail quotes the answer's number; neither is kept (score() is unchanged).
-# Suite 2 vision tasks likewise keep only correct/incorrect: a contains or number detail names the expected colour,
-# printed token or count, or the answer's number.
+# Suite 2 vision and long_context tasks likewise keep only correct/incorrect: a contains or number detail names
+# the expected colour, printed token, count, code or reading, or the answer's number.
+_ANSWER_ONLY_STRATA = ("vision", "long_context")
 _TOOL_FAILURES = (
     ("tool_calls is not a list", "tool_calls is not a list"),
     ("has no id", "tool call has no id"),
@@ -156,6 +157,28 @@ def _final_detail(ok: bool | None) -> str:
 
 def _vision_detail(ok: bool | None) -> str:
     return "answer: correct" if ok else "answer: incorrect"
+
+
+def long_context_conditions(tasks: list[dict[str, Any]]) -> dict[str, Any]:
+    """Report metadata for suite 2 ``long_context`` tasks: per input-size class, the task count, the declared
+    input ceiling and the declared output allowances (``budget.max_tokens``). The requests themselves still carry
+    ``max_tokens`` = MAX_TOKENS; the declared budgets are recorded, not applied. Empty when no such task runs."""
+    classes: dict[str, dict[str, Any]] = {}
+    for t in tasks:
+        if t.get("stratum") != "long_context":
+            continue
+        budget = t.get("budget") or {}
+        row = classes.setdefault(str(t.get("input_size_class")), {"tasks": 0, "max_input_tokens": [], "max_tokens": []})
+        row["tasks"] += 1
+        for key, value in (("max_input_tokens", budget.get("max_input_tokens")), ("max_tokens", budget.get("max_tokens", budget.get("max_output_tokens")))):
+            if value not in row[key]:
+                row[key].append(value)
+    if not classes:
+        return {}
+    for row in classes.values():
+        row["max_input_tokens"].sort()
+        row["max_tokens"].sort()
+    return {"long_context_budgets": {"request_max_tokens": MAX_TOKENS, "budgets_applied": False, "classes": dict(sorted(classes.items()))}}
 
 
 def task_identity(task: dict[str, Any]) -> str:
@@ -330,7 +353,7 @@ class EvalRun:
             ok, detail = score(task, r.json())
             if _value_free(task) and task["expected"]["type"] == "tool_call":
                 detail = _tool_detail(task, ok, detail)
-            elif task.get("stratum") == "vision":
+            elif task.get("stratum") in _ANSWER_ONLY_STRATA:
                 detail = _vision_detail(ok)
             rec["ok"], rec["detail"] = ok, detail
             if ok is None:
@@ -604,6 +627,7 @@ def evaluate(
             "git_commit": _git_commit(),
             "sandbox_backend": backend,
             "deployment_fingerprints": dict(run.fingerprints),
+            **long_context_conditions(tasks),
             **(conditions or {}),
         },
         "checkpoint": str(run.checkpoint) if run.checkpoint else None,

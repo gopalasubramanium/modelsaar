@@ -1,14 +1,15 @@
 # Evaluation suite 2: strata, schema and splits
 
 Suite 2 (`suite2`) is a planned, stratified synthetic task suite for `modelsaar eval`. This page defines its
-schema and lists the generated files. Four of the six strata exist (WO 2.2: `general_chat` and
-`strict_json`; WO 2.3: `coding_with_tools`; WO 2.4: `vision`); `long_context` and `research` are written in WO
-2.5–2.6. **No suite 2 task has been run against a model.**
+schema and lists the generated files. Five of the six strata exist (WO 2.2: `general_chat` and
+`strict_json`; WO 2.3: `coding_with_tools`; WO 2.4: `vision`; WO 2.5: `long_context`); `research` is written in
+WO 2.6. **No suite 2 task has been run against a model.**
 
 The existing 47-task set (`src/modelsaar/evaluation/fixtures/tasks.jsonl`, described in
 [Evaluation](evaluation.md)) and its published results are unchanged. Suite 2 is additive. `modelsaar eval`
 still reads only `tasks.jsonl`, and no command-line option loads suite 2 files yet. The harness can run a suite 2
-task handed to it, including the two-turn tool tasks and the vision tasks below (tests do this on fake backends).
+task handed to it, including the two-turn tool tasks, the vision tasks and the long_context tasks below (tests
+do this on fake backends).
 
 ## Files
 
@@ -59,7 +60,7 @@ Each line of a suite 2 file is one JSON object with these required fields:
 | `split` | `calib` or `test`, the same values as `tasks.jsonl` |
 | `category` | an existing routing task label (`TASKS` in `src/modelsaar/routing/requirements.py`), so the harness and routing-label accuracy can use the task |
 | `messages` | a non-empty list: the OpenAI-style request messages |
-| `budget` | an object: `max_output_tokens` (required) and `max_input_tokens` (optional), each a positive integer; no other keys |
+| `budget` | an object: exactly one of `max_output_tokens` and its alias `max_tokens` (WO 2.5), the declared output allowance, plus `max_input_tokens` (optional), each a positive integer; no other keys |
 | `expected` | an object whose `type` is one of the seven scorers; the scorer's own fields follow `scoring.py` |
 
 Optional request fields (`tools`, `response_format`) follow `tasks.jsonl`. When `tools` is present (WO 2.3):
@@ -82,10 +83,16 @@ A task with `follow_up` must be a `tool_call` task with `tools`. Its `messages`,
 turn 1. The fixture holds no tool call and no tool call id: the harness takes both from the deployment's actual
 turn-1 answer.
 
+A `long_context` task (WO 2.5) also carries `input_size_class`: `8k`, `16k`, `32k` or `64k`, a bucket of the
+gateway's input estimate (see [long_context](#long_context-wo-25)). Its `budget.max_input_tokens` must be that
+class's ceiling (8192, 16384, 32768 or 65536). Other strata may omit the field; when present it follows the same
+rules.
+
 The budget is a per-task declaration that the harness does not read yet. It still sends `max_tokens` 400 on
 every request, including both turns of a two-turn task. WO 2.3 changed the harness only to run two-turn tool
-tasks, and WO 2.4 only to store value-free vision scorer details, not to apply budgets. Realistic per-stratum budgets are set in WO 2.5; making the harness use them is
-still a later change.
+tasks, and WO 2.4 only to store value-free vision scorer details, not to apply budgets. WO 2.5 declares
+`long_context` budgets and records them in the report's conditions, still without applying them; making the
+harness use them is a later change.
 
 ## Splits
 
@@ -113,8 +120,10 @@ It refuses:
 * an unknown or mismatched stratum, an unknown split, a category that is not a string or not a routing label,
   or an unknown scorer;
 * an empty id, template family or message list;
-* a budget that is not an object, lacks `max_output_tokens`, holds a non-positive or non-integer value, or
-  has another key;
+* a budget that is not an object, holds neither or both of `max_output_tokens` and `max_tokens`, holds a
+  non-positive or non-integer value, or has another key;
+* a `long_context` task without `input_size_class`, an `input_size_class` other than `8k`, `16k`, `32k` or `64k`,
+  or a `max_input_tokens` other than that class's ceiling (WO 2.5);
 * a template family in both splits;
 * an id repeated across files;
 * a `suite2-` file that names no stratum;
@@ -126,7 +135,7 @@ Its fixtures check each refusal and accept a valid two-task suite. The same test
 `suite2-*.jsonl` file that exists.
 
 The count rule (at least 50 per stratum and 300 in total) is unit-tested on fixtures. It applies to the real
-files once all six stratum files exist. Until then the real-file count check is **NOT RUN**: after WO 2.4 four
+files once all six stratum files exist. Until then the real-file count check is **NOT RUN**: after WO 2.5 five
 of the six stratum files exist.
 
 ## Generated files
@@ -150,6 +159,7 @@ python scripts/gen_suite2.py --check    # regenerate in memory and compare; writ
 | `suite2-strict_json.jsonl` | 60 (30 calib, 30 test) | `sj-contact`, `sj-order`, `sj-parity` | `sj-event`, `sj-reading`, `sj-colours` | `json_schema` | `extraction` | 256 |
 | `suite2-coding_with_tools.jsonl` | 60 (30 calib, 30 test) | `ct-shell-call`, `ct-read-followup`, `ct-code-func` | `ct-search-call`, `ct-grep-followup`, `ct-code-transform` | `tool_call` (+ `number` for the final turn of the follow-up families), `code_exec` | `agent` (tool tasks), `coding` (`code_exec`) | 512 |
 | `suite2-vision.jsonl` | 60 (30 calib, 30 test) | `vi-count-squares`, `vi-colour-block`, `vi-token-print` | `vi-count-mixed`, `vi-colour-position`, `vi-token-label` | `number` (`tol` 0) for counts and printed numbers, `contains` for colours and printed codes | `document_vision` | 64 |
+| `suite2-long_context.jsonl` | 60 (30 calib, 30 test) | `lc-code-lookup`, `lc-number-lookup`, `lc-two-hop` | `lc-serial-lookup`, `lc-reading-lookup`, `lc-chain-lookup` | `contains` for codes, `number` (`tol` 0) for numbers | `rag` | 64 (as `max_tokens`) |
 
 **Strict JSON tasks:**
 
@@ -282,9 +292,101 @@ place of the scorer's detail, which names the expected colour or code, or the an
 The fake vision model answers "red" to every image, so a simulated run's vision scores measure nothing beyond
 routing. Real vision accuracy is **NOT RUN**.
 
+### long_context (WO 2.5)
+
+The 60 tasks each hold one user message: an instruction, a long synthetic document and a question. The
+document is filler sentences built from invented syllable names, with a record line every fourth line, and the
+answer's needle line (two lines for the two-hop families) at a seeded depth between 10% and 90%. The families:
+
+* `lc-code-lookup`, `lc-serial-lookup`: the code logged for a named depot or archive shelf;
+* `lc-number-lookup`, `lc-reading-lookup`: the number recorded for a named station or meter;
+* `lc-two-hop`, `lc-chain-lookup`: follow a named parcel or ticket to a courier or desk, then read that one's
+  badge or passphrase. Distractor records use fresh names, so neither hop matches another line.
+
+Each family has 3, 3, 2 and 2 tasks in the 8k, 16k, 32k and 64k classes. The file is 4,259,806 bytes (4.1 MiB),
+stored as a fixture; a test caps it at 8 MiB.
+
+**Size classes and budget.** `input_size_class` is a bucket of the gateway's own input estimate
+(`estimate_chat_tokens`, default config) for the body the harness sends, in half-open ranges. Documents are
+generated to about 85–95% of the class ceiling. The class is an input-estimate bucket only, **not a fit
+guarantee**.
+
+| class | estimate range | ceiling (`max_input_tokens`) | tasks (calib/test) | estimates in the file | share of ceiling | file bytes |
+|---|---|---|---|---|---|---|
+| `8k` | (4096, 8192] | 8192 | 18 (9/9) | 7058–7697 | 86.2–94.0% | 393,867 |
+| `16k` | (8192, 16384] | 16384 | 18 (9/9) | 14135–15365 | 86.3–93.8% | 774,340 |
+| `32k` | (16384, 32768] | 32768 | 12 (6/6) | 28382–30713 | 86.6–93.7% | 1,040,325 |
+| `64k` | (32768, 65536] | 65536 | 12 (6/6) | 56715–60875 | 86.5–92.9% | 2,051,274 |
+
+The estimates are for the request without the harness's simulated eval marker. With the marker each is 6 or 7
+tokens higher (for example 7064–7703 for `8k`), in the same class and share range.
+
+Every task declares `budget.max_tokens` 64. **The declared budget is not applied:** the harness still sends
+`max_tokens` 400, so eligibility uses an output allowance of 400. A test checks the sent body.
+
+**Fitting and exclusion** use unchanged eligibility. A deployment fits a task exactly when its served context is
+at least the required total: input estimate + 400 output + 2048 reasoning when the deployment supports
+thinking. Otherwise it is excluded with the blocker `effective context C < required T (input~I + output 400[ +
+reasoning 2048]; estimate:chars/3+overheads)`. Because documents stop at 95% of the ceiling, a deployment whose
+context equals a task's class ceiling often fits it:
+
+| class | required total, plain (estimate + 400) | required total, thinking (+ 2048) | tasks that fit a plain deployment at the ceiling | tasks that fit a thinking deployment at the ceiling |
+|---|---|---|---|---|
+| `8k` | 7458–8097 | 9506–10145 | 18 of 18 | 0 of 18 |
+| `16k` | 14535–15765 | 16583–17813 | 18 of 18 | 0 of 18 |
+| `32k` | 28782–31113 | 30830–33161 | 12 of 12 | 8 of 12 |
+| `64k` | 57115–61275 | 59163–63323 | 12 of 12 | 12 of 12 |
+
+**HTTP 422:** with no deployment whose context reaches the required total, the gateway answers 422
+`no_eligible_deployment` and no backend receives the request. Two tests show this for every 64k task:
+
+* **Context alone** (controlled inventory): a test gateway with four local fake deployments and no remote
+  model. Every context is below each 64k task's required total: the largest plain one is one token below the
+  smallest plain total, and the thinking one is one token below the smallest thinking total. The 422 names
+  exactly one context blocker per deployment, with the reasoning allowance on the thinking one, and the only
+  remedy is "shorten the conversation, lower max_tokens, or serve the model with a larger context".
+* **Default fake inventory, including the remote locality blocker:** the local deployments serve at most 32768
+  tokens and each gets a context blocker; the two embedding deployments also get a wrong-role blocker. The remote
+  `cloud:latest` reports 128000 tokens, enough for every 64k task, and is excluded only by the default
+  `local_only` policy, so its blocker is a locality one and the remedies add the locality remedy.
+
+**Answers and the limits of the scorers.** Codes use `contains`, a case-insensitive substring test, and numbers
+use `number` with `tol` 0 (the last number in the answer must equal the expected value). Each answer appears
+exactly once in its document, and each question's key resolves to exactly one record line.
+
+**Report conditions:** when `evaluate` receives `long_context` tasks, the report's `conditions` gain
+`long_context_budgets`: the request's `max_tokens` (400), `budgets_applied: false`, and per class the task count,
+the ceilings and the declared `max_tokens`. The caller's own conditions are kept, and win on a name clash. Other
+task sets get no such entry.
+
+**Records:** as for vision, the harness stores and logs `answer: correct` or `answer: incorrect` in place of the
+scorer's detail, which names the expected value. `scoring.py` is unchanged.
+
+**Tests** (`tests/test_suite2_long_context.py`, run on fake backends; no model or network):
+
+* the counts, families, splits, classes, budget, category and expected types above; the file at most 8 MiB;
+* every estimate inside its class at 85–95% of the ceiling, with and without the eval marker;
+* the sent body carries `max_tokens` 400, not the declared 64, and no budget or class field;
+* every document answers its question exactly once, read with the document text alone; every gold answer passes
+  the real scorer and wrong answers fail it;
+* exact boundaries: for the smallest- and largest-estimate task of each class, a plain deployment at exactly
+  estimate + 400 and a thinking one at exactly estimate + 400 + 2048 serve the task, and one token less gives 422
+  with the exact blocker and no backend request;
+* plain and thinking deployments at each class ceiling plus a 131072 one: every task is served, and each
+  deployment's context exclusion matches the rule above exactly;
+* every 64k task gets 422 for context alone on the controlled all-local inventory, with exact blockers, the
+  context remedy alone and no backend request; and against all six default fake deployments, with the exact
+  context, role and locality blockers;
+* the conditions table, its merge with the caller's conditions, and the caller's value winning a name clash;
+* no question, instruction, needle line, key or answer value in decision records, checkpoint records or harness
+  log lines.
+
+The fake backend decides an answer from the simulated eval marker and its own task list, not by reading the
+document, so a simulated run's long_context scores measure nothing beyond routing. Real long-context accuracy is **NOT RUN**.
+
 ## Not covered here
 
-* Writing the remaining tasks: `long_context` and `research` (WO 2.5–2.6).
+* Writing the remaining tasks: `research` (WO 2.6).
 * Statistics (WO 2.7).
 * The baseline comparison (WO 2.8).
 * The report (WO 2.9).
