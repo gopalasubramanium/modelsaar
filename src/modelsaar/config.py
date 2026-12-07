@@ -16,7 +16,17 @@ from pathlib import Path
 from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, StrictFloat, StrictInt, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    StrictFloat,
+    StrictInt,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 
 from . import CONFIG_VERSION
 
@@ -92,7 +102,10 @@ class SecurityConfig(StrictModel):
     # one run without writing the file.
     trust_loopback: bool = False
     # local_only: only deployments with locality=local are eligible.
-    locality_mode: Literal["local_only", "allow_remote"] = "local_only"
+    # local_first_burst (opt-in, ADR-002): accepted and validated here (WO 4.2). Its runtime locality handling
+    # (ordinary routing as under local_only; cloud only through the escalation predicate) is WO 4.3; until then
+    # the existing checks, which compare with "local_only", do not treat it as local_only.
+    locality_mode: Literal["local_only", "allow_remote", "local_first_burst"] = "local_only"
     # Backends may only be contacted at these hosts (exact host or host:port).
     # Populated from backend base_urls at load time; extra entries allowed.
     allowed_backend_hosts: tuple[str, ...] = ()
@@ -240,7 +253,9 @@ class BackendConfig(StrictModel):
     api_key: str | None = None
     # Declared execution locality. "local" is a trust declaration that is
     # cross-checked where the adapter has evidence (e.g. Ollama remote_model).
-    locality: Literal["local", "remote"] = "local"
+    # "cloud" (ADR-002) marks a third-party provider's backend; it is accepted only under
+    # security.locality_mode: local_first_burst, on a host of the burst allow-list.
+    locality: Literal["local", "remote", "cloud"] = "local"
     resource_pool: str | None = None
     discover: bool = True
     # Models to register when discovery is unavailable or incomplete.
@@ -1022,6 +1037,145 @@ class HostedToolsConfig(StrictModel):
         return frozenset((*self.default_tools, *own))
 
 
+# --------------------------------------------------------------------------- #
+# Opt-in cloud burst (ADR-002, WO 4.2): configuration and load-time validation only. Nothing here routes to
+# or contacts a cloud deployment; the escalation predicate, caps ledger, redaction and dispatch are WO 4.3-4.6.
+# --------------------------------------------------------------------------- #
+# Keys that would carry a secret inline. A burst credential is a reference (an environment-variable name or a
+# file path), read at dispatch; a value under one of these keys is refused, and the message never repeats it.
+_INLINE_SECRET_KEYS = frozenset({"api_key", "key", "secret", "token", "password", "authorization", "value"})
+_PROVIDER_NAME = re.compile(r"[a-z][a-z0-9_-]{0,39}")
+_BURST_HOST = re.compile(r"(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.-]+)(:[0-9]{1,5})?")
+
+
+def _refuse_inline_secret(where: str, data: Any) -> None:
+    if isinstance(data, dict):
+        found = sorted(str(k) for k in data if str(k).lower() in _INLINE_SECRET_KEYS)
+        if found:
+            raise ValueError(
+                f"{where}: blocker: an inline secret is not accepted (key {', '.join(found)}; the value is not shown); "
+                "remedy: remove it and give credential: {env: VARIABLE_NAME} or credential: {file: /path/to/key-file}, "
+                "read at dispatch"
+            )
+
+
+class BurstCredential(StrictModel):
+    """Where a provider's API key is read at dispatch: exactly one of an environment-variable name or a file
+    path. Never the key itself."""
+
+    env: str | None = None
+    file: str | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _no_inline(cls, data: Any) -> Any:
+        _refuse_inline_secret("burst.providers[].credential", data)
+        return data
+
+    @model_validator(mode="after")
+    def _one_reference(self) -> BurstCredential:
+        if (self.env is None) == (self.file is None):
+            raise ValueError(
+                "burst.providers[].credential: blocker: give exactly one of env or file; "
+                "remedy: credential: {env: VARIABLE_NAME} or credential: {file: /path/to/key-file}"
+            )
+        if self.env is not None and not _ENV_NAME.fullmatch(self.env):
+            raise ValueError(
+                "burst.providers[].credential.env: blocker: not an environment-variable name (letters, digits and _, "
+                "not starting with a digit; the value is not shown); remedy: name the variable that holds the key, "
+                "never the key itself"
+            )
+        if self.file is not None and (not self.file.strip() or "\n" in self.file):
+            raise ValueError("burst.providers[].credential.file: blocker: not a file path; remedy: give the path of the key file")
+        return self
+
+
+class BurstProvider(StrictModel):
+    """An allow-listed cloud provider: its name, the hosts a `locality: cloud` backend of it may use (exact host
+    or host:port), and its credential reference."""
+
+    name: str
+    hosts: tuple[str, ...] = Field(min_length=1)
+    credential: BurstCredential
+
+    @model_validator(mode="before")
+    @classmethod
+    def _no_inline(cls, data: Any) -> Any:
+        _refuse_inline_secret("burst.providers[]", data)
+        return data
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, v: str) -> str:
+        if not _PROVIDER_NAME.fullmatch(v):
+            raise ValueError("provider name must be a lower-case letter, then lower-case letters, digits, _ or -; at most 40")
+        return v
+
+    @field_validator("hosts")
+    @classmethod
+    def _hosts(cls, v: tuple[str, ...]) -> tuple[str, ...]:
+        out = []
+        for h in v:
+            if not _BURST_HOST.fullmatch(h):
+                raise ValueError(f"host {h!r} must be an exact host or host:port (no scheme, path, user or wildcard)")
+            out.append(h.lower())
+        return tuple(out)
+
+
+class BurstPrice(StrictModel):
+    """Declared price of one cloud deployment (backend + model), per million input and output tokens, in the one
+    currency unit the operator uses for every price and spend cap (no conversion)."""
+
+    backend: str
+    model: str
+    input_per_million: StrictFloat | StrictInt = Field(ge=0)
+    output_per_million: StrictFloat | StrictInt = Field(ge=0)
+
+
+class BurstConfig(StrictModel):
+    """The `burst:` section, used only with `security.locality_mode: local_first_burst` (ADR-002)."""
+
+    providers: tuple[BurstProvider, ...] = ()
+    prices: tuple[BurstPrice, ...] = ()
+    # Hard caps over all callers (UTC day and month), in the price table's currency unit; all three are
+    # required in burst mode. Enforced by WO 4.4.
+    daily_spend_cap: StrictFloat | StrictInt | None = Field(default=None, gt=0)
+    monthly_spend_cap: StrictFloat | StrictInt | None = Field(default=None, gt=0)
+    daily_request_cap: StrictInt | None = Field(default=None, gt=0)
+    # Redaction of text sent to a cloud deployment only (WO 4.5). `engine` needs the optional `pii` extra.
+    pii_redaction: Literal["off", "builtin", "engine"] = "off"
+    require_redaction: bool = False
+
+    @model_validator(mode="before")
+    @classmethod
+    def _no_inline(cls, data: Any) -> Any:
+        _refuse_inline_secret("burst", data)
+        return data
+
+    @model_validator(mode="after")
+    def _check(self) -> BurstConfig:
+        names = [p.name for p in self.providers]
+        if len(set(names)) != len(names):
+            raise ValueError("burst.providers: blocker: a provider name is listed more than once; remedy: give each provider once")
+        hosts = [h for p in self.providers for h in p.hosts]
+        if len(set(hosts)) != len(hosts):
+            raise ValueError("burst.providers: blocker: a host is listed more than once; remedy: list each host under one provider only")
+        keys = [(p.backend, p.model) for p in self.prices]
+        if len(set(keys)) != len(keys):
+            raise ValueError("burst.prices: blocker: a deployment has more than one price entry; remedy: keep one entry per backend and model")
+        return self
+
+    def provider_for(self, base_url: str) -> BurstProvider | None:
+        """The provider whose allow-listed hosts contain this URL's host (exact host, or host:port with the
+        scheme's default port made explicit), or None."""
+        host, hostport = _hostport(base_url)
+        for p in self.providers:
+            for h in p.hosts:
+                if h in (host, hostport, f"[{host}]"):
+                    return p
+        return None
+
+
 class Config(StrictModel):
     version: int = CONFIG_VERSION
     server: ServerConfig = ServerConfig()
@@ -1048,6 +1202,9 @@ class Config(StrictModel):
     learning: LearningConfig = LearningConfig()
     protocols: ProtocolsConfig = ProtocolsConfig()
     hosted_tools: HostedToolsConfig = HostedToolsConfig()
+    # Opt-in cloud burst (ADR-002). Absent unless configured, and then left out of every dump, so a
+    # configuration without it serialises exactly as before WO 4.2.
+    burst: BurstConfig | None = None
 
     # Set by the loader; not part of the file.
     config_path: str | None = Field(default=None, exclude=True)
@@ -1134,7 +1291,73 @@ class Config(StrictModel):
         cl = self.routing.classifier
         if cl.enabled and (not cl.backend or not cl.model):
             raise ValueError("routing.classifier.enabled requires backend and model")
+        self._check_burst()
         return self
+
+    def _check_burst(self) -> None:
+        """Load-time refusals for the opt-in cloud burst (ADR-002, WO 4.2). Each names its blocker and remedy."""
+        mode = self.security.locality_mode
+        cloud = [b for b in self.backends if b.locality == "cloud"]
+        if mode != "local_first_burst":
+            if cloud:
+                raise ValueError(
+                    f"backend {cloud[0].id}: blocker: locality: cloud is configured under security.locality_mode: {mode}, "
+                    "and a cloud backend may exist only in burst mode; remedy: remove the backend, or set "
+                    "security.locality_mode: local_first_burst with a burst: section (allow-list, credential "
+                    "reference and caps)"
+                )
+            if self.burst is not None:
+                raise ValueError(
+                    f"burst: blocker: a burst: section is configured under security.locality_mode: {mode}, where it "
+                    "would have no effect; remedy: remove it, or set security.locality_mode: local_first_burst"
+                )
+            return
+        b = self.burst
+        if b is None:
+            raise ValueError(
+                "security.locality_mode: local_first_burst: blocker: the burst: section is missing, so there are no "
+                "caps; remedy: add burst: with daily_spend_cap, monthly_spend_cap and daily_request_cap"
+            )
+        missing = [n for n in ("daily_spend_cap", "monthly_spend_cap", "daily_request_cap") if getattr(b, n) is None]
+        if missing:
+            raise ValueError(
+                f"burst: blocker: burst mode needs hard caps, and {', '.join(missing)} {'is' if len(missing) == 1 else 'are'} "
+                f"missing; remedy: set {', '.join(f'burst.{n}' for n in missing)} to a positive limit"
+            )
+        for c in cloud:
+            if c.api_key is not None:
+                raise ValueError(
+                    f"backend {c.id}: blocker: an inline secret (api_key) is not accepted on a cloud backend (the value "
+                    "is not shown); remedy: remove api_key and give the provider's credential in "
+                    "burst.providers[].credential as {env: VARIABLE_NAME} or {file: /path/to/key-file}"
+                )
+            if c.api_key_env is not None:
+                raise ValueError(
+                    f"backend {c.id}: blocker: a cloud backend takes its credential from its burst provider, not from "
+                    "api_key_env; remedy: remove api_key_env and set burst.providers[].credential: {env: "
+                    "VARIABLE_NAME}"
+                )
+            if b.provider_for(c.base_url) is None:
+                host, hostport = _hostport(c.base_url)
+                raise ValueError(
+                    f"backend {c.id}: blocker: cloud host {hostport} is not on the burst allow-list; remedy: add "
+                    f"{host} or {hostport} to the hosts of its provider in burst.providers, or remove the backend"
+                )
+        cloud_ids = {c.id for c in cloud}
+        for pr in b.prices:
+            if pr.backend not in cloud_ids:
+                raise ValueError(
+                    f"burst.prices[{pr.backend}/{pr.model}]: blocker: backend {pr.backend!r} is not a configured "
+                    "locality: cloud backend; remedy: price only deployments of cloud backends"
+                )
+
+    @model_serializer(mode="wrap")
+    def _omit_absent_burst(self, handler: SerializerFunctionWrapHandler) -> Any:
+        # A configuration without `burst:` dumps exactly as before WO 4.2 (golden test against the Phase 3 tip).
+        data = handler(self)
+        if self.burst is None and isinstance(data, dict):
+            data.pop("burst", None)
+        return data
 
     # Resolve a path relative to the config directory.
     def resolve(self, p: str) -> Path:
