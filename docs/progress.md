@@ -2,7 +2,50 @@
 
 Compact state so another session can continue without repeating finished work.
 
-## State (2026-12-08, Phase 4: WO 4.6 passed independent review, committed locally)
+## State (2026-12-08, Phase 4: WO 4.7 passed independent review, committed locally)
+
+* Branch `feat/phase-4-cloud-burst`. Local commits since the previous checkpoint: the WO 4.6 records `20eb568`
+  ("Record Phase 4.6 progress") and WO 4.7 `109bd5af88ec7d58b2d3211b149579c9bed535fb` ("Show cloud escalation and
+  cap use to operators"). Not pushed. The eight untracked `.DS_Store` files are untouched. No provider, GX10 or LAN
+  contact; no real credential (the tests set a synthetic one through `monkeypatch.setenv`); no Presidio. Phase 4 is
+  in progress; WO 4.7 is complete and WO 4.8 is next, not started.
+* **WO 4.7 (visibility in the console and CLI).** In burst mode only:
+  * Requests list: each row shows `escalated_to_cloud` (an "escalated to cloud" flag), the escalation reason,
+    redaction counts per entity type, the cap that refused it, if any, and the cap use recorded for the relevant
+    cloud deployment (the chosen one of an escalation, or the one a cap refused): limit, used, reserved, this
+    request's amount and reset time, labelled as a snapshot of the moment the cap was reserved or checked, not
+    current use.
+  * Explanation: the reason in plain words, the local classification, redaction mode and counts, the same recorded
+    cap use, the reservation state, the dispatch provider and host, and any cap refusal.
+  * Dashboard and `modelsaar status`: current cap use against each limit, read from the ledger without reserving;
+    the dashboard adds escalation, reason and redaction totals for the window. `modelsaar decisions` adds
+    `cloud=yes|no:<reason>` to burst records.
+  * A record from another locality mode has no burst section; a burst-mode record older than these fields is
+    explained as "not recorded". No console control changes a cap (the WO's non-goal).
+  * Tests: `tests/test_admin_console.py`, 10 tests selected by `-k burst`, one or more per surface, including a
+    canary proving the prompt text, an email address and the synthetic credential reach no console or CLI output.
+* Attempts: attempt 1 of 3 was rejected on acceptance (request rows showed no per-request cap use against the
+  limit, and a non-burst record's detail showed a burst section); attempt 2 of 3 corrected both, passed independent
+  review and was committed.
+* Evidence, independent (attempt 2 tree): `ruff check src tests` clean; `git diff --check` clean;
+  `pytest -rs tests/test_admin_console.py -k burst` 10 passed, 99 deselected; site claim, coverage and stale-phrase
+  tests 52 passed; `node --check src/modelsaar/static/console.js` exit 0; full suite 1592 passed, 32 skipped,
+  0 failed in 551.30s; SHA-256 over `git diff` `5d9e8d0061eec67f2ed16978d75abb741d4cf50ecaae8dfcbd5ca6ee457b3663`
+  identical before and after.
+* Evidence, Claude (same tree): the focused command 10 passed, 99 deselected; console, lifecycle, acceptance, burst
+  and site-claim neighbours 294 passed, 19 skipped; ruff and `git diff --check` clean; full suite 1592 passed,
+  32 skipped in 553s, exit 0, the same hash before and after. Collection 1624, matching `site/facts.py`
+  `TEST_COUNTS.total`. The 32 skips are local: Playwright not installed (19), no isolation backend (7), `onnx` not
+  installed (6).
+* Limits: the console script passed a Node syntax check, but no browser rendered it; `/admin/status` reads the
+  ledger on the event loop (the dashboard reads it on a worker thread).
+* NOT RUN: browser tests (Playwright not installed); the site build (`markdown` not installed); a real cloud
+  provider, real credentials and TLS to a real host; live hardware/GX10/LAN; Presidio.
+* Docs follow-up still open for WO 4.8: the module docstring of `tests/test_burst_caps.py` still says redaction is
+  WO 4.5 and host confinement, credentials and the response header are WO 4.6. Left unchanged here.
+* Next: WO 4.8.
+
+## Earlier checkpoint before WO 4.7 (2026-12-08, Phase 4: WO 4.6 passed independent review, committed locally; historical)
 
 * Branch `feat/phase-4-cloud-burst`. Local commits: WO 4.1 `81225d4`, WO 4.2 `5b0dd0c`, WO 4.3 `c7081bf`, the
   WO 4.2 and 4.3 records `fbc177a`, WO 4.4 `7461a7f`, the WO 4.4 records `c6204a1`, WO 4.5 `c3abc1b`, the WO 4.5
