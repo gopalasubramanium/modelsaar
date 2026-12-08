@@ -2,8 +2,9 @@
 
 **Status.** Specified in WO 5.1. The export side, `modelsaar audit export` and `GET /admin/audit/export`, is
 implemented in WO 5.2 (`src/modelsaar/audit_export.py`) and tested with fixture data in `tests/test_audit_export.py`.
-`modelsaar audit verify` is WO 5.3: every verifier requirement below is NOT RUN until it lands with tests. Format
-identifier: `modelsaar.audit.v1`; projection identifier: `projection.v1`.
+`modelsaar audit verify` is implemented in WO 5.3 (`src/modelsaar/audit_verify.py`, section 6.4) and tested with
+fixture exports in `tests/test_audit_verify.py`. Format identifier: `modelsaar.audit.v1`; projection identifier:
+`projection.v1`.
 
 ## 1. Scope and source
 
@@ -188,7 +189,7 @@ In Python: `json.dumps(x, sort_keys=True, separators=(",", ":"), ensure_ascii=Fa
   `hash_i = sha256(hash_{i-1} || canonical(record_i))`, where `hash_{i-1}` is the 32 raw digest bytes (not hex)
   and `record_i` is the projected record (section 3). Hashes are written as 64 lower-case hex characters.
 * **What it detects.** A modified field, a deleted, inserted or reordered record, and a truncated tail (against the
-  manifest's `count` and `last_hash`) all change a hash that `modelsaar audit verify` (WO 5.3) recomputes. It is
+  manifest's `count` and `last_hash`) all change a hash that `modelsaar audit verify` (section 6.4) recomputes. It is
   not a signature: anyone can recompute a consistent chain for altered records, so the manifest's hashes must be
   kept or published separately from the data if they are to prove anything. Signatures and keys are out of scope
   (WO 5.3 non-goal).
@@ -207,7 +208,7 @@ checks the data against the manifest's `data_file.sha256` and sets `data_file.na
 `seq` is an integer, exactly `1, 2, …, count` in chain order: the first record has `seq` 1, each next record adds
 1, and the last has `seq` equal to the manifest's `count`. It is envelope metadata, outside the projection and
 outside the hashed bytes (`canonical(record_i)` does not contain it), so the chain alone cannot catch a bad `seq`.
-`modelsaar audit verify` (WO 5.3) must therefore check it explicitly and reject, naming the first bad position:
+`modelsaar audit verify` (section 6.4) therefore checks it explicitly and rejects, naming the first bad position:
 a `seq` that is not an integer, does not start at 1, has a gap, repeats, is out of order, or ends at a value other
 than `count`, even when every record hash still matches.
 
@@ -258,6 +259,39 @@ says that records before `retained_window_start` may have been deleted by retent
 only what the store still retains. `generated_at`, `source` and `data_file` are not part of the chain, so two
 exports of an unchanged range agree on every hash.
 
+### 6.4 Verification (`modelsaar audit verify PATH`)
+
+`PATH` is the data file; the manifest is `PATH.manifest.json`. The exit status is 0 when the export is intact and 1
+otherwise; a failure is printed on standard error as `FAILED: <kind> at record <index>: <detail>` (`--json` prints
+`{"ok","count","kind","index","detail","last_hash","format"}` instead). `index` is the 1-based position of the first
+bad record in chain order, or absent for a file- or manifest-level failure. There are no signatures or keys
+(section 5): an intact result means the data file, its chain and its manifest agree, not who produced them.
+
+Checks, in this order; the first failure is reported:
+
+1. **The manifest** exists (`manifest_missing`), is canonical JSON on one LF-terminated line with exactly the keys
+   and value types of section 6.3, and states `format`, `projection` and the `range` constants
+   (`manifest_invalid`). Its `genesis_hash` is recomputed from the range; that hash and the agreement of
+   `count`/`first_hash`/`last_hash` nullness and `range_starts_before_retained_window` (with a warning when it
+   is true) are checked (`manifest_mismatch`).
+2. **The data file** exists (`data_missing`) and has the name `data_file.name` gives (`manifest_mismatch`).
+3. **Each record, in order:**
+   * it parses: a JSON line is the canonical JSON of exactly `{hash, record, seq}` ending in LF; a CSV file has the
+     exact header and 34 cells a row (`format_error`);
+   * the record has exactly the 32 fields of section 3 with their types, never `""`; a CSV record is rebuilt from
+     its cells by the column types, with JSON cells in canonical form (`record_invalid`);
+   * its `recorded_at` lies in `[from, to)` (`out_of_range`);
+   * its `seq` is its position. Otherwise, in this order of precedence: not an integer (`seq_invalid_type`), not
+     1 at the first record (`seq_wrong_start`), a value already seen (`seq_duplicate`), a value that belongs
+     elsewhere because its position's value is earlier or later in the file (`seq_out_of_order`), the last record's
+     value is not its position (`seq_end_mismatch`), and otherwise a missing value (`seq_gap`). The seq column
+     alone is read ahead for this precedence;
+   * its `hash` is 64 lower-case hex (`format_error`) and equals `sha256(previous || canonical(record))`
+     (`hash_mismatch`: this record, or one before it, was changed, removed, added or moved);
+   * a record beyond the manifest's `count` is `extra_records`.
+4. **The end:** fewer records than `count` is `truncated` (at the first missing position); `first_hash` and
+   `last_hash` must equal the recomputed chain, and `data_file.sha256` the file's bytes (`manifest_mismatch`).
+
 ## 7. Excluded field classes
 
 The projection is an allow-list, so everything not in section 3 is excluded. These classes are excluded by name,
@@ -289,7 +323,7 @@ whatever `security.log_prompts` is set to:
 ## 8. Requirements on WO 5.2 and WO 5.3 tests
 
 These are the checks that turn this specification into evidence. The WO 5.2 checks run in
-`tests/test_audit_export.py` (fixture data only); the WO 5.3 checks are NOT RUN until that order:
+`tests/test_audit_export.py` and the WO 5.3 checks in `tests/test_audit_verify.py`, on fixture data only:
 
 * Range boundaries in UTC: a row at exactly `from` is included, one at exactly `to` is excluded.
 * An empty range produces `count: 0`, `first_hash: null`, `last_hash: null` and the genesis hash.

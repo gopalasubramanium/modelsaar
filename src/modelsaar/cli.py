@@ -597,6 +597,21 @@ def cmd_audit(args: argparse.Namespace) -> None:
     print(f"genesis {manifest['genesis_hash']}  last {manifest['last_hash']}")
 
 
+def cmd_audit_verify(args: argparse.Namespace) -> None:
+    """`modelsaar audit verify PATH` (WO 5.3): exit 0 when the export is intact, 1 naming the first failure."""
+    from . import audit_verify as av
+
+    res = av.verify(Path(args.path))
+    if args.json:
+        print(json.dumps(res.as_dict(), sort_keys=True))
+    elif res.ok:
+        print(res.line())
+    else:
+        print(f"audit verify: {res.line()}", file=sys.stderr)
+    if not res.ok:
+        sys.exit(1)
+
+
 HEALTH_SERVICE = "modelsaar"
 
 
@@ -1228,7 +1243,11 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("--via", choices=["store", "gateway"], default="store",
                    help="store: read the state database directly (default); gateway: GET /admin/audit/export with the admin key")
     a.add_argument("--force", action="store_true", help="replace an existing data file and manifest")
-    s.set_defaults(fn=cmd_audit)
+    a.set_defaults(fn=cmd_audit)
+    v = aus.add_parser("verify", help="recompute an export's hash chain and check it against PATH.manifest.json (exit 0 = intact)")
+    v.add_argument("path", metavar="PATH", help="the data file written by `audit export`; its manifest is PATH.manifest.json")
+    v.add_argument("--json", action="store_true", help="print the result as JSON (ok, count, kind, index, detail, ...)")
+    v.set_defaults(fn=cmd_audit_verify)
 
     s = sub.add_parser("decisions", help="recent decisions from a running gateway")
     s.add_argument("request_id", nargs="?")
