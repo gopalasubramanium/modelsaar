@@ -1,9 +1,9 @@
 # Audit export: format and hash-chain specification
 
-**Status: specification only (WO 5.1).** Nothing in this document is implemented yet. `modelsaar audit export`
-and `GET /admin/audit/export` are WO 5.2; `modelsaar audit verify` is WO 5.3. Every behaviour below is a
-requirement for those orders, not a description of current behaviour, and is NOT RUN until they land with
-tests. Format identifier: `modelsaar.audit.v1`; projection identifier: `projection.v1`.
+**Status.** Specified in WO 5.1. The export side, `modelsaar audit export` and `GET /admin/audit/export`, is
+implemented in WO 5.2 (`src/modelsaar/audit_export.py`) and tested with fixture data in `tests/test_audit_export.py`.
+`modelsaar audit verify` is WO 5.3: every verifier requirement below is NOT RUN until it lands with tests. Format
+identifier: `modelsaar.audit.v1`; projection identifier: `projection.v1`.
 
 ## 1. Scope and source
 
@@ -14,7 +14,10 @@ tests. Format identifier: `modelsaar.audit.v1`; projection identifier: `projecti
 * **Retention.** Rows are kept for `observability.retention_days` (default 7). `Store.save_decision` deletes rows
   older than `now - retention_days * 86400` **each time a decision is written**, so pruning happens only on
   writes: rows older than the nominal window can still be present if nothing has been written since. With
-  `observability.decision_log: false`, or without a state store, nothing is retained and every export is empty.
+  `observability.decision_log: false` no new decision rows are recorded, but rows already retained stay in the
+  database and are exported until they are pruned; since nothing is written while the log is off, nothing prunes
+  them either. The manifest's `warnings` say so. Without a state database nothing is retained and every export is
+  empty.
 * **Snapshot semantics.** `save_decision` uses `INSERT OR REPLACE` and stamps the row with `time.time()` at each
   write, so a record written more than once for one request keeps only its last version, and the row's
   `created_at` is the time of that last write. An export is a snapshot of the store at export time; the chain
@@ -23,13 +26,21 @@ tests. Format identifier: `modelsaar.audit.v1`; projection identifier: `projecti
 
 ## 2. Range selection
 
-* `--from` and `--to` are UTC instants (ISO 8601; a bare date means `00:00:00Z` that day).
+* `--from` and `--to` are UTC instants (ISO 8601; a bare date means `00:00:00Z` that day; a time with an offset is
+  converted to UTC; a time without an offset is read as UTC).
 * A row is in range when `from <= row.created_at < to`: **inclusive start, exclusive end**, compared on the
   store row's `created_at` (the last write time, indexed as `decisions_created`), not on the record's own
   `created_at` (the decision's start).
 * Rows are ordered by `(row.created_at ascending, request_id ascending)`; the tie-break makes the order total.
 * `to` must be later than `from`; otherwise the export is refused with a usage error and no file is written.
 * An empty range is valid: it produces a manifest with `count: 0` and data files with no records (section 6).
+* **Completeness.** The export reads every row in the range, however many. It opens the state database
+  read-only (SQLite URI `mode=ro`: a missing database is never created and nothing is written through that
+  connection; SQLite may create the WAL sidecar files) in one read transaction, so every page and
+  `oldest_retained_at` see one snapshot and a gateway writing meanwhile is neither blocked nor half-seen. It pages
+  through the range with a keyset cursor on `(created_at, request_id)`, 500 rows a page; there is no row limit.
+  `modelsaar audit export` streams each projected record to the data file, so its memory is bounded by a page;
+  `GET /admin/audit/export` returns the whole projected export in one response body.
 
 ## 3. The allow-list projection (`projection.v1`)
 
@@ -46,7 +57,7 @@ Types: `string`, `int` (JSON integer), `bool`, `json` (a JSON array or object). 
 | 2 | `created_at` | string | `created_at` (decision start, epoch seconds) as UTC ISO 8601 with microseconds and `Z` | When the request was routed. |
 | 3 | `recorded_at` | string | the store row's `created_at` (last write), same format | The instant the range is selected on; makes range membership checkable from the export itself. |
 | 4 | `endpoint` | string | `endpoint` (`chat`, `embeddings`, `decisions`, `vote`, `ensemble`, …; a fixed gateway set) | Which API surface the decision belongs to. |
-| 5 | `caller_hash` | string or null | see section 3.1; `null` for every record written so far | Which authenticated caller made the request, as a pseudonym. |
+| 5 | `caller_hash` | string or null | `caller_hash` (section 3.1): recorded for keyed requests since WO 5.2; `null` for loopback-trusted requests and every earlier record | Which authenticated caller made the request, as a pseudonym. |
 | 6 | `caller_hash_status` | string | see section 3.1: `recorded`, `not_recorded` or `loopback_trusted` | Says why `caller_hash` is null, so a missing identity is never read as an anonymous one. |
 | 7 | `requested_model` | string | `requested_model`, verbatim only when it is a recognised name (section 3.2); otherwise `"unrecognised:sha256:<64 hex>"` | What the caller asked for, without exporting client-chosen free text. |
 | 8 | `alias` | string or null | `alias` (resolved alias name from the configuration) | Which routing policy applied. |
@@ -87,25 +98,26 @@ value stays `null` and is never 0. Latency fields come only from the record; not
   that scopes affinity and keys the feedback binding, an alias, a session id or any other client-chosen value.
   The domain separation means the exported value is neither the caller id nor usable as the HMAC key of
   `feedback_binding`.
-* **Existing records have no caller identity.** Records of keyed requests carry no caller field by design (WO
-  1.9, `security.recorded_caller`): only a request accepted without a key under `security.trust_loopback` records
-  `caller: "loopback-trusted"`. So for every record written so far:
-  * a keyed request exports `caller_hash: null`, `caller_hash_status: "not_recorded"`;
-  * a loopback-trusted request exports `caller_hash: null`, `caller_hash_status: "loopback_trusted"` (it has no
-    keyed identity);
-  * no hash is derived, guessed or back-filled for a historical record.
-* **Future capture is a WO 5.2 decision, not part of this order.** If the orchestrator wants future rows populated,
-  WO 5.2 must add the capture at decision creation, safely: compute `caller_hash` as above when the decision is
-  created, store only that value in the record (never the caller id or the key), and record
-  `caller_hash_status: "recorded"`. Until then the status is always `not_recorded` or `loopback_trusted`.
+* **Capture (WO 5.2).** The value is computed once per request where the key is checked
+  (`server._require_caller`, and the cluster-job owner check) by `security.bind_audit_caller`, and taken by every
+  `Decision` created while that request runs; the record stores it as `caller_hash` and nothing else. The raw
+  key, its full digest and the 12-hex caller id never enter a record. The binding lives in a request-scoped
+  context variable that `security.AuditCallerScope` (ASGI middleware) clears when each request starts and resets in
+  `finally` when it ends, so overlapping requests from different keys cannot exchange it. A request accepted
+  without a key under `security.trust_loopback`, and any unauthenticated path, binds nothing.
+* **Status.** The export reports `caller_hash_status: "recorded"` when the record holds a 64-hex `caller_hash`;
+  otherwise `caller_hash: null` with `loopback_trusted` (the record says `caller: "loopback-trusted"`) or
+  `not_recorded` (a keyed request recorded before WO 5.2, or any record without the field). Records of keyed
+  requests written before WO 5.2 carry no caller field by design (WO 1.9, `security.recorded_caller`): no hash is
+  derived, guessed or back-filled for them.
 * **Privacy implications of capturing it.** `caller_hash` is a stable pseudonymous identifier: it links every
   request made with the same key, inside one export and across exports, for as long as the records are retained
   (`observability.retention_days`) and for as long as any export file is kept, which retention does not govern. It
   changes when the key is rotated. It is not anonymous: anyone who holds a key can compute its `caller_hash` and
   find that caller's requests in an export. Gateway keys are generated as 32 random bytes
   (`secrets.token_urlsafe(32)`), so the hash cannot be reversed by guessing; a short operator-chosen key could be
-  guessed, and WO 5.2 should decide whether to add a per-installation secret to the derivation for that case. If
-  captured, `docs/privacy.md` must state the new field, its linkability and its retention.
+  guessed by hashing candidates. No per-installation secret is mixed into the derivation (section 9).
+  `docs/privacy.md` states the field, its linkability and its retention.
 
 ### 3.2 `requested_model`
 
@@ -122,7 +134,8 @@ some quote request-derived values (for example `model '<requested_model>' is nei
 deployment`). Each is, in order:
 
 1. stripped of every occurrence of the raw `requested_model` when that value is not recognised (section 3.2),
-   replaced by `[requested_model]`;
+   both as written and as quoted by Python's `repr` (the form gateway sentences use), replaced by
+   `[requested_model]`;
 2. passed through `admin_console.scrub_text` (URL credentials and query values removed);
 3. passed through `security.redact` (key-like strings removed);
 4. cut to 300 characters.
@@ -183,7 +196,11 @@ In Python: `json.dumps(x, sort_keys=True, separators=(",", ":"), ensure_ascii=Fa
 ## 6. Files
 
 One export writes a data file and a manifest next to it (`--out PATH` names the data file; the manifest is
-`PATH.manifest.json`).
+`PATH.manifest.json`). Each file is written to a temporary name and renamed into place; an existing file is
+replaced only with `--force`. `--via store` (the default) reads the state database directly; `--via gateway`
+calls `GET /admin/audit/export?from=…&to=…&format=json|csv` with the admin key, which answers
+`{"manifest": {…}, "data": "<the data file>"}` (an inference key gets 403; a missing or bad range 400). The CLI
+checks the data against the manifest's `data_file.sha256` and sets `data_file.name` to the file it writes.
 
 ### 6.0 `seq` (both formats)
 
@@ -271,7 +288,8 @@ whatever `security.log_prompts` is set to:
 
 ## 8. Requirements on WO 5.2 and WO 5.3 tests
 
-These are the checks that turn this specification into evidence (all NOT RUN until those orders):
+These are the checks that turn this specification into evidence. The WO 5.2 checks run in
+`tests/test_audit_export.py` (fixture data only); the WO 5.3 checks are NOT RUN until that order:
 
 * Range boundaries in UTC: a row at exactly `from` is included, one at exactly `to` is excluded.
 * An empty range produces `count: 0`, `first_hash: null`, `last_hash: null` and the genesis hash.
@@ -296,9 +314,15 @@ These are the checks that turn this specification into evidence (all NOT RUN unt
   `seq` values, a `seq` not starting at 1, a non-integer `seq` and a last `seq` different from `count` are each
   rejected, for JSON and for CSV, naming the first bad position.
 
-## 9. Open decisions for the orchestrator
+## 9. Decisions (recorded in WO 5.2)
 
-* Whether WO 5.2 captures `caller_hash` for future records (section 3.1), and whether the derivation adds a
-  per-installation secret.
-* Whether the 300-character cap on sanitised sentences (section 3.3) is acceptable, or blockers should be exported
-  as codes only once the gateway records structured blocker codes for every exclusion.
+The orchestrator resolved the questions this specification left open:
+
+* **`caller_hash` is captured** for keyed requests from WO 5.2 on (section 3.1), derived from the full
+  `Auth.caller(full=True)` digest with the domain separation of section 3.1.
+* **No per-installation secret.** The derivation has none. The consequences are accepted and stated: the value is
+  a stable pseudonym that links all requests made with one key, across exports, until the key is rotated, and a
+  weak operator-chosen key could be found by hashing guesses. Generated keys (32 random bytes) cannot.
+* **Historical records stay null.** Records written before WO 5.2 export `not_recorded` or `loopback_trusted`;
+  nothing is back-filled.
+* **The 300-character cap on sanitised sentences stays** (section 3.3).

@@ -6,11 +6,13 @@ bounded decision log containing *metadata only* (never prompts).
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import sqlite3
 import threading
 import time
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -305,3 +307,59 @@ class Store:
         with self._lock:
             row = self._conn.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
         return row[0] if row else None
+
+
+# --------------------------------------------------------------------------- #
+# Audit export reader (WO 5.2; docs/audit-export.md section 2)
+# --------------------------------------------------------------------------- #
+AUDIT_PAGE_SIZE = 500
+
+
+class DecisionSnapshot:
+    """One read transaction on its own connection: every page and the oldest-row query see the same snapshot of
+    the ``decisions`` table (WAL isolation), so a gateway writing meanwhile neither blocks the export nor changes
+    what it contains. Read-only: it never writes, prunes or migrates."""
+
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self._conn = conn
+
+    def rows(self, start: float, end: float, page_size: int = AUDIT_PAGE_SIZE) -> Iterator[tuple[str, float, str]]:
+        """Every row with ``start <= created_at < end``, ordered by ``(created_at, request_id)``, fetched in pages
+        of ``page_size`` with a keyset cursor on that order: complete, never truncated, memory bounded by a page."""
+        base = "SELECT request_id, created_at, record FROM decisions WHERE created_at >= ? AND created_at < ?"
+        order = " ORDER BY created_at ASC, request_id ASC LIMIT ?"
+        cursor: tuple[float, str] | None = None
+        while True:
+            if cursor is None:
+                page = self._conn.execute(base + order, (start, end, int(page_size))).fetchall()
+            else:
+                page = self._conn.execute(
+                    base + " AND (created_at > ? OR (created_at = ? AND request_id > ?))" + order,
+                    (start, end, cursor[0], cursor[0], cursor[1], int(page_size)),
+                ).fetchall()
+            for r in page:
+                yield r[0], float(r[1]), r[2]
+            if len(page) < page_size:
+                return
+            cursor = (float(page[-1][1]), page[-1][0])
+
+    def oldest(self) -> float | None:
+        row = self._conn.execute("SELECT MIN(created_at) FROM decisions").fetchone()
+        return None if row is None or row[0] is None else float(row[0])
+
+
+@contextlib.contextmanager
+def decision_snapshot(path: Path | str) -> Iterator[DecisionSnapshot]:
+    """Open an existing state database read-only (URI ``mode=ro``: a missing file is an error and is never created,
+    and any write through this connection is refused) for one consistent read. SQLite may create the WAL sidecar
+    files (``-wal``, ``-shm``) beside a database in WAL mode; the database file itself is not written. The
+    transaction is rolled back and the connection closed however the caller exits."""
+    conn = sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True, isolation_level=None, check_same_thread=False)
+    try:
+        conn.execute("BEGIN")
+        yield DecisionSnapshot(conn)
+    finally:
+        try:
+            conn.execute("ROLLBACK")
+        finally:
+            conn.close()

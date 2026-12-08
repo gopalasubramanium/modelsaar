@@ -557,6 +557,46 @@ def cmd_decisions(args: argparse.Namespace) -> None:
                 print(f"{d['request_id']} {d['requested_model']:14s} -> {d.get('chosen')!s:40s} {d.get('outcome'):14s} {d['overhead_ms']:6.1f}ms {(d.get('requirements') or {}).get('primary_task')}{burst}")
 
 
+def cmd_audit(args: argparse.Namespace) -> None:
+    """`modelsaar audit export` (WO 5.2; docs/audit-export.md): the decision log as a hash-chained JSON Lines or
+    CSV file plus ``PATH.manifest.json``, read from the state store directly or through GET /admin/audit/export."""
+    import hashlib
+
+    from . import audit_export as ax
+
+    cfg = _load(args)
+    out = Path(args.out)
+    try:
+        start, end = ax.parse_range(args.from_, args.to)
+        if not args.force and (out.exists() or ax.manifest_path(out).exists()):
+            raise ax.AuditExportError(f"{out} or its manifest already exists; pass --force to replace them")
+        if args.via == "gateway":
+            with _admin_client(cfg) as c:
+                r = c.get("/admin/audit/export", params={"from": ax.iso(start), "to": ax.iso(end), "format": args.format})
+            if r.status_code != 200:
+                try:
+                    why = str((r.json().get("error") or {}).get("message") or "")
+                except ValueError:
+                    why = ""
+                sys.exit(f"audit export failed: HTTP {r.status_code}{': ' + why if why else ''}")
+            body = r.json()
+            data, manifest = body["data"].encode("utf-8"), body["manifest"]
+            if hashlib.sha256(data).hexdigest() != manifest["data_file"]["sha256"]:
+                sys.exit("audit export failed: the data received does not match the gateway's manifest digest")
+            manifest["data_file"]["name"] = out.name
+            mpath = ax.write_files(out, data, manifest, force=args.force)
+        else:
+            db = cfg.resolve(cfg.server.state_db)  # read in one snapshot, paged; never created or written
+            manifest, mpath = ax.export_db_to_files(db, start, end, args.format, out, force=args.force, source="store",
+                                                    retention_days=cfg.observability.retention_days, notes=ax.store_notes(cfg, db.exists()))
+    except ax.AuditExportError as e:
+        sys.exit(f"audit export: {e}")
+    for w in manifest["warnings"]:
+        print(f"warning: {w}", file=sys.stderr)
+    print(f"wrote {manifest['count']} record(s) to {out} and the manifest to {mpath}")
+    print(f"genesis {manifest['genesis_hash']}  last {manifest['last_hash']}")
+
+
 HEALTH_SERVICE = "modelsaar"
 
 
@@ -1177,6 +1217,18 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--live", action="store_true", help="ask the running gateway instead of routing offline")
     s.add_argument("--json", action="store_true")
     s.set_defaults(fn=cmd_explain)
+
+    s = sub.add_parser("audit", help="hash-chained audit export of the decision log (docs/audit-export.md)")
+    aus = s.add_subparsers(dest="audit_cmd", required=True)
+    a = aus.add_parser("export", help="export decisions recorded in [--from, --to) (UTC) as JSON Lines or CSV plus a manifest")
+    a.add_argument("--from", dest="from_", required=True, metavar="DATE", help="UTC start, inclusive (ISO 8601; a bare date is 00:00Z)")
+    a.add_argument("--to", required=True, metavar="DATE", help="UTC end, exclusive (ISO 8601; a bare date is 00:00Z)")
+    a.add_argument("--format", choices=["json", "csv"], default="json")
+    a.add_argument("--out", required=True, metavar="PATH", help="data file; the manifest is PATH.manifest.json")
+    a.add_argument("--via", choices=["store", "gateway"], default="store",
+                   help="store: read the state database directly (default); gateway: GET /admin/audit/export with the admin key")
+    a.add_argument("--force", action="store_true", help="replace an existing data file and manifest")
+    s.set_defaults(fn=cmd_audit)
 
     s = sub.add_parser("decisions", help="recent decisions from a running gateway")
     s.add_argument("request_id", nargs="?")

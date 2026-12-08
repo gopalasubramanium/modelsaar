@@ -16,6 +16,7 @@ cannot.
 | Backend destinations | Adapters only build paths relative to the configured `base_url`; absolute or protocol-relative paths raise; redirects are not followed; hosts are allow-listed | `adapters/base.py` |
 | Remote media | Never fetched. Requests with `http(s)` image URLs are rejected with a remedy (send `data:` URLs) | `security.fetch_remote_media: false` |
 | Prompt logging | Off. Decision records hold metadata only (task labels, token counts, capability flags) plus at most a short redacted upstream error excerpt (≤200 chars) when a backend fails. Error messages are redacted for key-like strings | `security.log_prompts`, `security.redact` |
+| Caller pseudonym in decision records (since WO 5.2) | Each decision record of a request made with a key holds `caller_hash`: a domain-separated SHA-256 of the key's SHA-256 digest, with no per-installation secret. It is stable per key and links that key's requests until the key is rotated. The key, its digest and the 12-character caller id are not stored. Loopback-trusted requests and records written before WO 5.2 have none ([below](#audit-export-and-the-caller-pseudonym)) | `security.audit_caller_hash`, `observability.retention_days` |
 | Caches | No response cache, no prompt-derived cache. Affinity is scoped per caller and holds only a deployment id | `routing/affinity.py` |
 | Stored responses (0.2, opt-in) | Off. With `protocols.responses_store.enabled: true`, a Responses request sent with `store: true` is kept in the state database — the finished response and that turn's input, scoped to the calling key, until `ttl_s` expires or `DELETE /v1/responses/{id}`. Conversations can also retain content when separately enabled (`docs/protocols.md`) | `protocols.responses_store` |
 | Conversations (after 0.2.0, opt-in) | Off. With `protocols.conversations.enabled: true` (which needs the response store), the items of a conversation — prompts, answers, tool arguments and results — are kept in the state database, scoped to the calling key, until `ttl_s` after the last write or until deleted (`DELETE /v1/conversations/{id}`). Another key gets `404` (`docs/protocols.md`) | `protocols.conversations` |
@@ -143,6 +144,32 @@ burst mode loads exactly as before. <!-- claim: CB01 -->
   provider's own answers, usage reports and billing) is NOT RUN. Known limits: a successful cloud answer is
   relayed as the provider sent it, and `httpcore`'s DEBUG trace can print a redirect's path and query (not the
   credential). <!-- claim: CB07 -->
+
+## Audit export and the caller pseudonym
+
+`modelsaar audit export` (or `GET /admin/audit/export`, admin key only) writes the retained decision records as a
+hash-chained JSON Lines or CSV file plus a manifest ([specification](audit-export.md)). Each record is reduced to an
+allow-list of 32 metadata fields. Prompt, completion, tool and reasoning content, media, session ids, the `user`
+field, upstream error text and unknown record keys are never exported. A requested model name that is not a
+configured name is exported only as its SHA-256. Canary strings sent in each of those places are absent from every
+byte of the data file and the manifest in `tests/test_audit_export.py` (fixture requests only).
+
+* **What is captured.** From WO 5.2, the decision record of a request made with a key holds `caller_hash`. The value is
+  `sha256("modelsaar.audit.caller.v1" || 0x00 || sha256-hex(key))`. It is computed when the key is checked and kept
+  only for that request; overlapping requests from different keys cannot exchange it (tested). The raw key, the
+  key's full digest and the 12-character caller id that scopes affinity are not stored in the record.
+* **Linkability.** `caller_hash` is a pseudonym, not an anonymous value. It is the same for every request made
+  with one key, in every export, until that key is rotated. Anyone who holds a key can compute its `caller_hash`
+  and find that key's requests in a record or an export. No per-installation secret is mixed in, so a short
+  operator-chosen key could be found by hashing guesses. Generated keys are 32 random bytes, so guessing cannot
+  recover them.
+* **Who can see it.** It is visible only to whoever holds the admin key. It appears wherever the stored record is
+  shown: `GET /admin/decisions` and `/admin/decisions/{id}`, `modelsaar decisions <id>`, the admin console's
+  request detail (its `record`), and audit exports. Inference keys cannot read decision records.
+* **Retention.** It is kept with the record for `observability.retention_days` (default 7) and deleted with it. An
+  export file is outside that retention: it keeps the pseudonyms it holds for as long as the file is kept.
+* **Where it is absent.** Records of loopback-trusted requests (no key) have no caller pseudonym and export
+  `loopback_trusted`. Keyed records written before WO 5.2 export `not_recorded`; nothing is back-filled.
 
 ## Reporting
 

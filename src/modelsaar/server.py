@@ -14,6 +14,7 @@ import asyncio
 import contextlib
 import functools
 import hashlib
+import io
 import json
 import logging
 import math
@@ -24,6 +25,7 @@ from typing import Any
 
 import httpx
 from starlette.applications import Starlette
+from starlette.middleware import Middleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
@@ -91,7 +93,15 @@ from .routing.admission import AdmissionRejected
 from .routing.cascade import acceptance_problem
 from .routing.decision import Decision
 from .routing.router import NoEligibleDeployment, Router
-from .security import LOOPBACK_CALLER, Auth, loopback_trusted, recorded_caller, redact
+from .security import (
+    LOOPBACK_CALLER,
+    AuditCallerScope,
+    Auth,
+    bind_audit_caller,
+    loopback_trusted,
+    recorded_caller,
+    redact,
+)
 from .store import Store
 from .video_frames import sample_request
 
@@ -253,9 +263,10 @@ async def _read_json(request: Request, limit: int) -> dict[str, Any]:
 
 def _require_caller(state: GatewayState, request: Request) -> str:
     headers = dict(request.headers)
-    caller = state.auth.caller(headers)
-    if caller:
-        return caller
+    digest = state.auth.caller(headers, full=True)
+    bind_audit_caller(digest)  # the audit pseudonym of this request's decisions; cleared for every other caller
+    if digest:
+        return digest[:12]
     # security.trust_loopback: a keyless request from the TCP peer 127.0.0.1 (request.client is the connection's
     # own address; uvicorn's proxy-header rewriting is off while the setting is on). Admin routes never get here.
     if loopback_trusted(state.cfg, headers, request.client.host if request.client else None):
@@ -299,6 +310,7 @@ async def cluster_job_endpoint(request: Request) -> Response:
     try:
         headers = dict(request.headers)
         owner = state.auth.caller(headers, full=True)
+        bind_audit_caller(owner)
         if not owner:
             raise ProtocolError("missing or invalid API key", status=401, code="authentication_error")
         caller = owner[:12]  # existing router identity for affinity and the decision log
@@ -2583,6 +2595,42 @@ async def admin_decisions(request: Request) -> Response:
     return _json(200, {"decisions": state.store.recent_decisions(limit)})
 
 
+async def admin_audit_export(request: Request) -> Response:
+    """GET /admin/audit/export?from=..&to=..&format=json|csv (WO 5.2; docs/audit-export.md). Admin key only.
+    Read-only: returns ``{"manifest": {...}, "data": "<the data file>"}``; the manifest's ``data_file.sha256`` is
+    over the UTF-8 bytes of ``data``, and the CLI renames ``data_file.name`` to the file it writes."""
+    from . import audit_export as ax
+
+    state: GatewayState = request.app.state.gw
+    try:
+        _require_admin(state, request)
+    except ProtocolError as e:
+        return _json(e.status, e.body())
+    q = request.query_params
+    fmt = q.get("format", "json")
+    try:
+        if "from" not in q or "to" not in q:
+            raise ax.AuditExportError("from and to are required (UTC; inclusive from, exclusive to)")
+        if fmt not in ax.ENDPOINT_FILE_NAMES:
+            raise ax.AuditExportError("format must be json or csv")
+        start, end = ax.parse_range(q["from"], q["to"])
+    except ax.AuditExportError as e:
+        return _json(400, error_body(str(e), code="invalid_request"))
+    db = state.store.path if state.store is not None else None
+    buf = io.BytesIO()
+    # One read snapshot on its own connection, paged by keyset (complete; the gateway's writes are not blocked).
+    # This response carries the whole projected export in one JSON body; `modelsaar audit export --via store`
+    # streams to disk instead.
+    try:
+        manifest = await asyncio.to_thread(
+            ax.export_db, db, start, end, fmt, buf, source="admin_endpoint", retention_days=state.cfg.observability.retention_days,
+            data_file_name=ax.ENDPOINT_FILE_NAMES[fmt], notes=ax.store_notes(state.cfg, db is not None and db.exists()),
+        )
+    except ax.AuditExportError as e:
+        return _json(500, error_body(str(e), code="audit_export_failed"))
+    return _json(200, {"manifest": manifest, "data": buf.getvalue().decode("utf-8")})
+
+
 async def admin_explain(request: Request) -> Response:
     """Dry-run routing for a request body without dispatching it."""
     state: GatewayState = request.app.state.gw
@@ -2786,6 +2834,7 @@ def build_app(cfg: Config, router: Router, auth: Auth, store: Store | None) -> S
             Route("/admin/status", admin_status, methods=["GET"]),
             Route("/admin/decisions", admin_decisions, methods=["GET"]),
             Route("/admin/decisions/{request_id}", admin_decisions, methods=["GET"]),
+            Route("/admin/audit/export", admin_audit_export, methods=["GET"]),
             Route("/admin/explain", admin_explain, methods=["POST"]),
             Route("/admin/refresh", admin_refresh, methods=["POST"]),
             Route("/admin/probe", admin_probe, methods=["POST"]),
@@ -2805,6 +2854,7 @@ def build_app(cfg: Config, router: Router, auth: Auth, store: Store | None) -> S
             Route("/admin/console/settings", admin_console.settings, methods=["GET"]),
             Route("/admin/console/settings/{op}", admin_console.settings, methods=["POST"]),
         ],
+        middleware=[Middleware(AuditCallerScope)],
         lifespan=lifespan,
     )
     app.state.gw = state

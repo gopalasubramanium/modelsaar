@@ -7,6 +7,8 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
+from ..security import current_audit_caller_hash
+
 
 @dataclass
 class Decision:
@@ -28,6 +30,10 @@ class Decision:
     # "loopback-trusted" for a request served without an API key under security.trust_loopback (WO 1.9);
     # empty, and absent from the record, for a keyed request and in records written before this field existed.
     caller: str = ""
+    # Audit pseudonym of a keyed caller (WO 5.2; security.audit_caller_hash), taken from the request's
+    # authentication when the decision is created. Empty, and absent from the record, for a loopback-trusted or
+    # unauthenticated request and in records written before WO 5.2 (never back-filled).
+    caller_hash: str = field(default_factory=current_audit_caller_hash)
     evidence: str = ""
     classifier: dict[str, Any] = field(default_factory=dict)
     affinity: dict[str, Any] = field(default_factory=dict)
@@ -109,6 +115,7 @@ class Decision:
             "chosen": self.chosen,
             **({"served_fingerprint": self.served_fingerprint, "feedback_binding": self.feedback_binding} if self.feedback_binding else {}),
             **({"caller": self.caller} if self.caller else {}),
+            **({"caller_hash": self.caller_hash} if self.caller_hash else {}),
             "evidence": self.evidence,
             "classifier": self.classifier,
             "affinity": self.affinity,
