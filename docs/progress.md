@@ -2,7 +2,58 @@
 
 Compact state so another session can continue without repeating finished work.
 
-## State (2026-12-08, Phase 4: WO 4.4 passed independent review, committed locally)
+## State (2026-12-08, Phase 4: WO 4.5 passed independent review, committed locally)
+
+* Branch `feat/phase-4-cloud-burst`. Local commits: WO 4.1 `81225d4`, WO 4.2 `5b0dd0c`, WO 4.3 `c7081bf`, the
+  WO 4.2 and 4.3 records `fbc177a`, WO 4.4 `7461a7f`, the WO 4.4 records `c6204a1` ("Record Phase 4.4 progress"),
+  and WO 4.5 `c3abc1b55a8810e1ef6a0bbb891abd7014e84b50` ("Redact common PII before cloud dispatch when enabled").
+  Not pushed. The eight untracked `.DS_Store` files are untouched. No GX10 or LAN contact, no provider contact, no
+  credential used; no gateway was started in burst mode outside in-process loopback test fixtures. Phase 4 is in
+  progress; ready for WO 4.6, and WOs 4.6 to 4.8 remain.
+* **Still not production-usable.** Caps (WO 4.4) and redaction (WO 4.5) are in place, but cloud dispatch gets host
+  confinement, credential reading and the `X-ModelSaar-Escalated-To-Cloud` header only in WO 4.6.
+* **WO 4.5 passed independent review in attempt 1 of 3** (optional pre-dispatch PII redaction).
+  * Scope: only the body of a request escalated to a `locality: cloud` deployment, after escalation and before
+    that attempt's admission and dispatch. Local requests are never redacted.
+  * `builtin` (standard library only, `src/modelsaar/pii.py`): email addresses; phone numbers (international with
+    `+`, or grouped with separators; bare digit runs are not matched); payment-card numbers passing Luhn; IBANs of
+    the registered length for the countries in its table, passing mod-97. No claim of complete coverage.
+  * Redacted fields: message `content` strings, `text` parts, `reasoning_content`, and assistant `tool_calls`
+    arguments (still valid JSON). Tools and `response_format` schemas pass unchanged; images, audio and video are
+    never dropped.
+  * `engine`: a pluggable `RedactionEngine` loaded lazily from `modelsaar.pii_engine` (a Presidio-analyzer
+    adapter) behind the new optional extra `pii = ["presidio-analyzer>=2.2"]`. Core never imports it.
+    `[project].dependencies` is unchanged; only the extra was added.
+  * Refusal: with `require_redaction: true`, a missing engine, an engine error, an image, audio or video part, or
+    `pii_redaction: off` gives `422 redaction_unavailable` (`error.modelsaar.redaction` with the mode and cause,
+    the local blockers and the remedies); the cap reservation is released and nothing is sent. Without it, a
+    missing or failing engine falls back to `builtin`, and unredactable parts are sent as they are and counted.
+  * Decision records carry the mode and counts per entity type only, never matched text.
+  * Tests: `tests/test_burst_pii.py` (18): each entity type with false positives; body fields; the refusals; a fake
+    engine module through the same interface (pluggability, error refusal and fallback); a subprocess check that
+    `import modelsaar` imports neither the engine nor Presidio; the core dependency list; loopback gateway tests
+    (the fake cloud receives redacted text; canary values absent from the decision record, `/admin/decisions` and
+    logs; local requests unchanged; required-redaction 422s release the cap reservation and send nothing).
+  * Review question (still attempt 1 of 3): whether a redaction refusal leaves a local admission slot held.
+    Redaction already runs before the attempt's admission acquire, so no control flow changed; a comment states
+    the ordering, and two regression tests prove the admission pools return to baseline on the cloud-only route
+    and after a local admission wait (class B), with the cap reservation released, nothing sent and no canary leak.
+* Evidence, independent: full suite 1559 passed, 32 skipped; source hash unchanged before and after.
+* Evidence, Claude (final tree): `$V/bin/ruff check src tests` passed; `git diff --check` and new-file whitespace
+  checks clean; `-k "pii or redact"` 18 passed, 1573 deselected; `-k "burst or escalat or spend or cap or
+  admission"` 120 passed, 1471 deselected; neighbouring site, claim, protocol, hardening, trust-loopback and
+  eval-privacy tests 182 passed. Claude's own full-suite run was stopped before it finished and is not evidence.
+  Collection 1591, matching `site/facts.py` `TEST_COUNTS.total`. The independent run's 32 skips equal the earlier
+  local count (Playwright, isolation backend, `onnx`); their breakdown for this run was not itemised.
+* NOT RUN: Presidio itself (the `pii` extra is not installed; the engine path is tested only through a fake engine
+  module); a real cloud provider, credentials, live hardware/GX10/LAN; `site/build.py` and `site/check_site.py`
+  (`markdown` not installed, not authorised to install).
+* Docs follow-up found in this review: comments in `src/modelsaar/config.py` (`locality_mode`) and in the
+  `local_first_burst` section of `src/modelsaar/routing/router.py` still describe the caps and/or redaction as
+  future work. Left unchanged; to be corrected in the next relevant docs work order.
+* Next: WO 4.6 (cloud dispatch through the OpenAI-compatible adapter, fixture only).
+
+## Earlier checkpoint before WO 4.5 (2026-12-08, Phase 4: WO 4.4 passed independent review, committed locally; historical)
 
 * Branch `feat/phase-4-cloud-burst`. Local commits: WO 4.1 `81225d4`, WO 4.2 `5b0dd0c`, WO 4.3 `c7081bf`, the
   WO 4.2 and 4.3 records `fbc177a` ("Record Phase 4.2 and 4.3 progress"), and WO 4.4
