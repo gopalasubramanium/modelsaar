@@ -28,7 +28,7 @@ from .eligibility import filter_deployments, unsupported_remedy
 from .latency import LatencyTracker, ms_up
 from .requirements import Requirements, analyze_chat
 from .research import IMPORT_SOURCE, RESEARCH
-from .scoring import Candidate, rank
+from .scoring import Candidate, load_estimate_ms, rank
 from .tokens import estimate_chat_tokens
 
 log = logging.getLogger("modelsaar.router")
@@ -41,6 +41,11 @@ EMBED_IDENTITY_REMEDY = (
     "members of an embeddings alias must be one verified identity (shared digest or a declared "
     "backends[].models[].identity); after changing the model, re-index and set embeddings[].identity"
 )
+
+
+class _AllLocalOverBudget(Exception):
+    """Raised by ``_load_select`` in local_first_burst when every eligible local candidate is B by a measured
+    estimate and the request may escalate (ADR-002); ``route_chat`` turns it into the cloud decision."""
 
 
 class NoEligibleDeployment(Exception):
@@ -247,11 +252,18 @@ class Router:
         return out
 
     def not_contacted(self, adapter: BaseAdapter) -> bool:
-        """Under local_only a backend declared remote is never contacted: no discovery, health or residency
-        request, so neither metadata requests nor the backend's configured key leave the host."""
-        return self.cfg.security.locality_mode == "local_only" and adapter.cfg.locality != "local"
+        """Under local_only (and local_first_burst) a backend declared remote is never contacted: no discovery,
+        health or residency request, so neither metadata requests nor the backend's configured key leave the
+        host. A `locality: cloud` backend (burst mode only, ADR-002) is never contacted either: its deployments
+        come from its `models` declarations, and the only request it ever receives is an escalated dispatch."""
+        return adapter.cfg.locality == "cloud" or (self.cfg.security.local_only_routing and adapter.cfg.locality != "local")
 
-    NOT_CONTACTED = "not contacted: the backend is declared remote and security.locality_mode is local_only"
+    # Formatted with the backend's declared locality and the locality mode in force (identical to the earlier
+    # fixed text under local_only for a remote backend).
+    NOT_CONTACTED = "not contacted: the backend is declared {locality} and security.locality_mode is {mode}"
+    NOT_CONTACTED_CLOUD = (
+        "declared cloud deployment, not contacted for discovery or health; reachable only through burst escalation"
+    )
 
     def _configured_only(self, adapter: BaseAdapter) -> list[Deployment]:
         """The deployments the configuration names for a backend that is not contacted (``backends[].models`` and
@@ -261,14 +273,18 @@ class Router:
         declared = {m.name: m for m in cfg.models}
         names = list(dict.fromkeys([*declared, *(o.model for o in self.cfg.deployments if o.backend == cfg.id)]))
         out: list[Deployment] = []
+        cloud = cfg.locality == "cloud"
+        note = self.NOT_CONTACTED_CLOUD if cloud else self.NOT_CONTACTED.format(locality=cfg.locality, mode=self.cfg.security.locality_mode)
         for name in names:
             dep = Deployment(
                 id=f"{cfg.id}/{name}", backend_id=cfg.id, backend_type=cfg.type, model=name, runtime=cfg.type,
                 endpoint=adapter.endpoint, resource_pool=cfg.resource_pool, discovered=False, available_on_disk=False,
-                discovered_at=time.time(), healthy=False, locality=cfg.locality,
-                locality_evidence=f"operator declared backend locality={cfg.locality}; {self.NOT_CONTACTED}",
+                # A declared cloud deployment counts as available (its circuit breaker still applies); it is
+                # never ranked with local deployments, so this only lets the escalation predicate consider it.
+                discovered_at=time.time(), healthy=cloud, locality=cfg.locality,
+                locality_evidence=f"operator declared backend locality={cfg.locality}; {note}",
             )
-            dep.last_error = self.NOT_CONTACTED
+            dep.last_error = "" if cloud else note
             d = declared.get(name)
             if d:
                 dep.configured = True
@@ -538,7 +554,7 @@ class Router:
         for d in self.registry.all():
             if not (d.enabled and d.healthy):
                 continue
-            if self.cfg.security.locality_mode == "local_only" and d.locality != "local":
+            if self.cfg.security.local_only_routing and d.locality != "local":
                 continue
             out.append(
                 {
@@ -612,13 +628,28 @@ class Router:
         alias = self.cfg.aliases.get(alias_name) if alias_name else None
         dec.alias = alias_name
         dec.explicit = explicit is not None
+        if explicit is not None and explicit.locality == "cloud":
+            # ADR-002 refinement 7: a cloud deployment is reachable only through escalation from an alias.
+            dec.outcome = "no_eligible"
+            dec.locality_mode = self.cfg.security.locality_mode
+            dec.reasons.append(f"{explicit.id} is a cloud deployment; a cloud deployment cannot be requested directly")
+            dec.remedies.append("request an alias: a cloud deployment is used only when no local deployment can serve the request")
+            dec.exclusions = {explicit.id: ["cloud deployments are reachable only through burst escalation from an alias"]}
+            dec.exclusion_remedies = {explicit.id: list(dec.remedies)}
+            dec.overhead_ms = (time.monotonic() - t0) * 1000
+            self._record(dec)
+            raise NoEligibleDeployment(dec)
         hint = body.get("modelsaar") if isinstance(body.get("modelsaar"), dict) else {}
         profile = hint.get("profile") if hint else None
         if profile not in ("quality", "balanced", "fast"):
             profile = alias.profile if alias else self.cfg.routing.default_profile
         dec.profile = profile
 
-        thinking_possible = any(d.cap("thinking") == "supported" for d in self.registry.all())
+        # Cloud deployments (local_first_burst only) are never ranked with local ones: ordinary routing sees
+        # only the others, and the escalation predicate alone may consider the cloud ones (ADR-002).
+        burst_on = self.cfg.security.locality_mode == "local_first_burst"
+        cloud_deps = [d for d in self.registry.all() if d.locality == "cloud"]
+        thinking_possible = any(d.cap("thinking") == "supported" for d in self.registry.all() if d.locality != "cloud")
         req = analyze_chat(body, self.cfg.routing.token_estimate, thinking_possible, detect_research=self.cfg.routing.research.detect)
         request_fields = active_fields(body)
         requested_choices = body.get("n") or 1
@@ -631,7 +662,7 @@ class Router:
 
 
         # --- hard filters, pass 1: estimates only. No request content leaves the gateway here. ---
-        deps = self.registry.all()
+        deps = [d for d in self.registry.all() if d.locality != "cloud"]
 
         labels: dict[str, str] = {}
 
@@ -719,7 +750,13 @@ class Router:
             dec.classifier = {"used": False, "status": "skipped", "note": "deterministic classification was not ambiguous"}
         dec.requirements = req.as_dict()
 
+        bstate = self._burst_state(req, alias, explicit, res, deps, headers, body, caller_id) if burst_on and not job else None
         if not res.eligible:
+            if bstate is not None:
+                if bstate["can_escalate"]:
+                    reason = "no_local_candidate" if not bstate["local"] else "all_local_hard_ineligible"
+                    return self._burst_escalate(dec, req, alias, explicit, cloud_deps, request_fields, feasible, bstate, reason, t0)
+                dec.burst = self._burst_record(bstate, False)
             only_admission = [
                 e for e in res.exclusions if e.reasons and all(r.startswith(("admission queue", "circuit open")) for r in e.reasons)
             ]
@@ -835,7 +872,20 @@ class Router:
         budget = (alias.budget if alias and alias.budget else BudgetConfig()).tightened_by(request_budget(body))
         if job:
             configured, budget = budget, BudgetConfig()
-        self._load_select(dec, cands, req, budget, fixed, t0)
+        if bstate is not None and fixed is not None:
+            bstate["can_escalate"] = False  # a pinned, continuity-bound, explicit or cascade request stays put
+        try:
+            self._load_select(dec, cands, req, budget, fixed, t0, bstate)
+        except _AllLocalOverBudget:
+            reason = "local_hard_and_over_budget" if any(v["class"] == "H" for v in bstate["local"].values()) else "all_local_over_budget"  # type: ignore[index]
+            return self._burst_escalate(dec, req, alias, explicit, cloud_deps, request_fields, feasible, bstate, reason, t0)  # type: ignore[arg-type]
+        if bstate is not None:
+            for c in cands:
+                bstate["local"].setdefault(c.deployment.id, {"class": "Q"})
+            dec.burst = self._burst_record(bstate, False)
+            # The dispatch loop (server) may still find a candidate B by its admission wait (ADR-002 rule 5).
+            dec._burst = {**bstate, "req": req, "alias": alias, "explicit": explicit, "cloud_deps": cloud_deps,  # type: ignore[attr-defined]
+                          "request_fields": request_fields, "feasible": feasible, "t0": t0, "budget": budget}
         if job and configured.active:
             dec.budget = {
                 "applied": False,
@@ -1174,7 +1224,7 @@ class Router:
             )
         return d, ""
 
-    def _load_select(self, dec: Decision, cands: list, req, budget: BudgetConfig, fixed: str | None, t0: float) -> None:  # type: ignore[no-untyped-def]
+    def _load_select(self, dec: Decision, cands: list, req, budget: BudgetConfig, fixed: str | None, t0: float, burst: dict | None = None) -> None:  # type: ignore[no-untyped-def]
         """Estimate the time to answer for every ranked candidate; in ``prefer`` mode move the request to a
         candidate of comparable quality that is estimated to answer sooner; apply a latency budget.
 
@@ -1191,6 +1241,8 @@ class Router:
         est = {c.deployment.id: self.latency.estimate(c.deployment, req.primary_task, dec.stream, self.admission) for c in cands}
         for c in cands:
             c.timing = est[c.deployment.id].as_dict()
+        if burst is not None and fixed is None and budget.max_latency_ms is not None and budget.on_miss == "reject":
+            self._burst_budget_pass(dec, cands, req, budget, t0, est, burst)
         top = cands[0]
 
         def eta(c) -> float:  # type: ignore[no-untyped-def]
@@ -1236,6 +1288,10 @@ class Router:
                 dec.remedies.append("raise modelsaar.budget.max_latency_ms, use on_miss: best_effort, or retry when the deployment is less busy; estimates are not guarantees")
                 dec.candidates = [c.as_dict() for c in cands]
                 dec.load = info
+                if burst is not None:
+                    for c in cands:
+                        burst["local"].setdefault(c.deployment.id, {"class": "Q"})
+                    dec.burst = self._burst_record(burst, False)
                 dec.overhead_ms = (time.monotonic() - t0) * 1000
                 self._record(dec)
                 raise NoEligibleDeployment(dec)
@@ -1264,6 +1320,216 @@ class Router:
             # candidates of comparable quality, soonest first. Never set for a request that must stay put.
             info["spill"] = [c.deployment.id for c in sorted(band, key=lambda c: (eta(c), cands.index(c))) if c is not cands[0]]
         dec.load = info
+
+    # ------------------------------------------------------------------ #
+    # local_first_burst: the escalation predicate (ADR-002 section 3, WO 4.3)
+    #
+    # NOT production-usable yet: the spend and request caps are not enforced until WO 4.4 and redaction until
+    # WO 4.5. Cloud dispatch here uses the existing OpenAI-compatible adapter; host confinement, credentials and
+    # the response header are WO 4.6. Exercised only against loopback fixtures.
+    # ------------------------------------------------------------------ #
+    def _burst_state(self, req: Requirements, alias, explicit: Deployment | None, res, deps: list[Deployment],  # type: ignore[no-untyped-def]
+                     headers: dict[str, str], body: dict[str, Any], caller_id: str) -> dict[str, Any]:
+        """The H/O classification of the local candidates the filter excluded, the members of L the
+        registry cannot show (each class O), and whether the request may escalate at all."""
+        local: dict[str, dict[str, Any]] = {}
+        for e in res.exclusions:
+            local[e.deployment_id] = {"class": e.burst_class, "blockers": list(e.reasons)}
+        if explicit is None:
+            registered = {d.id for d in deps}
+            backends = {b.id: b for b in self.cfg.backends}
+            if alias is not None and alias.deployments:
+                for did in alias.deployments:
+                    b = backends.get(did.split("/", 1)[0])
+                    if did not in registered and (b is None or b.locality != "cloud"):
+                        local[did] = {"class": "O", "blockers": ["alias member is not registered (unavailable)"]}
+            else:
+                for b in self.cfg.backends:
+                    if b.locality != "cloud" and not any(d.backend_id == b.id for d in deps):
+                        local[f"backend:{b.id}"] = {"class": "O", "blockers": ["no deployment registered for this backend (discovery or health failed)"]}
+        continuity = ""
+        if req.is_tool_result_turn:
+            continuity = "tool_round_trip"
+        elif req.needs_continuation:
+            continuity = "continuation"
+        elif self.cfg.affinity.mode == "session":
+            key, _, _ = self.affinity.extract_session(headers, body)
+            if key and self.affinity.get(caller_id, key):
+                continuity = "session"
+        has_o = any(v["class"] == "O" for v in local.values())
+        return {"local": local, "continuity": continuity, "can_escalate": not continuity and not has_o}
+
+    @staticmethod
+    def _burst_record(bstate: dict[str, Any], escalated: bool, reason: str = "", cloud: dict[str, Any] | None = None) -> dict[str, Any]:
+        local = bstate["local"]
+        if not reason:
+            reason = (
+                "pinned_continuity" if bstate["continuity"]
+                else "local_qualified" if any(v["class"] == "Q" for v in local.values())
+                else "local_otherwise_excluded"
+            )
+        out: dict[str, Any] = {"escalated_to_cloud": escalated, "escalation_reason": reason, "local_classification": dict(local)}
+        if bstate["continuity"]:
+            out["pin_reason"] = bstate["continuity"]
+        if cloud is not None:
+            out["cloud"] = cloud
+        return out
+
+    def _estimate_measured(self, dep: Deployment, e: Any, task: str) -> bool:
+        """ADR-002 rule 3: every part of the estimate rests on measurements."""
+        src = e.service_source
+        if not (src.startswith(("observed:", "observed-total:", "observed-hold:")) or src == "measured"):
+            return False
+        if e.wait_ms > 0 and not self.latency.hold(dep, task)[1].startswith("observed:"):
+            return False
+        return bool(dep.loaded or load_estimate_ms(dep)[1] == "measured")
+
+    def _burst_budget_pass(self, dec: Decision, cands: list, req, budget: BudgetConfig, t0: float, est: dict, burst: dict[str, Any]) -> None:  # type: ignore[no-untyped-def]
+        """Classify each eligible local candidate B (measured estimate beyond the remaining latency budget) or
+        Q, and re-evaluate in ranking order: the first Q that fits is served. All B: escalation, when allowed."""
+        limit = float(budget.max_latency_ms)  # type: ignore[arg-type]
+        spent = (time.monotonic() - t0) * 1000
+        remaining = limit - spent
+        for c in cands:
+            e = est[c.deployment.id]
+            entry: dict[str, Any] = {"class": "Q"}
+            if self._estimate_measured(c.deployment, e, req.primary_task):
+                if e.eta_ms > remaining:
+                    entry = {"class": "B", "budget": {
+                        "limit": "max_latency_ms", "limit_ms": limit, "spent_ms": round(spent, 1), "remaining_ms": round(remaining, 1),
+                        "estimate_ms": ms_up(e.eta_ms), "service_source": e.service_source, "kind": "measured_estimate"}}
+            elif e.eta_ms > remaining:
+                entry["note"] = f"estimate {ms_up(e.eta_ms)} ms ({e.service_source}) is not fully measured, so it is not B"
+            burst["local"][c.deployment.id] = entry
+        qs = [c for c in cands if burst["local"][c.deployment.id]["class"] == "Q"]
+        if not qs:
+            if burst["can_escalate"]:
+                dec.candidates = [c.as_dict() for c in cands]
+                raise _AllLocalOverBudget()
+            return
+        first = qs[0]
+        if first is not cands[0] and est[first.deployment.id].eta_ms <= remaining:
+            skipped = [c.deployment.id for c in cands[: cands.index(first)]]
+            cands.insert(0, cands.pop(cands.index(first)))
+            first.notes.append("burst re-evaluation: the best-ranked local candidate not over the remaining budget")
+            dec.reasons.append(
+                f"local re-evaluation (local_first_burst): {', '.join(skipped)} cannot answer within the remaining "
+                f"{remaining:.0f} ms by measured estimate; {first.deployment.id} can, so the request stays local"
+            )
+
+    def _burst_cloud_candidates(self, req: Requirements, alias, explicit: Deployment | None, cloud_deps: list[Deployment],  # type: ignore[no-untyped-def]
+                                request_fields: set[str], feasible) -> tuple[list[Candidate], dict[str, Any], dict[str, list[str]], dict[str, list[str]]]:  # type: ignore[no-untyped-def]
+        """The qualifying cloud members of the requested alias (ranked), the provenance per cloud candidate,
+        and the blockers and remedies of those that do not qualify. An explicit request has no cloud member."""
+        burst = self.cfg.burst
+        if explicit is not None or burst is None:
+            return [], {}, {}, {}
+        members = [d for d in cloud_deps if not (alias and alias.deployments) or d.id in alias.deployments]
+        res = filter_deployments(
+            members, req, self.cfg.security.model_copy(update={"locality_mode": "allow_remote"}), alias=alias,
+            feasibility=feasible, backend_unsupported_fields=lambda d: self.adapters[d.backend_id].unsupported_fields(),
+            request_fields=request_fields,
+        )
+        blockers = {e.deployment_id: list(e.reasons) for e in res.exclusions}
+        remedies = {e.deployment_id: list(e.remedies) for e in res.exclusions}
+        prices = {(p.backend, p.model): p for p in burst.prices}
+        info: dict[str, Any] = {}
+        ok: list[Deployment] = []
+        for d in members:
+            b = self.adapters[d.backend_id].cfg
+            prov = burst.provider_for(b.base_url)
+            price = prices.get((d.backend_id, d.model))
+            extra: list[str] = []
+            if prov is None:
+                extra.append("cloud host is not on the burst allow-list")
+            if price is None:
+                extra.append("burst_price_missing: no burst.prices entry for this deployment")
+                remedies.setdefault(d.id, []).append(f"add a burst.prices entry for backend {d.backend_id!r}, model {d.model!r}")
+            if extra:
+                blockers.setdefault(d.id, []).extend(extra)
+            info[d.id] = {
+                "provider": prov.name if prov else None,
+                "host": urlsplit(b.base_url).netloc,
+                "price": {"input_per_million": price.input_per_million, "output_per_million": price.output_per_million} if price else None,
+                "blockers": blockers.get(d.id, []),
+            }
+            if d.id not in blockers:
+                ok.append(d)
+        weights = getattr(self.cfg.routing.profiles, alias.profile if alias else self.cfg.routing.default_profile)
+        return rank(ok, req.primary_task, weights, self.cfg.routing, None, tasks=req.tasks), info, blockers, remedies
+
+    def _burst_escalate(self, dec: Decision, req: Requirements, alias, explicit: Deployment | None, cloud_deps: list[Deployment],  # type: ignore[no-untyped-def]
+                        request_fields: set[str], feasible, bstate: dict[str, Any], reason: str, t0: float) -> Decision:  # type: ignore[no-untyped-def]
+        """Every local candidate is H or B (or there is none): consider the alias's cloud members. Returns the
+        routed decision, or raises NoEligibleDeployment naming the local and cloud blockers."""
+        ranked, info, blockers, remedies = self._burst_cloud_candidates(req, alias, explicit, cloud_deps, request_fields, feasible)
+        if ranked:
+            chosen = ranked[0]
+            dec.burst = self._burst_record(bstate, True, reason, info)
+            dec.candidates = [c.as_dict() for c in ranked]
+            dec.chosen = chosen.deployment.id
+            dec.evidence = chosen.evidence.split(" (blend")[0]
+            dec.failover_allowed = False
+            dec.failover_note = "cloud escalation: dispatched once; no failover to another deployment (ADR-002)"
+            classes = ", ".join(f"{k}={v['class']}" for k, v in bstate["local"].items()) or "none"
+            dec.reasons.append(
+                f"escalated to cloud deployment {chosen.deployment.id} ({reason}): no local candidate can serve the request "
+                f"(local classification: {classes})"
+            )
+            dec.outcome = "routed"
+            dec.overhead_ms = (time.monotonic() - t0) * 1000
+            return dec
+        dec.burst = self._burst_record(bstate, False, "no_qualifying_cloud", info)
+        for did, why in blockers.items():
+            dec.exclusions[did] = why
+            dec.exclusion_remedies[did] = remedies.get(did, [])
+        for did, v in bstate["local"].items():
+            if v["class"] == "B":
+                dec.exclusions[did] = [f"cannot answer within the remaining budget: {v['budget']}"]
+        dec.remedies = sorted({*dec.remedies, *(r for rs in remedies.values() for r in rs)})
+        dec.outcome = "no_eligible"
+        dec.reasons.append(
+            f"cloud was considered ({reason}) but no cloud member of the alias qualifies"
+            + ("" if info else " (the alias has no cloud deployment)")
+        )
+        dec.overhead_ms = (time.monotonic() - t0) * 1000
+        self._record(dec)
+        raise NoEligibleDeployment(dec)
+
+    def burst_after_wait(self, dec: Decision, dep_id: str, e: AdmissionRejected, over_budget: bool, wait_bound: str,
+                         waited_ms: float, tried: list[str]) -> tuple[str, str | None]:
+        """Called by the chat dispatch loop when admission to a local candidate failed before anything was sent.
+        ADR-002 rule 5: the candidate is B only when its wait actually reached the remaining budget; then the
+        remaining local candidates are tried in ranking order, and only when all of them are B (and L has no
+        O) is cloud considered. Returns ("local", id), ("cloud", id), ("refuse", None) or ("none", None) for
+        today's behaviour."""
+        ctx = getattr(dec, "_burst", None)
+        if ctx is None or not dec.failover_allowed:
+            return "none", None
+        timeout = e.status != 429 and "queue timeout" in e.message
+        if timeout and (over_budget or wait_bound == "queue_timeout_s"):
+            ctx["local"][dep_id] = {"class": "B", "budget": {"limit": "max_wait_ms" if over_budget else "queue_timeout_s",
+                                                              "waited_ms": round(waited_ms), "kind": "admission_wait"}}
+        else:
+            ctx["local"][dep_id] = {"class": "O", "blockers": [e.message]}
+            ctx["can_escalate"] = False
+            dec.burst = self._burst_record(ctx, False)
+            return "none", None
+        nxt = next((c["deployment"] for c in dec.candidates if c["deployment"] not in tried), None)
+        if nxt is not None:
+            dec.burst = self._burst_record(ctx, False)
+            dec.reasons.append(f"local re-evaluation (local_first_burst): {dep_id} is B (admission wait reached the budget); trying {nxt}")
+            return "local", nxt
+        if not ctx["can_escalate"]:
+            dec.burst = self._burst_record(ctx, False)
+            return "none", None
+        reason = "local_hard_and_over_budget" if any(v["class"] == "H" for v in ctx["local"].values()) else "all_local_over_budget"
+        try:
+            self._burst_escalate(dec, ctx["req"], ctx["alias"], ctx["explicit"], ctx["cloud_deps"], ctx["request_fields"],
+                                 ctx["feasible"], ctx, reason, ctx["t0"])
+        except NoEligibleDeployment:
+            return "refuse", None
+        return "cloud", dec.chosen
 
     def _reasons(self, dec: Decision, chosen, n_eligible: int, n_excluded: int) -> list[str]:
         r = []

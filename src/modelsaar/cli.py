@@ -236,7 +236,7 @@ def _probe_via_gateway(cfg: Config, args: argparse.Namespace) -> None:
             for d in deps
             if d.get("role") == "generative" and (d.get("state") or {}).get("healthy") and (args.all or d["id"] in args.deployment)
         ]
-        if cfg.security.locality_mode == "local_only":
+        if cfg.security.local_only_routing:
             targets = [d["id"] for d in deps if d["id"] in targets and d.get("locality") == "local"]
         if not targets:
             print("no matching generative deployments (check `modelsaar discover`)")
@@ -263,7 +263,7 @@ def _probe_offline(cfg: Config, args: argparse.Namespace) -> None:
         r = Router(cfg, store)
         await r.refresh()
         targets = [d for d in r.registry.all() if d.role == "generative" and d.healthy and (args.all or d.id in args.deployment)]
-        if cfg.security.locality_mode == "local_only":
+        if cfg.security.local_only_routing:
             targets = [d for d in targets if d.locality == "local"]
         if not targets:
             print("no matching generative deployments (check `modelsaar discover`)")

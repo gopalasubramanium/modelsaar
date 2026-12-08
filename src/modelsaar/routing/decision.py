@@ -84,6 +84,11 @@ class Decision:
     # Set only by a dry run (Router.route_chat(dry=True)): nothing was dispatched or recorded, and which
     # steps of a live request were skipped because they would send request content somewhere.
     dry_run: dict[str, Any] = field(default_factory=dict)
+    # security.locality_mode: local_first_burst only (ADR-002 section 6; WO 4.3). The keys `escalated_to_cloud`,
+    # `escalation_reason`, `local_classification` (per local candidate: class H/B/O/Q with its blockers or budget
+    # numbers) and `cloud` (per cloud candidate: provider, host, price entry, blockers). Metadata only, no
+    # prompt or completion text. Empty, and absent from the record, in every other mode.
+    burst: dict[str, Any] = field(default_factory=dict)
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -130,6 +135,7 @@ class Decision:
             **({"research": self.research} if self.research else {}),
             **({"response": self.response} if self.response else {}),
             **({"dry_run": self.dry_run} if self.dry_run else {}),
+            **self.burst,
         }
 
     def summary_line(self) -> str:

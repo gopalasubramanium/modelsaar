@@ -275,7 +275,7 @@ class LifecycleManager:
                 memory = adm.memory_view(dep)
                 if not dep.enabled or not dep.healthy:
                     why = "unhealthy or disabled"
-                elif self.router.cfg.security.locality_mode == "local_only" and dep.locality != "local":
+                elif self.router.cfg.security.local_only_routing and dep.locality != "local":
                     why = "outside the local-only policy"
                 elif not adapter.cfg.lifecycle.managed or "load" not in adapter.lifecycle_operations():
                     why = "managed loading is unavailable"
@@ -329,7 +329,7 @@ class LifecycleManager:
             if expected_fingerprint is not None:
                 current = self.router.registry.get(dep_id)
                 if (current is None or current.fingerprint != expected_fingerprint or not current.healthy or not current.enabled
-                        or (self.router.cfg.security.locality_mode == "local_only" and current.locality != "local")):
+                        or (self.router.cfg.security.local_only_routing and current.locality != "local")):
                     await reservation.release(submitted=False)
                     raise LifecycleError("worker identity, policy or availability changed before loading", 409, "placement_changed")
             keep_alive = lc.keep_alive_s

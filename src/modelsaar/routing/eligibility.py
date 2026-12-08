@@ -17,6 +17,15 @@ class Exclusion:
     deployment_id: str
     reasons: list[str] = field(default_factory=list)
     remedies: list[str] = field(default_factory=list)
+    # The reasons that are hard-ineligibility (class H of ADR-002): a required capability `unsupported` or
+    # `unknown`, the alias's vision requirement, or input plus reserved output beyond the served context. Every
+    # other reason (health, memory, disable, locality, role, tags, field support, unknown context, ...) is O.
+    hard: list[str] = field(default_factory=list)
+
+    @property
+    def burst_class(self) -> str:
+        """"H" when every reason is hard-ineligibility, otherwise "O" (ADR-002 section 3.1)."""
+        return "H" if self.reasons and all(r in self.hard for r in self.reasons) else "O"
 
 
 @dataclass
@@ -44,9 +53,11 @@ def _cap_check(dep: Deployment, key: str, label: str, ex: Exclusion) -> None:
     v = dep.cap(key)
     if v == "unsupported":
         ex.reasons.append(f"{label} required; capability {key} is unsupported ({dep.capabilities[key].provenance})")
+        ex.hard.append(ex.reasons[-1])
         ex.remedies.append(unsupported_remedy(key))
     elif v == "unknown":
         ex.reasons.append(f"{label} required; capability {key} is unknown (treated conservatively as not eligible)")
+        ex.hard.append(ex.reasons[-1])
         override = f"declare `capabilities: {{{key}: supported}}` for {dep.model} under deployments[] (operator provenance)"
         if key in _PROBEABLE:
             ex.remedies.append(f"run `modelsaar probe {dep.id} --which {key}` to verify {key}, or {override}")
@@ -127,15 +138,16 @@ def filter_deployments(
             ex.remedies.append("check that the inference server is running (`modelsaar doctor`)")
         if dep.role != req.role:
             ex.reasons.append(f"role mismatch: request needs {req.role}, deployment role is {dep.role}")
-        if security.locality_mode == "local_only" and dep.locality != "local":
+        if security.local_only_routing and dep.locality != "local":
             ex.reasons.append(
-                f"locality policy local_only; deployment locality is {dep.locality} ({dep.locality_evidence[:80]})"
+                f"locality policy {security.locality_mode}; deployment locality is {dep.locality} ({dep.locality_evidence[:80]})"
             )
             ex.remedies.append("set security.locality_mode: allow_remote only if remote inference is acceptable")
         if alias and alias.require_tags and not set(alias.require_tags) <= set(dep.tags):
             ex.reasons.append(f"alias requires tags {list(alias.require_tags)}; deployment has {dep.tags}")
         if alias and alias.require_vision and dep.cap("vision") != "supported":
             ex.reasons.append("alias requires vision; capability vision is not supported/verified")
+            ex.hard.append(ex.reasons[-1])
         if req.role == "generative":
             if req.needs_tools and req.tool_choice_mode != "none":
                 _cap_check(dep, "tools", "tool calling", ex)
@@ -177,6 +189,7 @@ def filter_deployments(
                     f"{' + reasoning ' + str(req.tokens.reasoning_allowance) if dep.cap('thinking') == 'supported' else ''}; "
                     f"{method})"
                 )
+                ex.hard.append(ex.reasons[-1])
                 ex.remedies.append("shorten the conversation, lower max_tokens, or serve the model with a larger context")
             if dep.max_output_tokens and req.tokens and req.tokens.output_allowance > dep.max_output_tokens:
                 ex.reasons.append(

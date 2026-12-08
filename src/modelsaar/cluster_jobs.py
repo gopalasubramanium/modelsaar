@@ -208,5 +208,5 @@ class Job:
             and current
             and current.enabled
             and current.fingerprint == self.fingerprints[dep.id]
-            and (router.cfg.security.locality_mode != "local_only" or current.locality == "local")
+            and (not router.cfg.security.local_only_routing or current.locality == "local")
         )

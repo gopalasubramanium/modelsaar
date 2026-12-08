@@ -493,6 +493,18 @@ async def _chat_core(
                     other = None
                 if other:
                     continue
+            # local_first_burst (ADR-002, WO 4.3): a wait that reached the remaining budget makes this candidate
+            # B; the remaining local candidates are tried first, and cloud only when every one of them is H or B.
+            if not cluster_job:
+                kind, nxt = router.burst_after_wait(
+                    dec, dep_id, e, bool(over_budget), "max_wait_ms" if wait_until is not None else "queue_timeout_s", waited * 1000, tried
+                )
+                if kind in ("local", "cloud"):
+                    dec.chosen = nxt  # type: ignore[assignment]
+                    continue
+                if kind == "refuse":
+                    state.requests_failed += 1
+                    return _no_eligible_response(dec)
             return _saturated(e, dep_id, dep, over_budget)
         if reservation.evicted:
             dec.evictions.extend(reservation.evicted)
@@ -1536,9 +1548,9 @@ async def ocr_endpoint(request: Request) -> Response:
                     code="layout_unavailable",
                 ),
             )
-        if lc.engine == "service" and lc.locality != "local" and state.cfg.security.locality_mode == "local_only":
+        if lc.engine == "service" and lc.locality != "local" and state.cfg.security.local_only_routing:
             state.requests_failed += 1
-            return _json(422, error_body("the configured layout service is declared remote; refused under security.locality_mode=local_only", code="locality"))
+            return _json(422, error_body(f"the configured layout service is declared remote; refused under security.locality_mode={state.cfg.security.locality_mode}", code="locality"))
         try:
             page = open_page(req["layout_image"], ocfg)  # header only: an oversized page is refused before any decode or call
             if builtin:
@@ -2463,8 +2475,8 @@ async def admin_probe(request: Request) -> Response:
         return _json(404, error_body(f"deployment {dep_id!r} not found", code="unknown_deployment"))
     if dep.role != "generative" or not dep.healthy:
         return _json(422, error_body(f"{dep_id} is not a healthy generative deployment", code="not_probeable"))
-    if state.cfg.security.locality_mode == "local_only" and dep.locality != "local":
-        return _json(422, error_body(f"{dep_id} is not local; probes send prompts and are refused under local_only", code="locality"))
+    if state.cfg.security.local_only_routing and dep.locality != "local":
+        return _json(422, error_body(f"{dep_id} is not local; probes send prompts and are refused under {state.cfg.security.locality_mode}", code="locality"))
     which = body.get("which") or None
     if which is not None and (not isinstance(which, list) or any(w not in PROBE_NAMES for w in which)):
         return _json(400, error_body(f"which must be a subset of {sorted(PROBE_NAMES)}", code="invalid_request_error"))

@@ -102,9 +102,9 @@ class SecurityConfig(StrictModel):
     # one run without writing the file.
     trust_loopback: bool = False
     # local_only: only deployments with locality=local are eligible.
-    # local_first_burst (opt-in, ADR-002): accepted and validated here (WO 4.2). Its runtime locality handling
-    # (ordinary routing as under local_only; cloud only through the escalation predicate) is WO 4.3; until then
-    # the existing checks, which compare with "local_only", do not treat it as local_only.
+    # local_first_burst (opt-in, ADR-002): ordinary routing exactly as under local_only (see local_only_routing);
+    # `locality: cloud` deployments are reached only through the escalation predicate (WO 4.3). Not production-usable
+    # until the spend caps (WO 4.4) and redaction (WO 4.5) are enforced.
     locality_mode: Literal["local_only", "allow_remote", "local_first_burst"] = "local_only"
     # Backends may only be contacted at these hosts (exact host or host:port).
     # Populated from backend base_urls at load time; extra entries allowed.
@@ -114,6 +114,13 @@ class SecurityConfig(StrictModel):
     # Never log prompts/responses/tool args/reasoning by default.
     log_prompts: bool = False
     telemetry_opt_in: bool = False
+
+    @property
+    def local_only_routing(self) -> bool:
+        """True when ordinary routing, discovery and health checks may use only `locality: local` deployments:
+        under `local_only`, and under `local_first_burst`, whose remote deployments stay excluded as under
+        `local_only` and whose cloud deployments are never ranked with local ones (ADR-002 section 1)."""
+        return self.locality_mode in ("local_only", "local_first_burst")
 
 
 # --------------------------------------------------------------------------- #
@@ -1271,7 +1278,7 @@ class Config(StrictModel):
                 "server.host is not loopback but security.allow_lan is false; "
                 "set security.allow_lan: true explicitly to expose the gateway on the LAN"
             )
-        if self.security.locality_mode == "local_only" and self.hosted_tools.enabled:
+        if self.security.local_only_routing and self.hosted_tools.enabled:
             import ipaddress
 
             for t in self.hosted_tools.http:
@@ -1282,7 +1289,7 @@ class Config(StrictModel):
                     local = host == "localhost"
                 if not local:
                     raise ValueError(
-                        f"hosted_tools.http[{t.name}]: {hostport} is not a loopback address; under security.locality_mode=local_only "
+                        f"hosted_tools.http[{t.name}]: {hostport} is not a loopback address; under security.locality_mode={self.security.locality_mode} "
                         "tool calls stay on this host (set security.locality_mode: allow_remote only if remote tool calls are acceptable)"
                     )
         for a in self.aliases:
