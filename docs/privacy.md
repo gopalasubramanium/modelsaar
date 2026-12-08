@@ -11,6 +11,7 @@ cannot.
 | Authentication | Generated inference key(s) and a separate admin key (mode 600). No default/universal key exists | `keys/api_keys`, `keys/admin_key` |
 | Admin vs inference authority | `/admin/*` requires the admin key; an inference key is rejected (403). The admin key is also accepted on inference routes (one-way separation): keep it on the host only | `security.py` |
 | Execution locality | `local_only`: only deployments with locality `local` are eligible or advertised. A backend declared `locality: remote` is not contacted at all. Ollama cloud-forwarded models (`remote_model`/`remote_host`, `:cloud` names) are classified `remote` with the evidence recorded; generic endpoints carry the operator's declaration as a stated trust assumption | `security.locality_mode` |
+| Cloud burst (opt-in) | Off: `local_only` is the default, and outside burst mode a backend declared `locality: cloud` is refused when the configuration loads. With `security.locality_mode: local_first_burst` and a `burst:` section, a request may go to an allow-listed cloud provider only when every local candidate is hard-ineligible or over its time budget, or the alias names no local or remote member; any other local candidate keeps it local ([below](#local-first-cloud-burst-opt-in)); hard caps, optional redaction and per-dispatch credential handling apply. The evidence is loopback fixtures only; use with a real cloud provider is NOT RUN <!-- claim: CB01 --> <!-- claim: CB02 --> <!-- claim: CB07 --> | `security.locality_mode`, `burst` |
 | Admin console | `/admin/ui` is a static page; its data endpoints need the admin key in a header (no cookie, key kept in the browser tab only). Shows routing metadata only; secrets and URL credentials/query values in the configuration are not sent to the browser; a short allowlist of routing settings can be changed, nothing else ([admin console](admin-console.md)) | `admin_console.py` |
 | Backend destinations | Adapters only build paths relative to the configured `base_url`; absolute or protocol-relative paths raise; redirects are not followed; hosts are allow-listed | `adapters/base.py` |
 | Remote media | Never fetched. Requests with `http(s)` image URLs are rejected with a remedy (send `data:` URLs) | `security.fetch_remote_media: false` |
@@ -88,6 +89,60 @@ in `docs/progress.md`).
 | Remote media | `routing/eligibility.py` (remote image URL is a hard exclusion while `fetch_remote_media` is false); the gateway has no media-fetch code; other URL part types are refused | `tests/test_acceptance.py::test_remote_image_url_rejected_not_fetched`, `tests/test_hardening_2026_10_11.py::test_unsupported_content_part_types_rejected_before_any_dispatch`; new: `tests/test_locality_paths.py::test_local_only_remote_image_url_is_neither_fetched_nor_forwarded` |
 | Model pulls | `pulls.py` `_guard`: a backend declared remote is refused under `local_only` (`422 locality`, WO 1.5 fix), before anything is sent; otherwise admin only, `lifecycle.managed`, `allow_pull` and an exact-name allowlist, sent to the backend's own runtime | new: `tests/test_locality_paths.py::test_local_only_refuses_a_model_pull_on_a_remote_backend` (every outbound request observed); `tests/test_model_pull.py::test_off_by_default_admin_only_and_never_from_inference` |
 | Discovery, health and residency | `routing/router.py` `not_contacted`: under `local_only` a backend declared remote is never contacted (no discovery, health or residency request; WO 1.5 fix). Its configured deployments are listed unhealthy and remote, so a request naming one is refused with its locality reason. For every other backend, `adapters/base.py`: hosts on `security.allowed_backend_hosts`, relative paths only, redirects not followed | new: `tests/test_locality_paths.py::test_local_only_never_contacts_a_backend_declared_remote` (every outbound request observed); `tests/test_acceptance.py::test_backend_host_allowlist_enforced` |
+
+## Local-first cloud burst (opt-in)
+
+`local_only` is the default, and nothing is sent to a cloud provider unless the operator sets
+`security.locality_mode: local_first_burst` and adds a `burst:` section. Under `local_only` and `allow_remote` a
+backend declared `locality: cloud` is refused when the configuration loads, and a configuration that does not set
+burst mode loads exactly as before. <!-- claim: CB01 -->
+
+* **Configuration.** The `burst:` section lists the allowed providers with their hosts, a credential *reference*
+  per provider (an environment-variable name or a file path; an inline secret is refused), a price per million
+  input and output tokens for each cloud model, and three required hard caps: `daily_spend_cap`,
+  `monthly_spend_cap` and `daily_request_cap`. A cloud host off the allow-list, a missing cap or a `burst:`
+  section outside burst mode is refused when the configuration loads. <!-- claim: CB01 -->
+* **When a request may go to the cloud.** Only after the local check recorded in the decision: every local
+  candidate of the requested alias is hard-ineligible (a required capability `unsupported` or `unknown`, or too
+  little context) or cannot answer within the request's remaining time budget by a measured estimate or an
+  admission wait that reached it, or the alias names no local or remote member. Any local candidate that qualifies, or that is excluded for
+  another reason (health, memory admission, a disabled deployment), keeps the request local; an unmeasured
+  estimate does not count. Only that alias's own cloud members are considered, each needing every required
+  capability `supported`. A request naming a cloud deployment id directly is refused with a 422. Tool follow-ups,
+  continuations and pinned sessions never go to the cloud, and a request already dispatched locally never
+  escalates after it fails. A cloud backend is not contacted for discovery, health
+  checks or `modelsaar doctor`. See [routing](routing.md#cloud-escalation-local_first_burst-opt-in).
+  <!-- claim: CB02 -->
+* **Hard caps.** Before a cloud dispatch the gateway reserves the request's maximum cost and one request in the
+  state database, atomically, so concurrent requests cannot exceed a cap; the reported usage then replaces the
+  reservation, and missing usage leaves it standing. When a cap would be exceeded and nothing else qualifies, the
+  answer is `422 burst_cap_exhausted`, naming the cap, its use and its reset time (UTC). <!-- claim: CB03 -->
+* **Optional redaction** (`burst.pii_redaction`, default `off`). `builtin` replaces email addresses, phone numbers,
+  payment-card numbers (Luhn-checked) and IBANs (mod-97-checked) in the text sent to a cloud deployment;
+  `engine` uses a pluggable engine from the optional `pii` extra, which the core package never imports. Local
+  requests are never redacted. Decision records keep only the mode and the counts per entity type, never the
+  matched text. Tool definitions and schemas pass unchanged, and images are never dropped. With
+  `require_redaction: true`, a missing engine, an engine error or a part that cannot be redacted (an image,
+  audio, video) is refused with `422 redaction_unavailable`, and nothing is sent. <!-- claim: CB04 -->
+* **Limits of redaction.** `builtin` looks only for those four kinds of value; names, postal addresses and other
+  personal data are sent as written. Detection beyond the four tested kinds, and the Presidio-based engine
+  itself (tested only through a fake engine module), are NOT RUN. <!-- claim: CB08 -->
+* **Dispatch.** Only through the OpenAI-compatible adapter, and only to a host on that provider's allow-list. The
+  credential is read from its reference for each dispatch, sent only as that request's `Authorization` header and
+  stored nowhere; a missing or unusable credential is refused with a 422 before anything is sent. The exact
+  value is removed from upstream error bodies, the gateway's own log lines and the `httpx`/`httpcore` log
+  records. A redirect is not followed: the answer is `502 upstream_redirect_refused`, and only the target host is
+  recorded. <!-- claim: CB05 -->
+* **What is recorded and shown.** In burst mode every decision record keeps `escalated_to_cloud`, the escalation
+  reason, the local classification, the redaction counts and the cap use, never prompt or completion text, and
+  every chat answer carries `X-ModelSaar-Escalated-To-Cloud: true` or `false`. The admin console,
+  `modelsaar status` and `modelsaar decisions` show the escalation, its reason, the redaction counts and cap use
+  against each limit; caps change only in the configuration file. <!-- claim: CB06 -->
+* **Evidence.** Every statement above rests on fixture tests: a fake backend declared `locality: cloud` on
+  loopback, with a synthetic credential. Use with a real cloud provider (real credentials, TLS to a real host, a
+  provider's own answers, usage reports and billing) is NOT RUN. Known limits: a successful cloud answer is
+  relayed as the provider sent it, and `httpcore`'s DEBUG trace can print a redirect's path and query (not the
+  credential). <!-- claim: CB07 -->
 
 ## Reporting
 

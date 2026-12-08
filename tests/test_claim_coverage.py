@@ -426,3 +426,60 @@ def test_phase_3_docs_and_integrations_cite_exactly_their_registered_claims():
     integrations = (ROOT / "site/content/integrations.html").read_text(encoding="utf-8")
     assert re.search(r'<span data-claim="VC11">NOT RUN: a Cursor-shaped protocol test', integrations)
     assert re.search(r'<span data-claim="VC10">NOT RUN: a real Claude Code session\. [^<]*adaptive thinking[^<]*ModelSaar refuses', integrations)
+
+
+# ---- Phase 4 closeout (WO 4.8) ---------------------------------------------------------------------------------
+PHASE4_DOCS = ["docs/privacy.md", "docs/routing.md"]
+PHASE4_IDS = {f"CB{n:02d}" for n in range(1, 9)}
+
+
+def test_phase_4_docs_and_privacy_page_cite_exactly_their_registered_claims():
+    claims = _claims()
+    cited: dict[str, set[str]] = {}
+    for f in PHASE4_DOCS:
+        text = (ROOT / f).read_text(encoding="utf-8")
+        ids = set(MD_CLAIM.findall(text))
+        assert ids <= set(claims), (f, sorted(ids - set(claims)))
+        assert not_run_without_label(text, claims) == [], f
+        cited[f] = ids
+    privacy = (ROOT / "site/content/privacy.html").read_text(encoding="utf-8")
+    cited["/privacy/"] = set(HTML_CLAIM.findall(privacy))
+    for cid in sorted(PHASE4_IDS):
+        c = claims[cid]
+        assert c["origin"] == "WO 4.8 supplemental", cid
+        assert c["status"] in ("fixture", "NOT RUN"), cid
+        assert not c.get("evidence"), f"{cid}: no Phase 4 row rests on a live run"
+        if c["status"] == "fixture":
+            assert c["tests"], cid
+        else:
+            assert not c["tests"], cid
+    assert {cid for cid in PHASE4_IDS if claims[cid]["status"] == "NOT RUN"} == {"CB07", "CB08"}
+    # Both directions, per page: every CB id registered for a page is cited there, and every CB id cited there is
+    # registered for it.
+    for page, ids in cited.items():
+        registered = {cid for cid in PHASE4_IDS if page in claims[cid]["pages"]}
+        assert ids & PHASE4_IDS == registered, (page, sorted(registered ^ (ids & PHASE4_IDS)))
+    # "local_only is the default" comes first: before any burst-mode statement in each burst section, and a real
+    # provider is labelled NOT RUN wherever burst mode is described.
+    burst_li = re.search(r"<li><strong>Cloud burst is opt-in and off by default\.</strong>(.*?)</li>", privacy, re.S)
+    assert burst_li and burst_li.group(1).lstrip().startswith('<span data-claim="CB01">Under the default <code>local_only</code>')
+    assert '<span data-claim="CB07">NOT RUN: use with a real cloud provider' in burst_li.group(1)
+    # The site states the ADR-002 predicate precisely (CB02): cloud only when every local candidate is H or B, or the
+    # alias has no local or remote member; Q or O keeps the request local; these turns never escalate. The broad
+    # wording that would let an O-class candidate permit cloud must not come back on the page or in the privacy doc.
+    cb02 = re.search(r'<span data-claim="CB02">(.*?)</span>(?=\s*<span data-claim="CB03">)', burst_li.group(1), re.S)
+    assert cb02, "the CB02 statement is on the privacy page"
+    for phrase in (
+        "only when every local candidate is hard-ineligible", "<code>unsupported</code> or <code>unknown</code>",
+        "too little context", "a measured estimate beyond the remaining time budget", "an admission wait that reached it",
+        "the alias names no local or remote member", "Any local candidate that qualifies, or is excluded for another reason",
+        "disabled", "unhealthy", "memory admission", "keeps the request local",
+        "Tool follow-ups, continuations, pinned sessions and requests already dispatched locally never escalate",
+    ):
+        assert phrase in cb02.group(1), phrase
+    for f in ("site/content/privacy.html", "docs/privacy.md"):
+        assert "no local deployment that can serve it" not in (ROOT / f).read_text(encoding="utf-8"), f
+    for f, heading in (("docs/privacy.md", "## Local-first cloud burst (opt-in)"), ("docs/routing.md", "### Cloud escalation (`local_first_burst`, opt-in)")):
+        section = (ROOT / f).read_text(encoding="utf-8").split(heading, 1)[1]
+        assert section.lstrip().startswith("`local_only` is the default"), f
+        assert "<!-- claim: CB07 -->" in section and "NOT RUN" in section, f

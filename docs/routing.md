@@ -59,6 +59,48 @@ probing continuation does not change the context limit.
 
 Explicit deployment selection goes through the same checks.
 
+### Cloud escalation (`local_first_burst`, opt-in)
+
+`local_only` is the default, and under it (and under `allow_remote`) nothing in this section applies: a backend
+declared `locality: cloud` is refused when the configuration loads. Burst mode is opt-in:
+`security.locality_mode: local_first_burst` plus a `burst:` section with allow-listed provider hosts, a
+credential reference, prices and three required hard caps ([privacy](privacy.md#local-first-cloud-burst-opt-in)).
+<!-- claim: CB01 -->
+
+In burst mode local deployments are filtered and ranked exactly as above, and cloud deployments are never ranked
+with them. A request is considered for the cloud only through the escalation check of
+[ADR-002](decisions/ADR-002-local-first-burst.md) section 3. Each local candidate of the requested alias (or the
+explicitly requested local deployment) is classed as one of:
+
+* **H**, hard-ineligible: a required capability is `unsupported` or `unknown`, or the context is too small;
+* **B**, over budget: a measured estimate, or an admission wait that actually reached it, exceeds the request's
+  remaining time budget (an unknown or unmeasured estimate is not B);
+* **O**, otherwise excluded: for example unhealthy, circuit open, memory admission, disabled, or a non-cloud
+  `remote` deployment;
+* **Q**, qualifies.
+
+Cloud is considered only when every local candidate is H or B, or when the alias names no local or `remote`
+member (`no_local_candidate`). Any Q or O keeps the request local. Only the alias's own `cloud` members are
+considered, each needing every required capability `supported`, an allow-listed host and a price entry; a
+cloud deployment id requested directly is refused with `422 no_eligible_deployment`. Tool follow-ups,
+continuations and pinned sessions never escalate, and a request already dispatched locally never escalates
+after it fails. An escalated request is dispatched once: a refused redirect is not retried elsewhere.
+A cloud backend is never contacted for discovery or health checks. <!-- claim: CB02 -->
+
+A cloud dispatch first reserves its maximum cost and one request against the hard caps; when a cap would be
+exceeded and nothing else qualifies, the answer is `422 burst_cap_exhausted` with the cap, its use and its reset
+time. <!-- claim: CB03 -->
+
+In burst mode the decision record adds `escalated_to_cloud`, `escalation_reason`, `local_classification` (each
+local candidate's class with its blockers or budget numbers), `cloud` (each cloud candidate's provider, host,
+price, blockers and cap use) and `redaction` (mode and counts only), with no prompt or completion text; every chat
+answer carries `X-ModelSaar-Escalated-To-Cloud: true` or `false`. `modelsaar decisions`, `modelsaar status` and
+the admin console show the escalation, its reason, the redaction counts and cap use against each limit; a request
+row shows the cap use recorded when its cap was reserved or checked, not current use. <!-- claim: CB06 -->
+
+All of this is fixture-tested against a fake backend declared `locality: cloud` on loopback; use with a real
+cloud provider is NOT RUN. <!-- claim: CB07 -->
+
 ## C. Classification
 
 Deterministic signals handle clear cases at ~0.3–0.6 ms overhead. The optional local classifier

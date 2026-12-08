@@ -2,7 +2,167 @@
 
 Compact state so another session can continue without repeating finished work.
 
-## State (2026-12-08, Phase 4: WO 4.7 passed independent review, committed locally)
+## State (2026-12-08, Phase 4 complete locally: WO 4.8 closeout)
+
+* Branch `feat/phase-4-cloud-burst`. WO 4.8 is the Phase 4 closeout, attempt 1 of 3, committed locally only after
+  independent review as "Document local-first cloud burst and record Phase 4" (parent `2b8264d`, the WO 4.7
+  records; its own hash cannot be recorded inside it). Not pushed. The eight untracked `.DS_Store` files are
+  untouched. No provider, GX10 or LAN contact; no real credential; no Presidio; no package installed.
+* **WO 4.8 (Phase 4 closeout): docs and records only; no application code changed.**
+  * *Docs, each burst section opening with "`local_only` is the default":* `docs/privacy.md` gains a "Cloud burst
+    (opt-in)" row in the defaults table and a "Local-first cloud burst (opt-in)" section (configuration, when a
+    request may go to the cloud, hard caps, optional redaction and its limits, dispatch, what is recorded and
+    shown, evidence and known limits); `docs/routing.md` gains "Cloud escalation (`local_first_burst`, opt-in)"
+    under the hard filters (the H/B/O/Q classes, when cloud is considered, caps, decision-record fields and the
+    response header).
+  * *Site copy (source only):* `site/content/privacy.html` gains one list item, "Cloud burst is opt-in and off by
+    default", whose first statement is the `local_only` default, each statement tagged with `data-claim`, and the
+    real-provider statement written as "NOT RUN: use with a real cloud provider; the evidence is loopback fixtures
+    only."
+  * *Claims registered:* `site/claims.json` and a new "Supplemental rows (added in WO 4.8; Phase 4 local-first
+    cloud burst)" subsection of `docs/site-claims.md` gain CB01–CB08, origin "WO 4.8 supplemental". Six fixture
+    rows: CB01 the default and the opt-in configuration with its load-time refusals, CB02 the escalation
+    predicate, CB03 the hard caps, CB04 optional redaction, CB05 confined, credentialed dispatch, CB06 records,
+    header and operator visibility. Two NOT RUN rows: CB07 use with a real cloud provider (real credentials, TLS to
+    a real host, a provider's own answers, usage reports and billing); CB08 redaction beyond the four built-in
+    kinds and the Presidio engine itself. No row cites a live run. The registry grows from 452 to 460 rows; the
+    counts table and the inventory-scope note are updated.
+  * *Tests:* `tests/test_claim_coverage.py` gains one appended test,
+    `test_phase_4_docs_and_privacy_page_cite_exactly_their_registered_claims` (CB origin, status and tests; the
+    NOT RUN set; both citation directions per page; "`local_only` is the default" first in each burst section and
+    in the site item; the real provider labelled NOT RUN). Two existing assertions in `tests/test_site_claims.py`
+    were updated to the new exact values, following the WO 3.9 precedent: the inventory count 452 to 460, and the
+    exact origin sets now including "WO 4.8 supplemental", plus an exact `{CB01…CB08}` line. The stale module
+    docstring sentence of `tests/test_burst_caps.py` ("redaction is WO 4.5 and host confinement, credentials and
+    the response header are WO 4.6") is corrected; no assertion changed. Nothing was deleted, skipped or weakened.
+  * Collection 1624 to 1625; `site/facts.py` `TEST_COUNTS.total` 1625.
+* **Review correction (still attempt 1 of 3).** The site's CB02 sentence ("no local deployment that can serve it")
+  was too broad: it could imply that a disabled, unhealthy, memory-blocked or otherwise O-class local candidate
+  permits cloud, which ADR-002 forbids, and it omitted continuations and already-dispatched local requests. It now
+  states the predicate: cloud only when every local candidate is hard-ineligible (a required capability
+  `unsupported` or `unknown`, or too little context) or over budget (a measured estimate beyond the remaining
+  budget, or an admission wait that reached it), or when the alias names no local or remote member; any
+  qualifying or otherwise-excluded local candidate keeps the request local; tool follow-ups, continuations,
+  pinned sessions and requests already dispatched locally never escalate. The same broad phrase in the
+  `docs/privacy.md` defaults row was replaced (the row now also cites CB02), the `docs/privacy.md` predicate
+  bullet gained "or remote member", "that reached it" and the already-dispatched rule, and the CB02 registry text
+  says "no local or remote member". The WO 4.8 coverage test gained assertions that these conditions appear in
+  the site's CB02 statement and that the broad phrase is absent from the page and from `docs/privacy.md`; 3 of 3
+  mutation probes caught (the old sentence restored; continuations and already-dispatched requests dropped; the
+  O-class exclusions dropped), the page restored byte for byte. No assertion was removed or weakened.
+* Evidence, Claude (attempt 1):
+  * `$V/bin/ruff check src tests`: All checks passed. `git diff --check`: clean (WO 4.8 adds no new file).
+  * Claim, coverage and stale-phrase tests: 53 passed (before and after the review correction); the CB02 nodes:
+    15 node ids, 24 tests with parameters, 24 passed after the correction. Registry validator: 460 entries, 0 errors (251 fixture,
+    46 live, 163 NOT RUN).
+  * Every test node cited by CB01–CB06: 67 node ids, 89 tests with parameters, 89 passed, none skipped.
+  * Mutation checks on the new test, each restored byte for byte (hash of the four touched sources identical
+    before and after): 4 of 4 caught (the CB07 NOT RUN span removed from `/privacy/`, the CB02 tag dropped from
+    `routing.md`, a burst sentence placed before the default in `privacy.md`, the real-provider NOT RUN label
+    replaced by "supported").
+  * Full suite `$V/bin/pytest -rs -q`, before the review correction: 1593 passed, 32 skipped, 0 failed in 551s,
+    exit 0; SHA-256 over `git diff` `02811b707ab9139315ce03c5da292e4201f67c9061c3afa93181f0c77e649999` identical
+    before and after.
+  * Full suite again on the corrected tree: 1593 passed, 32 skipped, 0 failed in 549s, exit 0; SHA-256 over
+    `git diff` `59681f09a107e4f76aee5feb897e5939813b024ff9b2b9e045a3866df1771509` identical before and after. That
+    hash is of the corrected code and test tree before this file recorded the rerun's numbers; only
+    `docs/progress.md` changed after that run, and no test reads it. The 32 skips in Claude's runs: Playwright not
+    installed (19), no isolation backend (7), `onnx` not installed (6).
+* Evidence, independent (attempt 1, after the review correction and Claude's records update): command
+  `/private/tmp/modelsaar-venv-b5fa190/bin/pytest -o addopts= -rs -q -p no:cacheprovider`; exit 0; 1593 passed,
+  32 skipped in 550.30s; SHA-256 over `git diff` `dbad2bc2cecb8953f7efe7e6fc1ef18e01cd533d34a179dbdcd1b4cd3ceba05b`
+  identical before and after. The run used a loopback allowance because the reviewer's sandbox denies loopback
+  binding. No skip breakdown is recorded for this run. The suite passed on the corrected code and test tree; only
+  `docs/progress.md` changed after it, to record this evidence.
+  * NOT RUN: `site/build.py` and `site/check_site.py` (`markdown` is not installed in the gate venv or the system
+    Python; nothing was installed); browser tests (Playwright not installed).
+
+### Phase 4 report (PLAN.md §4)
+
+* **Orders completed:** all 8, WO 4.1–4.8, committed locally on `feat/phase-4-cloud-burst` from the Phase 3 tip
+  `eb6d69f`. WO 4.1–4.6 and WO 4.8 passed independent review in attempt 1 of 3 (WO 4.1, 4.3, 4.5 and 4.6 with review
+  corrections inside attempt 1); WO 4.7 passed in attempt 2 of 3, after attempt 1 was rejected on acceptance.
+* **Commits** (local only, not pushed): WO 4.1 `81225d4` ("Record the local-first cloud-burst design"); WO 4.2
+  `5b0dd0c` ("Add the opt-in cloud-burst configuration with hard caps"); WO 4.3 `c7081bf` ("Escalate to
+  allow-listed cloud only after local options fail"); records `fbc177a`; WO 4.4 `7461a7f` ("Enforce daily and
+  monthly caps on cloud burst"); records `c6204a1`; WO 4.5 `c3abc1b` ("Redact common PII before cloud dispatch
+  when enabled"); records `3b06cff`; WO 4.6 `84bc7f2` ("Dispatch escalated requests to allow-listed cloud
+  backends"); records `20eb568`; WO 4.7 `109bd5a` ("Show cloud escalation and cap use to operators"); records
+  `2b8264d`; WO 4.8 the closeout commit "Document local-first cloud burst and record Phase 4" (see `git log`).
+* **The eight orders:**
+  * *WO 4.1, design (attempt 1; corrections: a duplicated §3.3 fragment removed, refinement 7 rewritten to agree
+    with case 9).* ADR-002 accepted: `local_only` stays the default; the opt-in mode; the H/B/O/Q predicate and
+    case table verbatim with stricter refinements; caps, redaction, provenance and error shapes. Evidence:
+    independent full suite 1471 passed, 32 skipped in 490.53s.
+  * *WO 4.2, configuration (attempt 1).* `local_first_burst`, backend `locality: cloud`, the `burst:` section
+    (providers and hosts, credential references only, prices, three required caps, redaction settings) and the
+    load-time refusals; `Config()` defaults and `config_hash` identical to the Phase 3 tip. Evidence: focused 24
+    passed; full suite 1495 passed, 32 skipped in 493.05s.
+  * *WO 4.3, escalation predicate (attempt 1; correction: diagnostic wording, and `doctor` no longer probing a
+    cloud backend).* All 13 ADR-002 cases tested, each asserting the fake cloud's request count and the
+    per-candidate class; pinned turns never escalate; direct cloud ids refused with 422. Evidence: full suite
+    1527 passed, 32 skipped in 524.22s; collection 1559.
+  * *WO 4.4, hard caps (attempt 1).* A SQLite ledger per UTC day and month; atomic reservation of the maximum cost
+    and one request; reconciliation with reported usage; `422 burst_cap_exhausted`. Evidence: full suite 1541
+    passed, 32 skipped (independent; Claude 531.47s); collection 1573. Limits: the release on connection failure,
+    the dry run reserving nothing and the refusal without a state store are implemented but untested; micro-unit
+    rounding boundaries are not directly tested.
+  * *WO 4.5, optional redaction (attempt 1; review question on admission slots answered with two regression
+    tests, no control-flow change).* `builtin` (email, phone, Luhn card, mod-97 IBAN) or a pluggable engine behind
+    the optional `pii` extra; counts only in records; `require_redaction` fails closed with `422
+    redaction_unavailable`; core dependencies unchanged. Evidence: independent full suite 1559 passed, 32 skipped;
+    collection 1591. Presidio NOT RUN.
+  * *WO 4.6, dispatch (attempt 1; corrections: `httpx`/`httpcore` DEBUG records brought under the credential
+    canary, and the process-wide credential cache replaced by a per-dispatch context scope).* Allow-list
+    confinement, per-dispatch credential reads, exact-value scrubbing (client log records included), redirects
+    refused with 502, `X-ModelSaar-Escalated-To-Cloud`. Evidence: full suite 1582 passed, 32 skipped in 538.11s
+    (independent); collection 1614.
+  * *WO 4.7, operator visibility (attempt 1 rejected: request rows lacked per-request cap use, and a non-burst
+    record's detail showed a burst section; attempt 2 corrected both).* Requests list, explanation, dashboard,
+    `modelsaar status` and `modelsaar decisions` show escalation, reason, redaction counts and cap use against
+    each limit (a row's cap use labelled as the recorded snapshot); no cap control. Evidence: independent full
+    suite 1592 passed, 32 skipped in 551.30s; `node --check` on the console script exit 0; collection 1624.
+  * *WO 4.8, closeout (attempt 1).* Docs, site source, claims CB01–CB08 and this report; see above.
+* **Exit criteria (PLAN.md §5 Phase 4):**
+  * Fixture-only cloud backend; no real API calls or credentials: met. Every cloud is a `FakeBackend` declared
+    `locality: cloud` on loopback; credentials are synthetic values set by the tests (CB01–CB06; CB07 NOT RUN).
+  * Tool follow-up turns, continuations and pinned sessions never escalate: met
+    (`test_burst_escalation_case11_pinned_turns_never_escalate`, CB02).
+  * Fixture cases cover every row of the ADR-002 case table with the fake cloud's request count and the
+    per-candidate class: met (`tests/test_burst_escalation.py`, cases 1–13, CB02).
+  * Cap exhaustion returns 422 with blockers and remedies: met
+    (`test_burst_spend_cap_gateway_request_cap_422_body`, `test_burst_spend_cap_gateway_spend_cap_422_body`, CB03).
+* **Test counts against the baseline:** Phase 3 end: 1471 passed, 32 skipped, 1503 collected. Phase 4 final tree:
+  1593 passed, 32 skipped, 0 failed (Claude, WO 4.8 attempt 1), 1625 collected: 122 more passing tests. The 32 skips are the same baseline skips: Playwright not installed (19), no isolation
+  backend (7), `onnx` not installed (6). The claim registry grew from 452 to 460 rows (CB01–CB08).
+* **NOT RUN in Phase 4:** use with a real cloud provider (real credentials, TLS to a real host, a provider's own
+  answers, usage reports and billing; CB07); redaction beyond the four built-in kinds and the Presidio engine
+  (CB08); live hardware, GX10 and LAN; browser tests (Playwright not installed; the console script passed only a
+  Node syntax check); `site/build.py` and `site/check_site.py` throughout the phase (`markdown` not installed).
+* **Known limits and open risks:**
+  * No production-readiness claim: cloud dispatch is exercised only against loopback fixtures.
+  * `builtin` redaction finds only four kinds of value; names, postal addresses and other personal data are sent
+    as written.
+  * A successful cloud answer is relayed as the provider sent it; `httpcore`'s DEBUG trace can print a redirect's
+    path and query (not the credential); a response ending in an exception that escapes the chat core carries no
+    escalation header.
+  * Cap paths implemented but untested: the release on connection failure, the dry run, the refusal without a
+    state store, and micro-unit rounding at its boundaries.
+  * `/admin/status` reads the cap ledger on the event loop (the dashboard reads it on a worker thread).
+  * The built site has not been checked; the new privacy and routing text is verified only in source.
+* **Invariants:** all seven held. (1) No prompt or completion text in logs, decisions or exports: canary tests in
+  the redaction, dispatch and console suites, credential canaries at DEBUG included. (2) Tri-state capabilities:
+  cloud members need every required capability `supported`, `unknown` never qualifies, every refusal is a 422 with
+  blockers and remedies, and redaction never drops images, tools or schemas. (3) Tool follow-ups, continuations
+  and pinned sessions never escalate and keep `failover_allowed=false`; an escalated request is dispatched once.
+  (4) Core dependencies unchanged; the Presidio engine sits behind the optional `pii` extra, which core never
+  imports. (5) Every new docs or site claim is a fixture row or labelled NOT RUN (CB01–CB08). (6) No test deleted,
+  skipped or weakened: two registry assertions updated to new exact values (as in WO 3.9), WO 4.6 test files
+  gained only a synthetic-credential fixture, and the WO 4.7 absence assertion was replaced by stricter ones as
+  directed. (7) One branch, local commits only after independent review, no remote writes, no GX10 or LAN contact.
+* **Next:** Phase 5 (`feat/phase-5-enterprise-tray`), not started.
+
+## Earlier checkpoint before WO 4.8 (2026-12-08, Phase 4: WO 4.7 passed independent review, committed locally; historical)
 
 * Branch `feat/phase-4-cloud-burst`. Local commits since the previous checkpoint: the WO 4.6 records `20eb568`
   ("Record Phase 4.6 progress") and WO 4.7 `109bd5af88ec7d58b2d3211b149579c9bed535fb` ("Show cloud escalation and

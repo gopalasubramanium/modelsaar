@@ -8,8 +8,9 @@ eligible the answer is ``422 burst_cap_exhausted`` naming the cap, its use, its 
 
 Every backend is a loopback fixture. The "cloud" is a ``FakeBackend`` declared ``locality: cloud``; its
 credential is a synthetic value set by ``monkeypatch.setenv`` (WO 4.6 reads it at dispatch and fails closed
-without one), no real key is read and no provider is contacted. NOT production-usable: redaction is WO 4.5 and host
-confinement, credentials and the response header are WO 4.6.
+without one), no real key is read and no provider is contacted. Redaction (WO 4.5) and host confinement,
+credentials and the response header (WO 4.6) are tested in their own files; nothing here claims them, and use
+with a real cloud provider is NOT RUN.
 """
 
 from __future__ import annotations

@@ -7002,6 +7002,196 @@
    "status": "NOT RUN",
    "tests": [],
    "evidence": []
+  },
+  {
+   "id": "CB01",
+   "kind": "claim",
+   "origin": "WO 4.8 supplemental",
+   "pages": [
+    "docs/privacy.md",
+    "docs/routing.md",
+    "/privacy/"
+   ],
+   "where": "privacy.md \"Cloud burst (opt-in)\" row and \"Local-first cloud burst (opt-in)\" intro and \"Configuration\"; routing.md \"Cloud escalation\" intro; `/privacy/` #gw-title",
+   "claim": "`local_only` is the default; burst mode is opt-in (`security.locality_mode: local_first_burst` plus a `burst:` section with allow-listed provider hosts, a credential reference, prices and three required hard caps); a `cloud` backend, a `burst:` section outside burst mode, an off-list host, a missing cap or an inline secret is refused at load; configurations without burst mode load as before",
+   "status": "fixture",
+   "tests": [
+    "tests/test_burst_config.py::test_burst_config_golden_defaults_match_phase3_tip",
+    "tests/test_burst_config.py::test_burst_config_refuses_cloud_backend_under_local_only",
+    "tests/test_burst_config.py::test_burst_config_refuses_cloud_backend_under_allow_remote",
+    "tests/test_burst_config.py::test_burst_config_refuses_burst_section_outside_burst_mode",
+    "tests/test_burst_config.py::test_burst_config_refuses_cloud_host_not_on_allow_list",
+    "tests/test_burst_config.py::test_burst_config_refuses_each_missing_cap",
+    "tests/test_burst_config.py::test_burst_config_refuses_inline_secret_in_burst_section",
+    "tests/test_burst_escalation.py::test_burst_escalation_case12_local_only_unchanged"
+   ],
+   "evidence": []
+  },
+  {
+   "id": "CB02",
+   "kind": "claim",
+   "origin": "WO 4.8 supplemental",
+   "pages": [
+    "docs/privacy.md",
+    "docs/routing.md",
+    "/privacy/"
+   ],
+   "where": "privacy.md \"When a request may go to the cloud\"; routing.md \"Cloud escalation\" class list and predicate; `/privacy/` #gw-title",
+   "claim": "A request goes to an allow-listed cloud member of its alias only when every local candidate is hard-ineligible or over its remaining time budget (measured), or the alias has no local or remote member; any qualifying or otherwise-excluded local candidate keeps it local; a cloud id requested directly is refused with 422; tool follow-ups, continuations and pinned sessions never escalate; a locally dispatched failure never escalates; an escalated request is dispatched once; a cloud backend is not contacted for discovery, health or `modelsaar doctor`",
+   "status": "fixture",
+   "tests": [
+    "tests/test_burst_escalation.py::test_burst_escalation_case1_one_q_serves_locally",
+    "tests/test_burst_escalation.py::test_burst_escalation_case2_h_by_capability_plus_q",
+    "tests/test_burst_escalation.py::test_burst_escalation_case3_b_by_measured_estimate_plus_q",
+    "tests/test_burst_escalation.py::test_burst_escalation_case4_all_h_by_capability_escalates",
+    "tests/test_burst_escalation.py::test_burst_escalation_case5_all_b_by_measured_estimate",
+    "tests/test_burst_escalation.py::test_burst_escalation_case5_all_b_by_admission_wait",
+    "tests/test_burst_escalation.py::test_burst_escalation_case6_mixed_h_and_b",
+    "tests/test_burst_escalation.py::test_burst_escalation_case7_all_o_never_escalates",
+    "tests/test_burst_escalation.py::test_burst_escalation_case8_unmeasured_estimate_is_q",
+    "tests/test_burst_escalation.py::test_burst_escalation_case9_l_empty_and_direct_cloud_refused",
+    "tests/test_burst_escalation.py::test_burst_escalation_case10_dispatched_then_failed",
+    "tests/test_burst_escalation.py::test_burst_escalation_case11_pinned_turns_never_escalate",
+    "tests/test_burst_escalation.py::test_burst_escalation_case13_no_qualifying_cloud",
+    "tests/test_burst_dispatch.py::test_burst_dispatch_redirect_refused_and_not_followed",
+    "tests/test_burst_diagnostics.py::test_burst_diagnostics_doctor_never_contacts_cloud_and_names_the_mode"
+   ],
+   "evidence": []
+  },
+  {
+   "id": "CB03",
+   "kind": "claim",
+   "origin": "WO 4.8 supplemental",
+   "pages": [
+    "docs/privacy.md",
+    "docs/routing.md",
+    "/privacy/"
+   ],
+   "where": "privacy.md \"Hard caps\"; routing.md \"Cloud escalation\" caps paragraph; `/privacy/` #gw-title",
+   "claim": "Daily and monthly spend caps and a daily request cap: the maximum cost and one request are reserved atomically before a cloud dispatch, reported usage replaces the reservation and missing usage leaves it standing; concurrent requests never exceed a cap; with nothing else eligible the answer is `422 burst_cap_exhausted` naming the cap, its use and its UTC reset time",
+   "status": "fixture",
+   "tests": [
+    "tests/test_burst_caps.py::test_burst_spend_cap_daily_rollover",
+    "tests/test_burst_caps.py::test_burst_spend_cap_monthly_rollover",
+    "tests/test_burst_caps.py::test_burst_request_cap_daily_and_release",
+    "tests/test_burst_caps.py::test_burst_spend_cap_concurrent_reservations_never_exceed",
+    "tests/test_burst_caps.py::test_burst_spend_cap_missing_usage_keeps_reservation",
+    "tests/test_burst_caps.py::test_burst_spend_cap_gateway_reserves_then_reconciles",
+    "tests/test_burst_caps.py::test_burst_spend_cap_gateway_request_cap_422_body",
+    "tests/test_burst_caps.py::test_burst_spend_cap_gateway_spend_cap_422_body",
+    "tests/test_burst_caps.py::test_burst_spend_cap_gateway_concurrent_requests_never_exceed"
+   ],
+   "evidence": []
+  },
+  {
+   "id": "CB04",
+   "kind": "claim",
+   "origin": "WO 4.8 supplemental",
+   "pages": [
+    "docs/privacy.md",
+    "/privacy/"
+   ],
+   "where": "privacy.md \"Optional redaction\"; `/privacy/` #gw-title",
+   "claim": "Optional redaction (default `off`) of email addresses, phone numbers, Luhn-checked card numbers and mod-97-checked IBANs (`builtin`) or through a pluggable engine from the optional `pii` extra, applied only to text sent to a cloud deployment; local requests never redacted; records keep counts only; tools and schemas unchanged, images not dropped; with `require_redaction: true` a missing engine, an engine error or an unredactable part is `422 redaction_unavailable` and nothing is sent; core imports no engine",
+   "status": "fixture",
+   "tests": [
+    "tests/test_burst_pii.py::test_pii_redact_email_and_false_positives",
+    "tests/test_burst_pii.py::test_pii_redact_phone_and_false_positives",
+    "tests/test_burst_pii.py::test_pii_redact_payment_card_luhn_and_false_positives",
+    "tests/test_burst_pii.py::test_pii_redact_iban_and_false_positives",
+    "tests/test_burst_pii.py::test_pii_redact_all_types_counts_only",
+    "tests/test_burst_pii.py::test_pii_redact_chat_body_fields_tools_schemas_and_images_kept",
+    "tests/test_burst_pii.py::test_pii_redact_require_redaction_refusals",
+    "tests/test_burst_pii.py::test_pii_redact_engine_is_pluggable",
+    "tests/test_burst_pii.py::test_pii_import_modelsaar_does_not_import_the_engine",
+    "tests/test_burst_pii.py::test_pii_core_dependencies_unchanged_and_extra_declared",
+    "tests/test_burst_pii.py::test_burst_pii_redact_cloud_body_canary_absent_from_record_and_logs",
+    "tests/test_burst_pii.py::test_burst_pii_redact_never_applies_to_local_requests",
+    "tests/test_burst_pii.py::test_burst_pii_redact_required_image_part_is_422",
+    "tests/test_burst_pii.py::test_burst_pii_redact_required_engine_missing_is_422"
+   ],
+   "evidence": []
+  },
+  {
+   "id": "CB05",
+   "kind": "claim",
+   "origin": "WO 4.8 supplemental",
+   "pages": [
+    "docs/privacy.md",
+    "/privacy/"
+   ],
+   "where": "privacy.md \"Dispatch\"; `/privacy/` #gw-title",
+   "claim": "Cloud dispatch goes only through the OpenAI-compatible adapter to a host on the provider's allow-list; the credential is read from its reference per dispatch, sent only as that request's `Authorization` header and stored nowhere; a missing or unusable credential is a 422 before anything is sent; the exact value is scrubbed from error bodies, the gateway's logs and `httpx`/`httpcore` log records; a redirect is `502 upstream_redirect_refused`, recording the target host only",
+   "status": "fixture",
+   "tests": [
+    "tests/test_burst_dispatch.py::test_burst_dispatch_escalated_answered_with_credential_and_header",
+    "tests/test_burst_dispatch.py::test_burst_dispatch_streamed_escalation_carries_credential_and_header",
+    "tests/test_burst_dispatch.py::test_burst_dispatch_credential_read_from_file",
+    "tests/test_burst_dispatch.py::test_burst_dispatch_credential_unavailable_is_422_and_sends_nothing",
+    "tests/test_burst_dispatch.py::test_burst_dispatch_redirect_refused_and_not_followed",
+    "tests/test_burst_dispatch.py::test_burst_dispatch_redirect_target_host_records_host_only",
+    "tests/test_burst_dispatch.py::test_burst_dispatch_echoed_credential_scrubbed_from_errors",
+    "tests/test_burst_dispatch.py::test_burst_dispatch_confined_to_burst_allow_list_not_backend_host",
+    "tests/test_burst_dispatch.py::test_burst_dispatch_only_through_openai_compatible_adapter",
+    "tests/test_burst_dispatch.py::test_burst_dispatch_log_scope_scrubs_inside_and_is_empty_after",
+    "tests/test_burst_dispatch.py::test_burst_dispatch_log_scope_isolated_between_concurrent_dispatches"
+   ],
+   "evidence": []
+  },
+  {
+   "id": "CB06",
+   "kind": "claim",
+   "origin": "WO 4.8 supplemental",
+   "pages": [
+    "docs/privacy.md",
+    "docs/routing.md"
+   ],
+   "where": "privacy.md \"What is recorded and shown\"; routing.md \"Cloud escalation\" decision-record paragraph",
+   "claim": "Burst-mode decision records keep `escalated_to_cloud`, the reason, the local classification, cloud candidates, redaction counts and cap use, with no prompt or completion text; every chat answer in burst mode carries `X-ModelSaar-Escalated-To-Cloud` (true or false) and none outside it; the admin console, `modelsaar status` and `modelsaar decisions` show escalation, reason, redaction counts and cap use against each limit (a row's cap use is the recorded snapshot); no console control changes a cap",
+   "status": "fixture",
+   "tests": [
+    "tests/test_burst_dispatch.py::test_burst_dispatch_escalated_answered_with_credential_and_header",
+    "tests/test_burst_dispatch.py::test_burst_dispatch_header_false_when_served_locally",
+    "tests/test_burst_dispatch.py::test_burst_dispatch_header_absent_outside_burst_mode",
+    "tests/test_admin_console.py::test_burst_request_list_shows_escalation_reason_and_redaction_counts",
+    "tests/test_admin_console.py::test_burst_request_list_shows_cap_use_against_the_limit_for_an_escalated_row",
+    "tests/test_admin_console.py::test_burst_request_list_shows_cap_use_against_the_limit_for_a_cap_refused_row",
+    "tests/test_admin_console.py::test_burst_explanation_states_reason_redaction_and_cap_use_against_the_limit",
+    "tests/test_admin_console.py::test_burst_dashboard_shows_cap_use_against_the_limit_and_window_counts",
+    "tests/test_admin_console.py::test_burst_modelsaar_status_and_decisions_show_cap_use_and_escalation",
+    "tests/test_admin_console.py::test_burst_canary_prompt_text_reaches_no_console_or_cli_surface",
+    "tests/test_admin_console.py::test_burst_surfaces_are_absent_outside_burst_mode",
+    "tests/test_admin_console.py::test_burst_caps_have_no_console_control"
+   ],
+   "evidence": []
+  },
+  {
+   "id": "CB07",
+   "kind": "claim",
+   "origin": "WO 4.8 supplemental",
+   "pages": [
+    "docs/privacy.md",
+    "docs/routing.md",
+    "/privacy/"
+   ],
+   "where": "privacy.md \"Cloud burst (opt-in)\" row and \"Evidence\"; routing.md \"Cloud escalation\" last paragraph; `/privacy/` #gw-title",
+   "claim": "Use with a real cloud provider: real credentials, TLS to a real host, a provider's own answers, usage reports and billing",
+   "status": "NOT RUN",
+   "tests": [],
+   "evidence": []
+  },
+  {
+   "id": "CB08",
+   "kind": "claim",
+   "origin": "WO 4.8 supplemental",
+   "pages": [
+    "docs/privacy.md"
+   ],
+   "where": "privacy.md \"Limits of redaction\"",
+   "claim": "Detection of personal data beyond the four built-in kinds, and the Presidio-based redaction engine itself",
+   "status": "NOT RUN",
+   "tests": [],
+   "evidence": []
   }
  ]
 }
