@@ -2,7 +2,56 @@
 
 Compact state so another session can continue without repeating finished work.
 
-## State (2026-12-08, Phase 4: WO 4.2 and WO 4.3 passed independent review, committed locally)
+## State (2026-12-08, Phase 4: WO 4.4 passed independent review, committed locally)
+
+* Branch `feat/phase-4-cloud-burst`. Local commits: WO 4.1 `81225d4`, WO 4.2 `5b0dd0c`, WO 4.3 `c7081bf`, the
+  WO 4.2 and 4.3 records `fbc177a` ("Record Phase 4.2 and 4.3 progress"), and WO 4.4
+  `7461a7ff4d3a882821682d2be06860b60ee96877` ("Enforce daily and monthly caps on cloud burst"). Not pushed. The eight
+  untracked `.DS_Store` files are untouched. No GX10 contact, no provider contact, no credential used; no gateway
+  was started in burst mode outside in-process loopback test fixtures. Phase 4 is in progress: WOs 4.5 to 4.8
+  remain.
+* **Still not production-usable.** The caps are now enforced, but redaction is WO 4.5, and cloud dispatch gets
+  host confinement, credential reading and the `X-ModelSaar-Escalated-To-Cloud` header only in WO 4.6.
+* **WO 4.4 passed independent review in attempt 1 of 3** (hard spend and request caps).
+  * Ledger: a `burst_ledger` table in the existing SQLite state store, one row per UTC day (`day:YYYY-MM-DD`) and
+    per UTC month (`month:YYYY-MM`), holding settled and reserved amounts in integer micro-units of the
+    price-table currency (costs rounded up, caps rounded down) and the day's request count. Only totals; no
+    prompt, completion or caller text. `src/modelsaar/burst_ledger.py` holds the periods, reset times, costs and
+    the injectable UTC clock.
+  * Reserve: before a cloud dispatch, the maximum cost (input estimate plus the request's `max_tokens`, else the
+    deployment's `max_output_tokens`, else its `context_length` minus the input estimate, at the declared prices)
+    and one request, checked and added in one `BEGIN IMMEDIATE` transaction, so concurrent reservations, in one
+    process or across connections to the same file, cannot exceed a cap.
+  * Settle: the reported `usage` replaces the reservation; missing or malformed usage leaves it standing as spent;
+    a dispatch that provably sent nothing (admission refused, connection failed, deadline or `cache_prompt`
+    refusal before dispatch) releases it. A settlement after midnight adjusts the period it was reserved in.
+  * Exhaustion: a cloud member whose reservation would exceed `daily_spend_cap`, `monthly_spend_cap` or
+    `daily_request_cap` is excluded with a `burst_cap_exhausted` blocker. With nothing else eligible the answer is
+    `422 burst_cap_exhausted`; `error.modelsaar.cap` gives the cap, its limit, use, outstanding reservations,
+    this request's amount, `resets_at` (the next UTC day or month boundary) and every exceeded cap (monthly named
+    first), with the local blockers and the remedies (wait for the reset, or raise the cap). Without a state
+    store no cloud member qualifies (`burst_ledger_unavailable`).
+  * Decision records (burst mode) carry the reservation, its state (`reserved`, `reconciled`, `stood`,
+    `released`), the reconciled cost and token counts, and the cap use.
+  * Tests: `tests/test_burst_caps.py` (14): daily and monthly rollover, concurrent reservations (32 threads with
+    one and with two SQLite connections; 6 concurrent gateway requests), missing usage, restart persistence, and
+    the request-cap and spend-cap 422 bodies. Not covered by a test: the release on connection failure, the dry
+    run reserving nothing, and the refusal without a state store. The micro-unit conversion and rounding are
+    implemented, but their boundary behaviour is not directly tested.
+* Evidence, independent: ruff and `git diff --check` clean; full suite 1541 passed, 32 skipped, exit 0; tree
+  hash identical before and after.
+* Evidence, Claude: `$V/bin/ruff check src tests` passed; `git diff --check` and new-file whitespace checks clean;
+  `-k "spend or cap"` 42 passed, 1531 deselected; `-k "burst or escalat"` 72 passed, 1501 deselected; claim and
+  site tests 52 passed; full suite `PYTHONPATH=src $V/bin/pytest -rs` 1541 passed, 32 skipped in 531.47s, exit 0,
+  SHA-256 over `git diff` plus the two new files
+  `d69d4b3380f2fc12fb54c8414e20d64189ad68e1b175aa150df028cde12a4a3d` identical before and after. The 32 skips are
+  local: Playwright not installed (19), no isolation backend (7), `onnx` not installed (6). Collection 1573,
+  matching `site/facts.py` `TEST_COUNTS.total`.
+* NOT RUN: a real cloud provider, credentials, live hardware/GX10, and `site/build.py` and `site/check_site.py`
+  (`markdown` not installed, not authorised to install).
+* Next: WO 4.5 (optional pre-dispatch PII redaction), only after the orchestrator validates these records.
+
+## Earlier checkpoint before WO 4.4 (2026-12-08, Phase 4: WO 4.2 and WO 4.3 passed independent review, committed locally; historical)
 
 * Branch `feat/phase-4-cloud-burst`. Local commits: WO 4.1 `81225d4` ("Record the local-first cloud-burst
   design"), WO 4.2 `5b0dd0c8e1edac963d7e14298ff2141737564418` ("Add the opt-in cloud-burst configuration with
