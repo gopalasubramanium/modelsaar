@@ -33,7 +33,7 @@ from modelsaar.routing.router import Router
 from modelsaar.testing.fakebackend import FakeBackend, FakeModel
 
 FAR = BackendConfig(
-    id="far", type="openai_compatible", base_url="http://10.0.0.9:8000/v1", locality="remote",
+    id="far", type="openai_compatible", base_url="http://127.0.0.1:9/v1", locality="remote",
     models=(DeclaredModel(name="far-model", context_length=8192),),
 )
 OLD_NOT_CONTACTED = "not contacted: the backend is declared remote and security.locality_mode is local_only"

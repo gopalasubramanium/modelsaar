@@ -97,8 +97,10 @@ async def run_doctor(cfg: Config | None, cfg_error: str | None, path: Path) -> D
         )
     elif port == "unknown":
         rep.add("warn", "network", f"could not establish whether port {cfg.server.port} is free ({port_why})", "check what holds the port, or change server.port")
-    if cfg.security.log_prompts:
-        rep.add("warn", "privacy", "security.log_prompts is enabled: raw prompts/responses will be logged", "disable unless debugging")
+    if cfg.security.log_prompts and not cfg.hosted_tools.enabled:
+        # log_prompts only adds hosted-tool call arguments and results to the hosted-tool audit (WO 5.4); it never
+        # puts prompt or completion text into decision records, logs or exports.
+        rep.add("warn", "privacy", "security.log_prompts is enabled but has no effect while hosted tools are disabled: it only adds hosted tool arguments and results to the hosted-tool audit", "disable unless debugging a hosted tool")
     if cfg.security.locality_mode == "allow_remote":
         rep.add("warn", "privacy", "locality_mode=allow_remote: remote/cloud-forwarded deployments are eligible")
     ht = cfg.hosted_tools
@@ -116,7 +118,7 @@ async def run_doctor(cfg: Config | None, cfg_error: str | None, path: Path) -> D
         if any(t.method == "POST" for t in ht.http):
             rep.add("warn", "hosted tools", "POST tools change state on the model's request: " + ", ".join(t.name for t in ht.http if t.method == "POST"), "allow them only for keys that should be able to do that")
         if cfg.security.log_prompts:
-            rep.add("warn", "privacy", "hosted tool arguments and results are written to the audit (security.log_prompts)")
+            rep.add("warn", "privacy", "hosted tool arguments and results are written to the audit (security.log_prompts)", "disable unless debugging a hosted tool")
 
     # Backends
     for b in cfg.backends:

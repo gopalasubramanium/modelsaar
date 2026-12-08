@@ -171,6 +171,34 @@ byte of the data file and the manifest in `tests/test_audit_export.py` (fixture 
 * **Where it is absent.** Records of loopback-trusted requests (no key) have no caller pseudonym and export
   `loopback_trusted`. Keyed records written before WO 5.2 export `not_recorded`; nothing is back-filled.
 
+## Request content in records, logs and exports
+
+From WO 5.4, `tests/test_no_content_leak.py` sends unique canary strings through the request and response content of
+every request path against fixture backends. The paths are Chat Completions, Responses and Messages, each also
+streamed; a tool call with its arguments, the follow-up turn with its result and reasoning text; an image with a text
+part; and the local-first burst path to a fixture cloud with PII redaction. It then checks four sinks, and the
+canaries are absent from all of them:
+
+* every byte of the files in the gateway's data directory, including the SQLite database and its WAL;
+* log records captured at DEBUG, including those from the gateway's server thread, and the process's stdout and stderr;
+* the responses of every `GET /admin/*` route (the console's static assets excepted) and of the two admin explain
+  endpoints;
+* JSON Lines and CSV audit exports and their manifests.
+
+A deliberate temporary leak, into the decision record or into a DEBUG log line, makes the test fail; it was run and
+then removed, and is not part of the code. The test covers fixture requests only. No live model or cloud provider was
+contacted.
+
+Identifiers are structure, not content, and this test does not cover them. A decision record holds the tool names a
+request offered or a model called (`response.tool_names`) and the ids of tool calls still awaiting a result
+(`requirements.outstanding_tool_call_ids`). These are chosen by the client. They are visible to the admin key in the
+record views, and audit exports omit them.
+
+**`security.log_prompts`** (default `false`) has one effect: hosted-tool call audits then also store the call's
+arguments and result ([hosted tools](hosted-tools.md)). It does not put prompt or completion text into decision
+records, logs or audit exports. The same test runs with it on and finds none. Leave it off unless you are debugging a
+hosted tool.
+
 ## Reporting
 
 See [SECURITY.md](../SECURITY.md).
