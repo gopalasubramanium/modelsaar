@@ -1,0 +1,308 @@
+# Tray companion (design)
+
+Status: **design only (WO 5.5).** No tray feature is implemented yet. WO 5.5 adds this document, the optional
+`tray` extra, the `modelsaar-tray` entry point (it only reports that the companion is not implemented yet, or
+how to install the extra) and the core-isolation guard `tests/test_core_isolation.py`. Gateway health lands in
+WO 5.6, the decision feed in WO 5.7 and app setup in WO 5.8. **No GUI has been run on any desktop: every
+platform below is NOT RUN.**
+
+## 1. What it is, and what it is not
+
+The companion is a small, separate process that sits in the system tray or menu bar of the machine running
+the gateway. It has three features and a short menu:
+
+| | Feature | Order |
+|---|---|---|
+| (a) | **Gateway health**: healthy, degraded or down, from `GET /admin/status` on loopback | WO 5.6 |
+| (b) | **"Why Model X answered"**: the most recent routing decisions, from sanitised metadata only | WO 5.7 |
+| (c) | **One-click app setup**: configure a supported client app after a preview and an explicit confirm | WO 5.8 |
+| | Menu: **Open admin console** (`/admin/ui`), **Open status page** (`/admin/ui/classic`), **Quit** | WO 5.6 |
+
+Non-goals:
+* starting, stopping or restarting the gateway;
+* notifications;
+* auto-start installers or app bundles;
+* restarting client apps;
+* any remote or network action other than the loopback calls below.
+
+## 2. Architecture
+
+```
+modelsaar (core, five dependencies)          modelsaar.tray (extra "tray"; never imported by core)
+┌──────────────────────────────┐   HTTP     ┌───────────────────────────────────────────────┐
+│ gateway on 127.0.0.1         │◀──────────│ model layer: pure Python, no GUI import         │
+│  GET /admin/status           │ loopback   │  health poller · feed list · setup controller │
+│  GET /admin/decisions/feed   │ admin key  ├───────────────────────────────────────────────┤
+└──────────────────────────────┘            │ GUI adapter: imported only by `modelsaar-tray` │
+                                            │  pystray icon + menu; browser via webbrowser   │
+                                            └───────────────────────────────────────────────┘
+```
+
+* **Two layers.**
+  * The *model layer* holds every decision: poll states and backoff, mapping a response to a state and a
+    tooltip, which menu items are enabled, the feed list and the setup state machine. It imports no GUI library
+    and is tested headlessly with a fake HTTP transport (WO 5.6 to WO 5.8).
+  * The *GUI adapter* only draws what the model layer decides. It is imported only when the `modelsaar-tray`
+    entry point runs.
+* **Separate process, HTTP only.** The companion talks to the gateway the way `modelsaar status` does: over
+  HTTP, to the loopback address of the configured port (`localaddr.local_url`). It never imports `modelsaar.server`
+  or opens the decision store. It refuses a non-loopback gateway address, so it never contacts a LAN host.
+* **Core isolation.** Nothing in core imports `modelsaar.tray`, and the companion's dependencies are only in
+  the `tray` extra. `tests/test_core_isolation.py` guards this (section 8).
+
+## 3. Library decision: `pystray` (with Pillow for the icon)
+
+The `tray` extra is `pystray>=0.19,<1` and `pillow>=10`.
+
+| Option | Platforms | Why it was not chosen, or was |
+|---|---|---|
+| **pystray** | macOS, Windows, Linux (AppIndicator, GTK or Xorg backend) | **Chosen.** One small API for an icon and a menu on all three platforms, and pure Python. Pillow (already used by optional extras) draws the icon |
+| rumps | macOS only | One platform |
+| PySide6 / PyQt | all | A large Qt runtime for one icon and a menu; heavy for an optional companion |
+| wxPython | all | Large native build; same objection |
+| tkinter | all | Has no system-tray icon |
+
+Notes, NOT RUN here (the extra is not installed in this repository's environment):
+* pystray is distributed under the LGPL-3.0. It is an optional, separately installed dependency, and ModelSaar
+  ships no copy of it. Re-check its licence and version when the extra is first installed.
+* On Linux, the AppIndicator backend needs PyGObject and an AppIndicator library from the system's packages; pip
+  does not install those. Without them pystray falls back to another backend, which may not support every menu
+  feature.
+* The setup preview (WO 5.8) needs a window, not just a menu. The adapter shows the preview as a dialog from the
+  platform's standard toolkit, with Cancel focused by default. Its exact form is decided in WO 5.8. If it needs
+  another dependency, that dependency goes in the `tray` extra too.
+
+## 4. Platform matrix
+
+| Platform | Backend | Status |
+|---|---|---|
+| macOS (menu bar) | pystray `darwin` (uses PyObjC) | **NOT RUN** |
+| Windows (notification area) | pystray `win32` | **NOT RUN** |
+| Linux with AppIndicator (GNOME with the AppIndicator extension, KDE, and others) | pystray `appindicator` (PyGObject and AppIndicator from system packages) | **NOT RUN** |
+| Linux without AppIndicator | pystray `gtk` or `xorg` fallback; a menu may be limited | **NOT RUN** |
+
+A platform moves from NOT RUN only when a run on that platform is recorded, with its date, OS version and what
+was exercised. Headless model-layer tests (WO 5.6 to WO 5.8) are not a platform run.
+
+## 5. Keys
+
+* **It reads the admin key file only to authenticate its loopback calls.** That is `server.admin_key_file`, as
+  `modelsaar status` reads it (`cli._admin_client`). The key is held in memory and sent only in the
+  `Authorization` header to the loopback gateway.
+* **It never displays, logs or copies a key.** Not the admin key, and not an API key. No menu item, tooltip or
+  dialog shows one, and nothing is put on the clipboard.
+* **The browser gets a URL, never a key.** Open admin console and Open status page pass only the URL. The page
+  asks for the admin key itself, as it does today (`docs/admin-console.md`).
+* **Setup (feature (c)) shows any key masked.** Section 7.3 has the details.
+
+## 6. Feature (a): gateway health (WO 5.6)
+
+The companion polls `GET /admin/status` (admin key) on loopback. It maps the response to one state with the same
+rule as the admin console's health (`admin_console.health`), using only fields `/admin/status` returns:
+
+| State | When |
+|---|---|
+| **down** | no connection; `ready` is false; or no enabled generative deployment in `deployments[]` is healthy (`state.healthy`), or there is none |
+| **auth failure** | 401 or 403: the admin key file is missing, empty or refused. Shown with the remedy `modelsaar keys rotate --admin`; the key is never shown |
+| **degraded** | not down, but `last_refresh_error` is set or some enabled generative deployments are unhealthy |
+| **healthy** | otherwise |
+
+* **Polling.** Every 5 s while healthy or degraded. After a failure (down, auth failure or a malformed
+  response) the interval doubles each time up to 60 s, and returns to 5 s on the next success.
+* **Tooltip.** The state, the version, `healthy/total` generative deployments, and the first reason. Every
+  free-text value (`last_refresh_error`, a deployment's `last_error`) goes through `admin_console.scrub_text`.
+* **Menu.** Open admin console and Open status page are enabled whenever the gateway address is loopback, even
+  when it is down (the page explains). Quit is always enabled.
+
+## 7. Feature (b): "Why Model X answered" (WO 5.7)
+
+The companion shows the most recent decisions, newest first, as a bounded list (default 20, refreshed by poll),
+from `GET /admin/decisions/feed?since=<cursor>&limit=<n>` (admin key; WO 5.7).
+
+### 7.1 Feed fields
+
+Every field but two comes from the WO 5.1 allow-list projection (`audit_export.project`, `projection.v1`,
+[audit-export.md section 3](audit-export.md#3-the-allow-list-projection-projectionv1)). The projection code is
+reused, never a second copy. A field marked *derived* is computed only from projected values. "Proj. #" is the
+field's number in that table.
+
+The two exceptions are `runner_up` and `top_factors`, marked *feed-only*. They come from a separate feed-only
+allow-list, `feed.v1`, described after the table.
+
+**Display rule.** Every string shown passes through `admin_console.scrub_text` before display. This includes:
+* projected strings, recognised alias and deployment names included;
+* derived and feed-only strings.
+
+No field is ever displayed as arbitrary raw text from the record.
+
+| Feed field | Proj. # | Source | Shown as |
+|---|---|---|---|
+| `request_id` | 1 | `request_id` | not shown; the feed cursor and the link to the console |
+| `created_at` | 2 | `created_at` | relative time ("12 s ago") |
+| `endpoint` | 4 | `endpoint` | label |
+| `requested_model` | 7 | `requested_model`: verbatim only when it is a recognised alias or deployment name, otherwise `unrecognised:sha256:<64 hex>` (section 3.2) | through `scrub_text`, recognised names included; an unrecognised value stays in its `unrecognised:sha256:` hash form. Raw text is never displayed |
+| `alias` | 8 | `alias` | through `scrub_text` |
+| `explicit` | 9 | `explicit` | "named directly" when true |
+| `task` | 10 | `primary_task` | label |
+| `chosen` | 11 | `chosen` | "Why `<chosen>` answered" |
+| `outcome` | 12 | `outcome` | label |
+| `stream` | 13 | `stream` | marker |
+| `failover_allowed` | 14 | `failover_allowed` | "pinned, no failover" when false |
+| `failover_note` | 15 | `failover_note` (sanitised, section 3.3) | as projected |
+| `pin_reason` | 16 | `pin_reason` | `tool_round_trip`, `continuation` or `session` |
+| `failover_attempts` | 17 | `failover_attempts` (`{deployment, retryable}` only) | "tried after N other(s)" |
+| `excluded_count` | 18, derived | number of keys of `blockers` | "N excluded" |
+| `blocker_kinds` | 18, derived | each sanitised `blockers` string mapped to a kind by a fixed prefix table: `capability_unsupported`, `capability_unknown`, `context`, `health`, `disabled`, `role`, `tags`, `field_support`, `locality`, `budget`, `redaction`, `other`; counted per kind | "2 capability_unknown, 1 health" |
+| `escalated_to_cloud` | 21 | `escalated_to_cloud` | "cloud" marker when true |
+| `escalation_reason` | 22 | `escalation_reason` (fixed code) | label |
+| `routing_ms` | 28 | `routing_ms` | ms |
+| `first_byte_ms` | 31 | `first_byte_ms` | ms |
+| `service_ms` | 30 | `service_ms` | ms |
+| `runner_up` | feed-only (`feed.v1`) | the `deployment` of the highest-ranked entry in `candidates` whose deployment differs from the actual `chosen`: a configured deployment id. `null` when `chosen` is null or no candidate differs | through `scrub_text`: "runner-up `<id>`" |
+| `top_factors` | feed-only (`feed.v1`) | the recorded numeric factors of the `candidates` entry whose `deployment` equals the actual `chosen`, each as `{"factor": <fixed label>, "value": <number>}`. An empty list when no entry matches | "quality 0.82, latency_cost 0.1" |
+| `why` | derived | one sentence built only from `chosen`, `alias`, `task`, `excluded_count`, `failover_allowed`, `pin_reason`, `escalated_to_cloud` and `outcome` | the line shown |
+
+**Decision (approved by the orchestrator for WO 5.7): the runner-up and the top factors come from a separate
+feed-only allow-list.** The work order asks for the runner-up and the top ranking reasons, and `projection.v1`
+contains neither:
+* the runner-up is in `candidates`, which the projection drops;
+* the ranking `reasons` are free text, and some quote client-chosen values (for example
+  `model '<requested_model>' is neither an alias nor a known deployment`).
+
+Both fields are keyed to the record's actual `chosen`, never to a position in `candidates`. `candidates` keeps
+the order the ranking produced. After a successful failover or a spill, `server.py` sets `chosen` to the
+deployment that actually answered, so `candidates[0]` need not be the deployment that answered.
+
+WO 5.7 therefore adds a separate feed-only allow-list and schema, `feed.v1`, with exactly two fields:
+* **`runner_up`:** the `deployment` of the first entry in ranked order, that is the highest-ranked, whose
+  `deployment` is a string different from `chosen`. It is a configured deployment id. It is `null` when `chosen`
+  is null or no candidate has a different deployment.
+* **`top_factors`:** taken from the `candidates` entry whose `deployment` equals `chosen`. The field is an empty
+  list when `chosen` is null or no entry matches. The entries are up to three: the first three, in this fixed
+  order, of `quality`, `latency_cost`, `residency_cost` and `affinity_adjust` whose recorded value is a finite
+  number. Each entry is `{"factor": <one of those four labels>, "value": <the number>}`. A missing or non-numeric
+  factor is skipped and never estimated. With none present the field is an empty list. The labels are fixed
+  strings from this list, never text from the record.
+
+Rules for `feed.v1`:
+* **Free-text `reasons` are never included,** in any field, in any form.
+* **The audit export is unchanged.** `projection.v1`, the export's fields, its canonical form and its hash chain
+  stay byte-for-byte as they are. `feed.v1` fields never enter an export, and the export tests of WO 5.2 and
+  WO 5.3 still pass unchanged.
+* **The feed's key set is fixed.** It is the `projection.v1`-sourced and derived fields in the table above plus
+  exactly these two. The WO 5.7 key-set test lists them all, and an unknown record key holding a canary must not
+  leak.
+
+### 7.2 Excluded from the feed
+
+Excluded always, whatever `security.log_prompts` says (the feed ignores that setting):
+* **Request and response content:** prompt, system and instruction text, messages, completion text, choices,
+  reasoning text, tool arguments, tool results, tool definitions, images and other media, and their text parts.
+* **Client-chosen identifiers:** session ids, the `user` field, the raw `requested_model` when it is not
+  recognised, tool names and tool-call ids.
+* **The caller:** `caller_hash`. The feed answers "why this model"; who asked is for the audit export.
+* **Upstream error text**, the free-text ranking `reasons`, and every key not in the table above, including
+  keys added by later record versions.
+
+This is the allow-list of [audit-export.md section 7](audit-export.md#7-excluded-field-classes), narrowed further.
+WO 5.7 proves it with canary tests: content canaries, a client-chosen session id and alias, and an unknown
+record field holding a canary. It also checks that the feed's key set equals the table exactly.
+
+## 8. Feature (c): one-click app setup (WO 5.8)
+
+### 8.1 Targets
+
+| Target (`clientconfig.CLIENTS`) | What setup does | Key in the written file |
+|---|---|---|
+| `openclaw`, `opencode`, `opencode-v2`, `hermes` | patches the file at `default_path(client)` | no: a reference to `MODELSAAR_API_KEY` |
+| `claude-code` | patches `~/.claude/settings.json` | yes (`ANTHROPIC_AUTH_TOKEN`), so it is masked in the preview |
+| `open-webui`, `cursor`, `cline` | shows copy-ready instructions (`clientconfig.render`) and writes nothing | none |
+
+### 8.2 Flow
+
+```
+pick ──choose target──▶ preview ──Cancel (default)──▶ cancelled            (nothing written)
+                          │  ▲
+                          │  └── token stale, or file changed since preview: abort, new preview
+                          │
+                          └──confirm(token)──▶ applied ──undo──▶ undone
+                                               apply_patch(dry_run=False):     backup restored byte for byte,
+                                               mode kept, unique backup        or the file apply created removed
+```
+
+1. **Pick.** The user picks a target from section 8.1.
+2. **Preview.** It shows:
+   * the target app;
+   * the exact resolved file path, and whether the file exists;
+   * a unified diff of the proposed change.
+
+   The diff is `apply_patch(..., dry_run=True)`'s `before` against its `after`. Every line passes through
+   `clientconfig.redact`, which masks the ModelSaar key, and then `security.redact`, which masks other key-like
+   strings already in the file. An instructions-only target shows its instructions instead, and nothing can be
+   applied.
+
+   The preview carries a token: a SHA-256 of the file's bytes, or "absent", plus a random nonce.
+3. **Confirm or cancel.** Cancel is the default and has focus. Nothing is written without an explicit confirm
+   action that carries the preview's token. A stale token, or a file whose bytes changed since the preview,
+   aborts and returns to a new preview.
+4. **Apply.** The change is written through the existing `clientconfig.apply_patch(client, target, path,
+   dry_run=False)`. That function:
+   * keeps the file's mode, and creates a new file at mode `0600`;
+   * writes a unique backup (`.bak-<stamp>[-n]`) of an existing file with `_write_with_mode`, which uses
+     `O_EXCL`;
+   * replaces the file atomically.
+
+   Apply returns the backup path, or none for a new file.
+5. **Undo.** Undo restores the backup byte for byte, with the same mode, or removes the file that apply created.
+   It refuses, and says so, if the file changed after apply.
+
+Nothing is sent over the network, and client apps are not restarted.
+
+### 8.3 Tests never stat, read or write a real app configuration path
+
+`default_path` resolves under `Path.home()`, so a careless test could touch the user's real configuration.
+Every setup test therefore follows these rules (WO 5.8):
+
+* `HOME`, `USERPROFILE`, `APPDATA`, `XDG_CONFIG_HOME` and `MODELSAAR_HOME` are set to directories under
+  `tmp_path` before any `clientconfig` call. Explicit target paths are under `tmp_path`.
+* Default-path resolution is checked by comparing strings only: the resolved path starts with `tmp_path`. There
+  is no filesystem call on a path outside `tmp_path`.
+* An autouse write guard fails the test on any write-mode `open`, or on `os.replace`, `os.rename`, `os.chmod`,
+  `os.remove`, `os.unlink`, `shutil.copy*`, `Path.write_text` or `Path.write_bytes`, when the path does not
+  resolve under `tmp_path`. One test proves the guard fires, with a synthetic path it never touches.
+* No test compares a real path before and after, and no test names a real home directory.
+
+The same rule covers this order's own test: `tests/test_core_isolation.py` runs its subprocesses with `HOME`
+and the other variables pointed at `tmp_path`.
+
+## 9. The core-isolation guard (WO 5.5)
+
+`tests/test_core_isolation.py` checks the lean core (invariant 4):
+
+* **Imports.** `import modelsaar`, `import modelsaar.server` and `modelsaar --help` (the console script's
+  `modelsaar.cli:main`) run in a fresh interpreter. A recorder at the front of `sys.meta_path` sees every import
+  the interpreter attempts. The test fails if any of these is attempted, even if it fails or is caught:
+  * **tray:** `modelsaar.tray`, `pystray`, a GUI toolkit or PyObjC;
+  * **PII engine:** `modelsaar.pii_engine`, Presidio or spaCy;
+  * **cloud SDKs:** `openai`, `anthropic`, `boto3` and `botocore`, Google's and Azure's AI SDKs, `cohere`,
+    `mistralai`, `litellm` and others.
+
+  The builtin redactor `modelsaar.pii` is standard-library core by design (WO 4.5) and is not on the list. The
+  heavier engine is.
+* **Dependencies.** `[project].dependencies` equals the baseline five: `starlette`, `uvicorn`, `httpx`,
+  `pydantic` and `pyyaml`, with their pins.
+* **The extra and the entry point.** The `tray` extra is declared and none of its packages is a core
+  dependency. `modelsaar-tray` points at `modelsaar.tray:main`. Importing `modelsaar.tray` imports no GUI
+  library. Without the extra, the entry point exits non-zero and prints the install remedy.
+
+## 10. Decisions
+
+| # | Decision | Why |
+|---|---|---|
+| 1 | `pystray` and Pillow in the `tray` extra | The smallest cross-platform tray API (section 3) |
+| 2 | Separate process; HTTP to loopback only; no import of server or store | Core stays lean and the companion cannot reach records directly; it sees what the admin API returns |
+| 3 | Health uses `/admin/status` and the console's health rule | One definition of healthy, degraded and down |
+| 4 | Feed fields from `projection.v1` plus derived counts; every displayed string through `scrub_text` | One sanitisation path for anything leaving the record (section 7.1) |
+| 5 | `runner_up` (the highest-ranked candidate other than the actual `chosen`) and fixed-label numeric `top_factors` (from the candidate equal to the actual `chosen`) in a separate feed-only allow-list (`feed.v1`); free-text `reasons` never; `projection.v1` and its hash chain byte-for-byte unchanged. **Approved by the orchestrator for WO 5.7** | Neither is in `projection.v1`; free-text reasons can quote client input |
+| 6 | Setup reuses `apply_patch`; preview token from file bytes; Cancel default | No second writer; no write without a current, confirmed preview |
+| 7 | Every platform NOT RUN until a recorded run | Invariant 5 |
