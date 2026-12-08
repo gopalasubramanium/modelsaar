@@ -36,6 +36,7 @@ from .conversations import REPLAYABLE, ConversationError, ConversationStore
 from .hosted_tools import HostedTools, Plan, ToolFailure
 from .learning import LearningError, feedback_binding
 from .lifecycle import LifecycleError
+from .pii import RedactionRefused, redact_chat_body
 from .pipelines import (
     crop_regions,
     guardrail_chat_body,
@@ -174,6 +175,29 @@ def _no_eligible_response(dec: Decision) -> JSONResponse:
         body["error"]["code"] = "burst_cap_exhausted"
         body["error"]["modelsaar"]["cap"] = dec.burst.get("cap_exhausted")
     return _json(status, body, headers)
+
+
+def _redaction_refused_response(dec: Decision, dep_id: str, e: RedactionRefused) -> JSONResponse:
+    """ADR-002 section 7: ``require_redaction`` is set and the body cannot be sent to the cloud deployment
+    redacted. 422 with the mode and cause, the local blockers and the remedies; nothing was dispatched."""
+    blockers = dict(dec.exclusions)
+    for did, v in (dec.burst.get("local_classification") or {}).items():
+        if did not in blockers:
+            blockers[did] = list(v.get("blockers") or []) or [f"cannot answer within the remaining budget: {v.get('budget')}"]
+    blockers[dep_id] = [f"redaction_unavailable: {e.cause}"]
+    body = error_body(
+        f"the request was escalated to {dep_id}, but require_redaction is set and it cannot be sent redacted: {e.cause}; nothing was dispatched",
+        code="redaction_unavailable",
+        param="model",
+        modelsaar={
+            "request_id": dec.request_id,
+            "redaction": {"mode": e.mode, "cause": e.cause},
+            "blockers": blockers,
+            "remedies": e.remedies,
+            "requirements": dec.requirements,
+        },
+    )
+    return _json(422, body, {"X-ModelSaar-Request-Id": dec.request_id})
 
 
 async def _read_json(request: Request, limit: int) -> dict[str, Any]:
@@ -460,6 +484,21 @@ async def _chat_core(
                     error_body(note, code="unsupported_capability", param="cache_prompt", modelsaar={"request_id": dec.request_id, "deployment": dep_id}),
                     base_headers,
                 )
+        # local_first_burst (WO 4.5): text sent to a cloud deployment is redacted when burst.pii_redaction says
+        # so. Local deployments always receive the body unchanged. This runs before this attempt's admission
+        # acquire on purpose: a refusal returns while the request holds no admission slot (an earlier attempt's
+        # slot was released before the loop moved on), so only the burst cap reservation has to be given back.
+        send_body = body
+        if dep.locality == "cloud" and state.cfg.burst is not None:
+            try:
+                send_body, dec.burst["redaction"] = redact_chat_body(body, state.cfg.burst.pii_redaction, state.cfg.burst.require_redaction)
+            except RedactionRefused as e:
+                state.requests_failed += 1
+                router.burst_release(dec, "redaction refused before dispatch; nothing was sent")
+                dec.burst["redaction"] = {"mode": e.mode, "require_redaction": True, "refused": e.cause}
+                dec.outcome, dec.outcome_detail = "redaction_unavailable", e.cause
+                router.record(dec)
+                return _redaction_refused_response(dec, dep_id, e)
         # Attribution follows the deployment actually dispatched to (per attempt, not once).
         response_model = dec.requested_model if state.cfg.server.response_model_field == "requested" else dep_id
         try:
@@ -530,7 +569,7 @@ async def _chat_core(
             if req.stream:
                 t_dispatch = time.monotonic()
                 dec.timing = {"deployment": dep_id, "admission_wait_ms": round(waited * 1000)}
-                upstream: UpstreamStream = await adapter.chat(dep, body, stream=True, timeout=state.cfg.server.request_timeout_s)
+                upstream: UpstreamStream = await adapter.chat(dep, send_body, stream=True, timeout=state.cfg.server.request_timeout_s)
                 if upstream.status >= 500 or upstream.status in (502, 503, 504):
                     # Nothing has been committed to the client yet: safe, bounded failover.
                     text = (await upstream.aread())[:300]
@@ -576,7 +615,7 @@ async def _chat_core(
                         raise
                 t_dispatch = time.monotonic()
                 try:
-                    call = adapter.chat(dep, body, stream=False, timeout=state.cfg.server.request_timeout_s)
+                    call = adapter.chat(dep, send_body, stream=False, timeout=state.cfg.server.request_timeout_s)
                     if deadline is None:
                         resp: UpstreamResponse = await call
                     else:
