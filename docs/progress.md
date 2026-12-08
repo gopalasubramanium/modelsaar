@@ -2,7 +2,74 @@
 
 Compact state so another session can continue without repeating finished work.
 
-## State (2026-12-08, Phase 4: WO 4.5 passed independent review, committed locally)
+## State (2026-12-08, Phase 4: WO 4.6 passed independent review, committed locally)
+
+* Branch `feat/phase-4-cloud-burst`. Local commits: WO 4.1 `81225d4`, WO 4.2 `5b0dd0c`, WO 4.3 `c7081bf`, the
+  WO 4.2 and 4.3 records `fbc177a`, WO 4.4 `7461a7f`, the WO 4.4 records `c6204a1`, WO 4.5 `c3abc1b`, the WO 4.5
+  records `3b06cff` ("Record Phase 4.5 progress"), and WO 4.6 `84bc7f2774b259b95c81616c3af773ae7b0616b6`
+  ("Dispatch escalated requests to allow-listed cloud backends"). Not pushed. The eight untracked `.DS_Store` files
+  are untouched. No GX10 or LAN contact, no provider contact; only synthetic credentials set by the tests were used;
+  no gateway was started in burst mode outside in-process loopback test fixtures. Phase 4 is in progress; ready for
+  WO 4.7, and WOs 4.7 and 4.8 remain.
+* **No production-readiness claim.** Caps (WO 4.4), redaction (WO 4.5) and confined, credentialed dispatch (WO 4.6)
+  are implemented, but cloud dispatch has been exercised only against loopback fixtures; a real provider is NOT RUN.
+* **WO 4.6 passed independent review in attempt 1 of 3** (cloud dispatch through the OpenAI-compatible adapter,
+  fixture only).
+  * Dispatch: an escalated request goes to the `locality: cloud` deployment through the existing OpenAI-compatible
+    adapter; no provider SDK was added.
+  * Credential: read from its `env` or `file` reference at dispatch (again for every dispatch) and sent only as
+    that request's `Authorization` header; never stored on the adapter, the decision or any record. The decision
+    records the provider, the kind of reference (`env` or `file`) and the host only.
+  * Confinement: the URL must be on the burst provider's allow-list (`burst.providers[].hosts`); a cloud backend's
+    own `base_url` host is no longer added to the generic allow-list, and an adapter for an off-list cloud host
+    cannot be built.
+  * Refusals before dispatch, 422 with blockers and remedies, before the admission acquire, cap reservation
+    released, nothing sent: `burst_credential_unavailable` (absent, empty, unreadable or unusable credential),
+    `burst_host_not_allowed`, `burst_dispatch_unavailable` (a cloud backend type other than `openai_compatible`).
+  * Redirects: any 3xx from a cloud dispatch is `502 upstream_redirect_refused`; it is not followed and not failed
+    over; only the target's host is recorded; the cap reservation stands, because the request reached the upstream.
+  * Scrubbing: the exact credential value is removed from upstream error bodies, adapter errors, failover entries,
+    outcome details and the gateway's own log lines. A logging filter on the `httpx` and `httpcore` loggers rewrites
+    (never drops) any record carrying the credential of the dispatch running in the current context: a `ContextVar`
+    set around the HTTP exchange (request, response headers, stream setup) and reset in `finally`. No credential is
+    kept in process-wide state, and concurrent dispatches are isolated. Log levels are unchanged.
+  * Provenance header: in burst mode every chat outcome carries `X-ModelSaar-Escalated-To-Cloud: true|false`; no
+    response carries it in any other mode.
+  * The stale comments in `src/modelsaar/config.py` and `src/modelsaar/routing/router.py` were corrected.
+  * Tests: `tests/test_burst_dispatch.py` (23): escalated requests answered by the fake cloud (streamed and
+    non-streamed; credential from `env` and from a `tmp_path` file, re-read per dispatch); the header true, false
+    and absent outside burst mode; five absent-or-unusable credential cases; redirects to an off-list host and to a
+    relative target (streamed and non-streamed); a provider echoing the credential in its error body and in a
+    response header; allow-list confinement; the log scope and its concurrency isolation. The credential is a
+    synthetic canary checked against every captured log record at DEBUG (httpcore and httpx included), the
+    response, the decision record and `/admin/decisions`. The 8 canary tests fail with the log filter disabled and
+    with the dispatch scope removed (throwaway probes; no repository change).
+  * Existing tests: `tests/test_burst_escalation.py`, `tests/test_burst_caps.py` and `tests/test_burst_pii.py`
+    gained only an autouse fixture setting a synthetic credential through `monkeypatch.setenv` and a corrected
+    module docstring; no assertion changed. `testing/fakebackend.py` gained a `redirect_to` field and records only
+    a SHA-256 of the `Authorization` header.
+  * Review corrections before approval (still attempt 1 of 3): httpcore/httpx DEBUG records were brought under the
+    credential canary instead of being excluded; the first log filter's process-wide credential cache was replaced
+    by the per-dispatch context scope.
+* Evidence, independent: `ruff check src tests` clean; `git diff --check` clean; full suite 1582 passed, 32 skipped,
+  0 failed in 538.11s, exit 0; SHA-256 over `git diff` plus the two new files
+  `90503dbbdc35a0e6b49fb12cc19cd4e2581d25a7ef5d0aebedd9b3ab6f64748e` identical before and after.
+* Evidence, Claude (same tree): `-k "burst and dispatch"` 24 passed, 1590 deselected; burst neighbours plus site
+  claims 106 passed; ruff and whitespace checks clean; full suite 1582 passed, 32 skipped in 544.79s, exit 0, the
+  same hash before and after. Collection 1614, matching `site/facts.py` `TEST_COUNTS.total`. The 32 skips are local:
+  Playwright not installed (19), no isolation backend (7), `onnx` not installed (6).
+* Limits: httpcore's DEBUG trace still prints a redirect's non-credential path and query (decisions, errors and the
+  gateway's own log lines record the host only); a 200 cloud completion body is relayed unchanged; a response that
+  ends in an exception escaping the chat core carries no escalation header.
+* NOT RUN: a real cloud provider, real credentials and TLS to a real host; live hardware/GX10/LAN; Presidio; the site
+  build (`site/build.py`, `site/check_site.py`; `markdown` not installed). Browser tests skipped (Playwright not
+  installed).
+* Docs follow-up for the WO 4.8 closeout: the module docstring of `tests/test_burst_caps.py` still says redaction is
+  WO 4.5 and host confinement, credentials and the response header are WO 4.6. Left unchanged in this records
+  update.
+* Next: WO 4.7 (visibility in the console and CLI).
+
+## Earlier checkpoint before WO 4.6 (2026-12-08, Phase 4: WO 4.5 passed independent review, committed locally; historical)
 
 * Branch `feat/phase-4-cloud-burst`. Local commits: WO 4.1 `81225d4`, WO 4.2 `5b0dd0c`, WO 4.3 `c7081bf`, the
   WO 4.2 and 4.3 records `fbc177a`, WO 4.4 `7461a7f`, the WO 4.4 records `c6204a1` ("Record Phase 4.4 progress"),
