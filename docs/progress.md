@@ -2,7 +2,67 @@
 
 Compact state so another session can continue without repeating finished work.
 
-## State (2026-12-08, Phase 4: WO 4.1 passed independent review, not yet committed)
+## State (2026-12-08, Phase 4: WO 4.2 and WO 4.3 passed independent review, committed locally)
+
+* Branch `feat/phase-4-cloud-burst`. Local commits: WO 4.1 `81225d4` ("Record the local-first cloud-burst
+  design"), WO 4.2 `5b0dd0c8e1edac963d7e14298ff2141737564418` ("Add the opt-in cloud-burst configuration with
+  hard caps"), WO 4.3 `c7081bf67a165ae3db018af8fd4e4452f500e0a4` ("Escalate to allow-listed cloud only after local
+  options fail"). Not pushed. The eight untracked `.DS_Store` files are untouched. No GX10 contact, no provider
+  contact, no credential used; no gateway was started in burst mode outside in-process loopback test fixtures.
+  Phase 4 is in progress; WO 4.4 is not started.
+* **Not production-usable yet.** Burst mode can escalate to a cloud deployment, but the spend and request caps are
+  enforced only from WO 4.4, redaction only from WO 4.5, and cloud dispatch gets host confinement, credential
+  reading and the `X-ModelSaar-Escalated-To-Cloud` header only in WO 4.6. Until then the mode is for fixtures.
+* **WO 4.2 passed independent review in attempt 1 of 3** (configuration and load-time validation only).
+  * `security.locality_mode` accepts `local_first_burst` (default still `local_only`); backends accept
+    `locality: cloud`; a `burst:` section holds providers with their allowed hosts, a credential reference
+    (`env` name or `file` path, never the key), a price table, `daily_spend_cap`, `monthly_spend_cap`,
+    `daily_request_cap`, `pii_redaction` (`off`, `builtin`, `engine`) and `require_redaction`.
+  * Refused with blocker and remedy: a cloud backend under `local_only` or `allow_remote`; a cloud host off the
+    allow-list; missing caps (each, all, or no section); an inline secret (in a credential, a provider, the
+    section, or `api_key` on a cloud backend), whose value is never repeated. Further refusals: a `burst:`
+    section outside burst mode, `api_key_env` on a cloud backend, duplicate providers, hosts or prices, and a
+    price for a non-cloud backend.
+  * Defaults unchanged: an absent `burst:` is left out of every dump, so `Config()`, its YAML, the example
+    config's YAML and `examples/config.example.yaml`'s `config_hash` (`6cf151ea32b4b25d`) match the Phase 3 tip
+    `eb6d69f`, checked against `tests/fixtures/config_defaults_phase3_eb6d69f.json` (digests only).
+  * Evidence: independent: ruff, whitespace, focused tests and the Phase 3 golden checks passed, and a separate
+    check confirmed a malformed scalar credential is refused with the sample secret absent from the error.
+    Claude: focused `-k "burst and config"` 24 passed; full suite 1495 passed, 32 skipped in 493.05s, exit 0.
+* **WO 4.3 passed independent review in attempt 1 of 3** (the escalation predicate).
+  * Burst mode routes, discovers and health-checks exactly as `local_only` for ordinary routing (a
+    `local_only_routing` helper used by every existing `local_only` check). Cloud backends are never contacted
+    except by an escalated dispatch; their deployments come from `models` declarations.
+  * Each local candidate in L is classed H (required capability `unsupported`/`unknown`, alias vision, context
+    exceeded), O (every other exclusion, plus unregistered alias members and backends with nothing registered),
+    B (a fully measured estimate beyond the remaining `max_latency_ms` with `on_miss: reject`, or an admission
+    wait that reached the remaining budget) or Q. After a B the remaining local candidates are re-evaluated in
+    ranking order. Cloud is considered only when every candidate is H or B, or the alias names no local or
+    `remote` member, and only among the alias's own cloud members that have every required capability
+    `supported`, an allow-listed host and a price entry. A cloud deployment id requested directly gets 422.
+    Tool follow-ups, continuations and pinned sessions never escalate. Escalated dispatch is once, with
+    `failover_allowed=false`.
+  * Decision records in burst mode carry `escalated_to_cloud`, `escalation_reason`, `local_classification` and
+    `cloud` (metadata only); other modes' records are unchanged.
+  * Review correction (still attempt 1 of 3): burst-mode diagnostics now name `local_first_burst` (doctor,
+    pulls, hosted tools, layout and probe refusals, the not-contacted note), with `local_only` wording
+    unchanged; `modelsaar doctor` no longer probes a cloud backend, proved by a loopback counter.
+  * Tests: `tests/test_burst_escalation.py` covers all 13 ADR-002 cases, each asserting the fake cloud's
+    request count (every path) and the per-candidate classification; `tests/test_burst_diagnostics.py` (6).
+* Evidence, independent (WO 4.3): ruff clean; `git diff --check` clean; 51 targeted tests passed; full suite
+  1527 passed, 32 skipped, 0 failed, exit 0. The reviewer's own environment cannot bind loopback sockets, so the
+  full run used the approved local checkout and venv.
+* Evidence, Claude (WO 4.3, corrected tree): `$V/bin/ruff check src tests` passed; `git diff --check` clean;
+  new-file whitespace checks clean; focused `-k "burst or escalat"` 58 passed, 1501 deselected; locality and
+  diagnostics neighbours 199 passed; full suite `PYTHONPATH=src $V/bin/pytest -rs` 1527 passed, 32 skipped,
+  0 failed in 524.22s, exit 0, SHA-256 over `git diff` plus the two new test files
+  `64a6a7472a87cb7c7887c4d15dd509f1ad9c700ea990d334d9b4ee9d28b8cd32` identical before and after. The 32 skips
+  are local: Playwright not installed (19), no isolation backend (7), `onnx` not installed (6). Collection 1559.
+* NOT RUN: a real cloud provider, credentials, live hardware/GX10, and `site/build.py` and `site/check_site.py`
+  (`markdown` not installed, not authorised to install).
+* Next: WO 4.4 (hard spend and request caps), only after the orchestrator validates these records.
+
+## Earlier checkpoint before WO 4.2 and WO 4.3 (2026-12-08, Phase 4: WO 4.1 passed independent review, not yet committed; historical, WO 4.1 since committed as `81225d4`)
 
 * Branch `feat/phase-4-cloud-burst`, created locally from the Phase 3 tip ("Document client targets and VRAM
   controls; record Phase 3"). Not pushed. The eight untracked `.DS_Store` files are untouched; no GX10 contact, no
