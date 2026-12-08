@@ -6,8 +6,9 @@ usage replaces the reservation afterwards; missing usage leaves it standing; a d
 nothing gives it back. A cap that would be exceeded excludes the cloud candidate, and with nothing else
 eligible the answer is ``422 burst_cap_exhausted`` naming the cap, its use, its reset time and the remedy.
 
-Every backend is a loopback fixture. The "cloud" is a ``FakeBackend`` declared ``locality: cloud``; no
-credential exists and no provider is contacted. NOT production-usable: redaction is WO 4.5 and host
+Every backend is a loopback fixture. The "cloud" is a ``FakeBackend`` declared ``locality: cloud``; its
+credential is a synthetic value set by ``monkeypatch.setenv`` (WO 4.6 reads it at dispatch and fails closed
+without one), no real key is read and no provider is contacted. NOT production-usable: redaction is WO 4.5 and host
 confinement, credentials and the response header are WO 4.6.
 """
 
@@ -258,6 +259,14 @@ class Counted:
     @property
     def chat_count(self) -> int:
         return sum(1 for p in self.hits if p.endswith("/chat/completions"))
+
+
+@pytest.fixture(autouse=True)
+def _synthetic_cloud_credential(monkeypatch):
+    """WO 4.6: a cloud dispatch reads its credential at dispatch and fails closed without one. The fixture
+    provider's reference names this variable (its name predates WO 4.6); a synthetic value lets the fake cloud be
+    dispatched to. No real key is read."""
+    monkeypatch.setenv("MODELSAAR_TEST_FIXTURE_CLOUD_KEY_UNSET", "fixture-synthetic-not-a-real-key")
 
 
 @pytest.fixture

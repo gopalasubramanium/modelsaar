@@ -1,7 +1,8 @@
 """WO 4.3: the local-first burst escalation predicate (ADR-002 section 3), one test per row of its case table.
 
-Every backend here is a fixture on loopback. The "cloud" is a ``FakeBackend`` declared ``locality: cloud``: no
-credential exists, no provider is contacted, and every test counts what the fake cloud received (all paths,
+Every backend here is a fixture on loopback. The "cloud" is a ``FakeBackend`` declared ``locality: cloud``: its
+credential is a synthetic value set by ``monkeypatch.setenv`` (WO 4.6 reads it at dispatch and fails closed
+without one), no real key is read, no provider is contacted, and every test counts what the fake cloud received (all paths,
 not only chat), so "cloud count 0" also proves it was never contacted for discovery, health or tokenizing.
 
 NOT production-usable: spend caps are enforced from WO 4.4 and redaction from WO 4.5; nothing here claims them.
@@ -57,6 +58,14 @@ class Counted:
     @property
     def chat_count(self) -> int:
         return sum(1 for p in self.hits if p.endswith("/chat/completions"))
+
+
+@pytest.fixture(autouse=True)
+def _synthetic_cloud_credential(monkeypatch):
+    """WO 4.6: a cloud dispatch reads its credential at dispatch and fails closed without one. The fixture
+    provider's reference names this variable (its name predates WO 4.6); a synthetic value lets the fake cloud be
+    dispatched to. No real key is read."""
+    monkeypatch.setenv("MODELSAAR_TEST_FIXTURE_CLOUD_KEY_UNSET", "fixture-synthetic-not-a-real-key")
 
 
 @pytest.fixture

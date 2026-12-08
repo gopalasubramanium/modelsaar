@@ -103,8 +103,9 @@ class SecurityConfig(StrictModel):
     trust_loopback: bool = False
     # local_only: only deployments with locality=local are eligible.
     # local_first_burst (opt-in, ADR-002): ordinary routing exactly as under local_only (see local_only_routing);
-    # `locality: cloud` deployments are reached only through the escalation predicate (WO 4.3). Not production-usable
-    # until the spend caps (WO 4.4) and redaction (WO 4.5) are enforced.
+    # `locality: cloud` deployments are reached only through the escalation predicate (WO 4.3). The spend caps
+    # (WO 4.4) and redaction (WO 4.5) are implemented; host confinement and the dispatch credential are WO 4.6.
+    # Not production-usable until the WO 4.6 gates pass.
     locality_mode: Literal["local_only", "allow_remote", "local_first_burst"] = "local_only"
     # Backends may only be contacted at these hosts (exact host or host:port).
     # Populated from backend base_urls at load time; extra entries allowed.

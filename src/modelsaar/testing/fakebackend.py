@@ -15,6 +15,7 @@ reports "red" for the embedded 1x1 probe image if it has the vision capability.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import math
 import re
@@ -61,6 +62,8 @@ class FakeModel:
     # most 30 s. Lets a test keep a slot occupied for exactly as long as it needs, and release it when its
     # preconditions hold, instead of guessing a duration. ``FakeBackend.active`` counts the held requests.
     hold: threading.Event | None = None
+    # When set, a chat request for this model is answered with a 307 redirect to this URL (WO 4.6 fixtures).
+    redirect_to: str | None = None
     remote: bool = False
     loaded: bool = False
     # Simulated "skill": which tasks this model answers correctly in the eval harness.
@@ -211,6 +214,8 @@ class FakeBackend:
         self.active = 0
         self.max_active = 0
         self.requests: list[dict[str, Any]] = []  # metadata only (model, stream, has_tools)
+        # SHA-256 of each chat request's Authorization header (None when absent), never the value itself.
+        self.chat_authorization_sha256: list[str | None] = []
         self.tokenize_requests: list[dict[str, Any]] = []  # metadata only (model, chars)
         self._lock = threading.Lock()
         self.app = self._build()
@@ -523,10 +528,14 @@ class FakeBackend:
         body = await request.json()
         name = body.get("model")
         m = self.models.get(name)
+        auth = request.headers.get("authorization")
         with self._lock:
+            self.chat_authorization_sha256.append(hashlib.sha256(auth.encode()).hexdigest() if auth is not None else None)
             self.requests.append({"model": name, "stream": bool(body.get("stream")), "has_tools": bool(body.get("tools")), "fields": sorted(body.keys()), "roles": [x.get("role") for x in body.get("messages") or [] if isinstance(x, dict)], "max_tokens": body.get("max_tokens")})
         if not m:
             return JSONResponse({"error": {"message": f"model '{name}' not found", "type": "not_found"}}, status_code=404)
+        if m.redirect_to is not None:
+            return JSONResponse({"error": {"message": "moved", "type": "redirect"}}, status_code=307, headers={"Location": m.redirect_to})
         if m.behaviour == "error_500":
             return JSONResponse({"error": {"message": "simulated internal error", "type": "server_error"}}, status_code=500)
         if m.behaviour == "hang":

@@ -3,7 +3,8 @@
 Every value here is synthetic (reserved example domains, documented test card and IBAN numbers, fictional
 phone numbers). Every backend is a loopback fixture: the "cloud" is a ``FakeBackend`` declared
 ``locality: cloud`` that records the request bodies it receives, so a test can check what would have left the
-machine. No credential exists and no provider is contacted. The heavier ``engine`` mode is exercised through a
+machine. Its credential is a synthetic value set by ``monkeypatch.setenv`` (WO 4.6 reads it at dispatch and
+fails closed without one); no real key is read and no provider is contacted. The heavier ``engine`` mode is exercised through a
 fake engine module behind the same interface; Presidio itself is NOT RUN (the ``pii`` extra is not installed).
 """
 
@@ -159,6 +160,14 @@ def test_pii_redact_require_redaction_refusals():
     assert e.value.cause == "pii_redaction is off but require_redaction is true"
     out, record = redact_chat_body({"messages": [{"role": "user", "content": EMAIL}]}, "off", False)
     assert out["messages"][0]["content"] == EMAIL and record == {"mode": "off", "require_redaction": False, "applied": False}
+
+
+@pytest.fixture(autouse=True)
+def _synthetic_cloud_credential(monkeypatch):
+    """WO 4.6: a cloud dispatch reads its credential at dispatch and fails closed without one. The fixture
+    provider's reference names this variable (its name predates WO 4.6); a synthetic value lets the fake cloud be
+    dispatched to. No real key is read."""
+    monkeypatch.setenv("MODELSAAR_TEST_FIXTURE_CLOUD_KEY_UNSET", "fixture-synthetic-not-a-real-key")
 
 
 @pytest.fixture

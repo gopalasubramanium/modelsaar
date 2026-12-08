@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import hashlib
 import json
 import logging
@@ -29,6 +30,8 @@ from starlette.routing import Route
 
 from . import __version__, admin_console, ensemble_text
 from .adapters.base import AdapterError, UpstreamResponse, UpstreamStream
+from .burst_dispatch import DispatchRefused, redirect_target_host, scoped, scrub, scrub_obj
+from .burst_dispatch import prepare as prepare_cloud_dispatch
 from .clock import expired, time_left
 from .cluster_jobs import ClusterJobs, Job
 from .config import Config
@@ -200,6 +203,29 @@ def _redaction_refused_response(dec: Decision, dep_id: str, e: RedactionRefused)
     return _json(422, body, {"X-ModelSaar-Request-Id": dec.request_id})
 
 
+def _dispatch_refused_response(dec: Decision, dep_id: str, e: DispatchRefused) -> JSONResponse:
+    """ADR-002 section 2 (WO 4.6): the request was escalated to ``dep_id`` but the dispatch cannot be made (a
+    host off the burst allow-list, a missing or unusable credential, a backend type other than
+    openai_compatible). 422 with the cause, the local blockers and the remedies; nothing was dispatched. The
+    cause names the reference, never the credential value."""
+    blockers = dict(dec.exclusions)
+    for did, v in (dec.burst.get("local_classification") or {}).items():
+        if did not in blockers:
+            blockers[did] = list(v.get("blockers") or []) or [f"cannot answer within the remaining budget: {v.get('budget')}"]
+    blockers[dep_id] = [f"{e.code}: {e.cause}"]
+    body = error_body(
+        f"the request was escalated to {dep_id}, but it cannot be dispatched: {e.cause}; nothing was dispatched",
+        code=e.code,
+        param="model",
+        modelsaar={"request_id": dec.request_id, "blockers": blockers, "remedies": e.remedies, "requirements": dec.requirements},
+    )
+    return _json(422, body, {"X-ModelSaar-Request-Id": dec.request_id})
+
+
+def _header(headers: dict[str, str], name: str) -> str | None:
+    return next((v for k, v in headers.items() if k.lower() == name), None)
+
+
 async def _read_json(request: Request, limit: int) -> dict[str, Any]:
     """Read a JSON object body of at most ``limit`` bytes (``server.max_request_bytes``). A declared
     ``Content-Length`` above the limit is refused before any byte is read; a streamed/chunked body is
@@ -348,7 +374,19 @@ async def cluster_job_endpoint(request: Request) -> Response:
         return _json(exc.status, exc.body(), job_headers)
 
 
-async def _chat_core(
+async def _chat_core(state: GatewayState, router: Router, *args: Any, **kw: Any) -> Response:
+    """``_chat_core_impl`` plus, in burst mode only, the ``X-ModelSaar-Escalated-To-Cloud`` response header
+    (ADR-002 section 6, WO 4.6): ``true`` when the request's decision escalated it to a cloud deployment,
+    ``false`` otherwise. Every chat outcome carries it in burst mode; no response carries it in any other mode."""
+    seen: list[Decision] = []
+    resp = await _chat_core_impl(state, router, *args, _seen=seen, **kw)
+    if state.cfg.security.locality_mode == "local_first_burst":
+        escalated = bool(seen) and bool((seen[-1].burst or {}).get("escalated_to_cloud"))
+        resp.headers["X-ModelSaar-Escalated-To-Cloud"] = "true" if escalated else "false"
+    return resp
+
+
+async def _chat_core_impl(
     state: GatewayState,
     router: Router,
     caller: str,
@@ -360,6 +398,7 @@ async def _chat_core(
     frame_count: int = 0,
     cluster_job: Job | None = None,
     deadline: float | None = None,
+    _seen: list[Decision] | None = None,
 ) -> Response:
     """Route and dispatch one validated chat-completions body. Shared by ``/v1/chat/completions`` and by
     the protocol translations (``/v1/responses``, ``/v1/messages``), which hand in an already translated
@@ -382,6 +421,8 @@ async def _chat_core(
         return _json(504, error_body(why, code=code, modelsaar={"request_id": dec.request_id}), {"X-ModelSaar-Request-Id": dec.request_id, **(headers or {})})
 
     def _mark(dec: Decision) -> None:
+        if _seen is not None:
+            _seen.append(dec)
         if frame_count:
             dec.compat["video_frames"] = str(frame_count)
         if protocol != "chat":
@@ -446,6 +487,28 @@ async def _chat_core(
             {**base_headers, "Retry-After": retry},
         )
 
+    def _redirect_refused(dep_id: str, status: int, location: str | None, headers: dict[str, str]) -> Response:
+        """ADR-002 section 2 (WO 4.6): a cloud deployment answered with a redirect. It is never followed (the
+        adapter does not follow redirects) and is refused as a 502 with no failover. Only the target's host is
+        recorded, never its path or query. The request reached the provider, so the cap reservation stands."""
+        state.requests_failed += 1
+        target = redirect_target_host(location, router.adapters[router.registry.get(dep_id).backend_id].base_url)
+        dec.burst["redirect_refused"] = {"status": status, "target_host": target}
+        dec.outcome = "upstream_redirect_refused"
+        dec.outcome_detail = f"upstream {status} redirect to host {target or 'not given'} refused"
+        router.record(dec)
+        return _json(
+            502,
+            error_body(
+                f"{dep_id} answered with a redirect ({status}) to host {target or 'not given'}; a cloud dispatch never follows a "
+                "redirect, and this request is not retried on another deployment",
+                code="upstream_redirect_refused",
+                modelsaar={"request_id": dec.request_id, "deployment": dep_id, "redirect": {"status": status, "target_host": target},
+                           "failover_allowed": False},
+            ),
+            headers,
+        )
+
     candidate_ids = [c["deployment"] for c in dec.candidates]
     if cluster_job:
         candidate_ids = cluster_job.candidates(router, dec)
@@ -499,6 +562,24 @@ async def _chat_core(
                 dec.outcome, dec.outcome_detail = "redaction_unavailable", e.cause
                 router.record(dec)
                 return _redaction_refused_response(dec, dep_id, e)
+        # local_first_burst (WO 4.6): a cloud dispatch is confined to a host on its burst provider's allow-list and
+        # carries the credential read from its reference now, for this request only. Like redaction, this runs
+        # before the admission acquire, so a refusal holds no slot and only the cap reservation is given back.
+        cloud: Any = None
+        chat_kw: dict[str, Any] = {}
+        if dep.locality == "cloud" and state.cfg.burst is not None:
+            try:
+                cloud = prepare_cloud_dispatch(state.cfg, adapter.base_url, adapter.cfg.type, dep.backend_id)
+            except DispatchRefused as e:
+                state.requests_failed += 1
+                router.burst_release(dec, f"{e.code}: refused before dispatch; nothing was sent")
+                dec.burst["dispatch"] = {"refused": e.code}
+                dec.outcome, dec.outcome_detail = e.code, e.cause
+                router.record(dec)
+                return _dispatch_refused_response(dec, dep_id, e)
+            dec.burst["dispatch"] = {"provider": cloud.provider, "credential_reference": cloud.reference, "host": adapter.host}
+            chat_kw = {"headers": cloud.headers()}
+        secret = cloud.secret if cloud is not None else None
         # Attribution follows the deployment actually dispatched to (per attempt, not once).
         response_model = dec.requested_model if state.cfg.server.response_model_field == "requested" else dep_id
         try:
@@ -569,7 +650,15 @@ async def _chat_core(
             if req.stream:
                 t_dispatch = time.monotonic()
                 dec.timing = {"deployment": dep_id, "admission_wait_ms": round(waited * 1000)}
-                upstream: UpstreamStream = await adapter.chat(dep, send_body, stream=True, timeout=state.cfg.server.request_timeout_s)
+                # The HTTP exchange (request sent, response headers received, stream opened) runs in the credential's
+                # log scope, so the HTTP client's own DEBUG records are scrubbed (WO 4.6).
+                upstream: UpstreamStream = await scoped(
+                    functools.partial(adapter.chat, dep, send_body, stream=True, timeout=state.cfg.server.request_timeout_s, **chat_kw), secret
+                )
+                if cloud is not None and 300 <= upstream.status < 400:
+                    await upstream.close()
+                    await reservation.release()
+                    return _redirect_refused(dep_id, upstream.status, _header(upstream.headers, "location"), headers)
                 if upstream.status >= 500 or upstream.status in (502, 503, 504):
                     # Nothing has been committed to the client yet: safe, bounded failover.
                     text = (await upstream.aread())[:300]
@@ -585,8 +674,8 @@ async def _chat_core(
                     try:
                         payload = json.loads(text)
                     except Exception:
-                        payload = error_body(redact(text.decode("utf-8", "replace")[:500]), code="upstream_error")
-                    return _json(upstream.status, payload, headers)
+                        payload = error_body(scrub(text.decode("utf-8", "replace")[:500], secret), code="upstream_error")
+                    return _json(upstream.status, scrub_obj(payload, secret) if secret else payload, headers)
                 ctype = (upstream.headers.get("content-type") or "").lower()
                 if "text/event-stream" not in ctype:
                     # A 200 that is not an SSE stream (proxy HTML page, JSON error with 200) is not a
@@ -601,7 +690,7 @@ async def _chat_core(
                     )
                 # Circuit success and session pinning are recorded once the stream completes (see _relay).
                 return StreamingResponse(
-                    _relay(state, router, dec, dep_id, upstream, reservation, response_model, caller, req.n or 1, t_dispatch),
+                    _relay(state, router, dec, dep_id, upstream, reservation, response_model, caller, req.n or 1, t_dispatch, secret),
                     status_code=200,
                     media_type="text/event-stream",
                     headers={**headers, "Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
@@ -615,7 +704,9 @@ async def _chat_core(
                         raise
                 t_dispatch = time.monotonic()
                 try:
-                    call = adapter.chat(dep, send_body, stream=False, timeout=state.cfg.server.request_timeout_s)
+                    call = scoped(
+                        functools.partial(adapter.chat, dep, send_body, stream=False, timeout=state.cfg.server.request_timeout_s, **chat_kw), secret
+                    )
                     if deadline is None:
                         resp: UpstreamResponse = await call
                     else:
@@ -639,6 +730,8 @@ async def _chat_core(
                     await reservation.mark_uncertain()
                 else:
                     await reservation.release()
+                if cloud is not None and 300 <= resp.status < 400:
+                    return _redirect_refused(dep_id, resp.status, _header(resp.headers, "location"), headers)
                 # local_first_burst (WO 4.4): replace the cloud reservation by the reported usage's cost. Any
                 # other answer leaves it standing (settled when the decision is recorded).
                 if resp.status == 200 and isinstance(resp.body, dict):
@@ -654,7 +747,7 @@ async def _chat_core(
                     dec.outcome = "upstream_error"
                     dec.outcome_detail = f"upstream {resp.status}"
                     router.record(dec)
-                    return _json(resp.status, resp.body, headers)
+                    return _json(resp.status, scrub_obj(resp.body, secret) if secret else resp.body, headers)
                 why = _envelope_problem(resp.body, req.n or 1)
                 if why:
                     raise AdapterError(f"upstream returned 200 but {why}", status=502, retryable=False, kind="bad_envelope")
@@ -715,17 +808,21 @@ async def _chat_core(
             if not isinstance(e, AdapterError):
                 state.requests_failed += 1
                 dec.outcome = "internal_error"
-                dec.outcome_detail = redact(f"{e.__class__.__name__}: {e}")[:200]
+                dec.outcome_detail = scrub(f"{e.__class__.__name__}: {e}", secret)[:200]
                 router.record(dec)
-                log.exception("unexpected error dispatching to %s", dep_id)
+                if secret:
+                    # A cloud dispatch: the exception text is scrubbed and no traceback is logged.
+                    log.error("unexpected error dispatching to %s: %s", dep_id, dec.outcome_detail)
+                else:
+                    log.exception("unexpected error dispatching to %s", dep_id)
                 return _json(500, error_body("internal gateway error", code="internal_error", modelsaar={"request_id": dec.request_id}), headers)
             if circuit:
                 circuit.record_failure()
-            dec.failover.append({"deployment": dep_id, "error": redact(e.message)[:200], "retryable": e.retryable})
+            dec.failover.append({"deployment": dep_id, "error": scrub(e.message, secret)[:200], "retryable": e.retryable})
             if e.kind == "unsupported_semantics":
                 dec.outcome = "unsupported_semantics"
                 router.record(dec)
-                return _json(400, error_body(e.message, code="unsupported_semantics", modelsaar={"request_id": dec.request_id}), headers)
+                return _json(400, error_body(scrub(e.message, secret) if secret else e.message, code="unsupported_semantics", modelsaar={"request_id": dec.request_id}), headers)
             next_id = next((c for c in candidate_ids if c not in tried), None)
             if e.retryable and attempts < max_attempts and next_id and dec.failover_allowed:
                 dec.reasons.append(f"failover: {dep_id} failed before response commitment ({e.kind}); trying {next_id}")
@@ -735,12 +832,12 @@ async def _chat_core(
                 dec.reasons.append(f"failover refused: {dec.failover_note}")
             state.requests_failed += 1
             dec.outcome = "upstream_bad_response" if e.kind == "bad_envelope" else "upstream_error"
-            dec.outcome_detail = redact(e.message)[:200]
+            dec.outcome_detail = scrub(e.message, secret)[:200]
             router.record(dec)
             return _json(
                 e.status,
                 error_body(
-                    f"backend failed before a response was committed: {redact(e.message)}",
+                    f"backend failed before a response was committed: {scrub(e.message, secret)}",
                     code="upstream_bad_response" if e.kind == "bad_envelope" else "upstream_error",
                     modelsaar={
                         "request_id": dec.request_id,
@@ -825,6 +922,7 @@ async def _relay(
     caller: str,
     expected_choices: int,
     dispatched_at: float | None = None,
+    secret: str | None = None,
 ) -> AsyncIterator[bytes]:
     """Relay upstream SSE to the client. After the first byte the response is committed.
 
@@ -882,13 +980,13 @@ async def _relay(
             dec.outcome = "stream_invalid_after_commit" if obs.malformed or not obs.valid_chunks else "stream_truncated_after_commit"
         else:
             dec.outcome = "stream_failed_after_commit"
-        dec.outcome_detail = redact(str(e))[:200]
+        dec.outcome_detail = scrub(str(e), secret)[:200]
         c = router.admission.circuit(router.registry.get(dep_id).backend_id) if router.registry.get(dep_id) else None
         if c:
             c.record_failure()
         yield sse_error_frame(
             "upstream stream failed after the response was committed; the gateway does not switch models "
-            f"mid-response ({redact(str(e))[:160]})",
+            f"mid-response ({scrub(str(e), secret)[:160]})",
             code="upstream_stream_error",
             modelsaar={"request_id": dec.request_id, "deployment": dep_id, "events_delivered": obs.events, "outcome": dec.outcome},
         )

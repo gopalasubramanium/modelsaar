@@ -62,6 +62,8 @@ class Router:
         self.registry = Registry()
         allowed = set(cfg.security.allowed_backend_hosts)
         for b in cfg.backends:
+            if b.locality == "cloud":
+                continue  # confined by the burst allow-list below, never by its own base_url
             parts = urlsplit(b.base_url)
             allowed.add(parts.netloc)
             if parts.hostname:
@@ -72,7 +74,7 @@ class Router:
             cls = ADAPTER_TYPES.get(b.type)
             if not cls:
                 raise ValueError(f"unknown backend type {b.type}")
-            self.adapters[b.id] = cls(b, allowed)
+            self.adapters[b.id] = cls(b, self._cloud_hosts(b) if b.locality == "cloud" else allowed)
         self.admission = Admission(cfg.admission, list(cfg.resource_pools), list(cfg.backends))
         self.admission.pool_members = lambda pool_id: [d for d in self.registry.all() if d.resource_pool == pool_id]
         self.affinity = AffinityStore(cfg.affinity)
@@ -93,6 +95,15 @@ class Router:
         self.lifecycle = LifecycleManager(self)
         # Opt-in adaptive learning (inert unless learning.enabled).
         self.learning = Learning(store, cfg.learning)
+
+    def _cloud_hosts(self, b) -> set[str]:  # type: ignore[no-untyped-def]
+        """A `locality: cloud` backend may be contacted only at its own host, and only when that host is on its
+        burst provider's allow-list (ADR-002 section 2, WO 4.6); otherwise at no host at all. Load-time
+        validation refuses such a configuration first; this keeps the adapter confined if it is bypassed."""
+        if self.cfg.burst is None or self.cfg.burst.provider_for(b.base_url) is None:
+            return set()
+        parts = urlsplit(b.base_url)
+        return {parts.netloc}
 
     async def aclose(self) -> None:
         await self.lifecycle.pulls.aclose()
@@ -1328,10 +1339,10 @@ class Router:
     # ------------------------------------------------------------------ #
     # local_first_burst: the escalation predicate (ADR-002 section 3, WO 4.3)
     #
-    # The spend and request caps are enforced (WO 4.4: reserve before dispatch, reconcile after). NOT
-    # production-usable yet: redaction is WO 4.5, and cloud dispatch here uses the existing OpenAI-compatible
-    # adapter; host confinement, credentials and the response header are WO 4.6. Exercised only against
-    # loopback fixtures.
+    # The spend and request caps (WO 4.4: reserve before dispatch, reconcile after) and pre-dispatch redaction
+    # (WO 4.5) are implemented. Cloud dispatch uses the existing OpenAI-compatible adapter; host confinement to
+    # the burst allow-list, the credential read at dispatch and the response header are the WO 4.6 work. NOT
+    # production-usable until the WO 4.6 gates pass; exercised only against loopback fixtures.
     # ------------------------------------------------------------------ #
     def _burst_state(self, req: Requirements, alias, explicit: Deployment | None, res, deps: list[Deployment],  # type: ignore[no-untyped-def]
                      headers: dict[str, str], body: dict[str, Any], caller_id: str) -> dict[str, Any]:
