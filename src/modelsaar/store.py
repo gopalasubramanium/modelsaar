@@ -55,6 +55,13 @@ CREATE TABLE IF NOT EXISTS meta (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS burst_ledger (
+  period TEXT PRIMARY KEY,
+  settled_micros INTEGER NOT NULL DEFAULT 0,
+  reserved_micros INTEGER NOT NULL DEFAULT 0,
+  requests INTEGER NOT NULL DEFAULT 0,
+  updated_at REAL NOT NULL
+);
 """
 
 
@@ -229,6 +236,64 @@ class Store:
         with self._lock:
             row = self._conn.execute("SELECT COUNT(*) FROM decisions" + (" WHERE created_at >= ?" if after is not None else ""), (() if after is None else (after,))).fetchone()
         return int(row[0])
+
+    # burst ledger (local_first_burst, ADR-002 section 4) -------------------
+    # One row per UTC period: "day:YYYY-MM-DD" and "month:YYYY-MM". Spend is in micro-units of the operator's
+    # price-table currency (integers, so cap comparisons are exact). ``reserved_micros`` is cost held for cloud
+    # dispatches not yet settled; ``settled_micros`` is reconciled cost, or a reservation that stood because
+    # usage was missing. Only totals are kept: no request, prompt or caller text.
+    _LEDGER_COLS = "settled_micros, reserved_micros, requests"
+
+    def _ledger_rows(self, periods: tuple[str, ...]) -> dict[str, tuple[int, int, int]]:
+        marks = ",".join("?" * len(periods))
+        rows = self._conn.execute(f"SELECT period, {self._LEDGER_COLS} FROM burst_ledger WHERE period IN ({marks})", periods).fetchall()
+        out = {p: (0, 0, 0) for p in periods}
+        out.update({r[0]: (int(r[1]), int(r[2]), int(r[3])) for r in rows})
+        return out
+
+    def burst_ledger_read(self, periods: tuple[str, ...]) -> dict[str, tuple[int, int, int]]:
+        """``period -> (settled_micros, reserved_micros, requests)``; a period with no row reads as zeros."""
+        with self._lock:
+            return self._ledger_rows(periods)
+
+    def burst_ledger_reserve(self, day: str, month: str, micros: int, admit: Any) -> tuple[bool, dict[str, tuple[int, int, int]]]:
+        """Atomically: read the day and month rows, ask ``admit(rows)`` whether ``micros`` and one request fit,
+        and only then add them as reserved (the day row also counts the request). ``BEGIN IMMEDIATE`` takes the
+        database write lock before the read, so concurrent reservations, in this process or another process
+        on the same file, are serialised and cannot together exceed a cap. Returns (reserved, rows read)."""
+        with self._lock:
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                rows = self._ledger_rows((day, month))
+                ok = bool(admit(rows))
+                if ok:
+                    now = time.time()
+                    for period, requests in ((day, 1), (month, 0)):
+                        self._conn.execute(
+                            "INSERT INTO burst_ledger (period, settled_micros, reserved_micros, requests, updated_at) VALUES (?,0,?,?,?) "
+                            "ON CONFLICT(period) DO UPDATE SET reserved_micros=reserved_micros+excluded.reserved_micros, "
+                            "requests=requests+excluded.requests, updated_at=excluded.updated_at",
+                            (period, micros, requests, now),
+                        )
+                self._conn.commit()
+            except BaseException:
+                self._conn.rollback()
+                raise
+        return ok, rows
+
+    def burst_ledger_adjust(self, day: str, month: str, reserved_delta: int, settled_delta: int, requests_delta: int) -> None:
+        """Move a reservation: reconcile it (reserved down, settled up) or release it (reserved and the request
+        count down). Applied to the periods the reservation was made in, whatever the date is now; those rows
+        exist because the reservation created them."""
+        with self._lock:
+            now = time.time()
+            for period, requests in ((day, requests_delta), (month, 0)):
+                self._conn.execute(
+                    "UPDATE burst_ledger SET reserved_micros=MAX(0, reserved_micros+?), settled_micros=MAX(0, settled_micros+?), "
+                    "requests=MAX(0, requests+?), updated_at=? WHERE period=?",
+                    (reserved_delta, settled_delta, requests, now, period),
+                )
+            self._conn.commit()
 
     # meta -----------------------------------------------------------------
     def set_meta(self, key: str, value: str) -> None:

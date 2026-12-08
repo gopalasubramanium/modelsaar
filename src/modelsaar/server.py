@@ -168,6 +168,11 @@ def _no_eligible_response(dec: Decision) -> JSONResponse:
     elif status == 503:
         headers["Retry-After"] = "2"
         body["error"]["code"] = "admission_rejected"
+    elif dec.outcome == "burst_cap_exhausted":
+        # ADR-002 section 7: a cloud member qualified except for a hard cap. The cap, its use and its reset
+        # time; the local and cloud blockers stay in ``blockers``. Nothing was dispatched.
+        body["error"]["code"] = "burst_cap_exhausted"
+        body["error"]["modelsaar"]["cap"] = dec.burst.get("cap_exhausted")
     return _json(status, body, headers)
 
 
@@ -346,6 +351,8 @@ async def _chat_core(
     def _late(dec: Decision | None, code: str, why: str, headers: dict[str, str] | None = None) -> Response:
         if dec is None:
             dec = Decision(config_hash=state.cfg.config_hash, registry_version=router.registry.version, requested_model=str(body.get("model", "")), endpoint=protocol, caller=recorded_caller(caller))
+        if code == "deadline":
+            router.burst_release(dec, "the deadline passed before dispatch; nothing was sent")
         dec.outcome, dec.outcome_detail = "deadline", why
         router.record(dec)
         return _json(504, error_body(why, code=code, modelsaar={"request_id": dec.request_id}), {"X-ModelSaar-Request-Id": dec.request_id, **(headers or {})})
@@ -393,6 +400,7 @@ async def _chat_core(
         est_ms, queue = router.admission.expected_wait_ms(dep, hold_ms)
         retry = str(max(1, min(60, math.ceil(est_ms / 1000.0)))) if est_ms else "2"
         state.requests_failed += 1
+        router.burst_release(dec, "admission refused before dispatch; nothing was sent")
         dec.timing["admission_wait_ms"] = round(waited * 1000)
         if over_budget:
             dec.outcome = "wait_budget_exceeded"
@@ -443,6 +451,7 @@ async def _chat_core(
             dec.compat["cache_prompt"] = f"{dep_id}: {note}"
             if not accepted:
                 state.requests_failed += 1
+                router.burst_release(dec, "refused before dispatch (cache_prompt); nothing was sent")
                 dec.outcome = "unsupported_capability"
                 dec.outcome_detail = note
                 router.record(dec)
@@ -591,6 +600,10 @@ async def _chat_core(
                     await reservation.mark_uncertain()
                 else:
                     await reservation.release()
+                # local_first_burst (WO 4.4): replace the cloud reservation by the reported usage's cost. Any
+                # other answer leaves it standing (settled when the decision is recorded).
+                if resp.status == 200 and isinstance(resp.body, dict):
+                    router.burst_settle(dec, resp.body.get("usage"))
                 served_ms = (time.monotonic() - t_dispatch) * 1000
                 if resp.status == 200:
                     # A complete answer: one latency observation (dispatch -> answer; the slot was held as long).
@@ -648,6 +661,7 @@ async def _chat_core(
             elif connection_failed:
                 # Proven pre-dispatch failure: nothing reached the runtime, so no weights were loaded.
                 await reservation.release(submitted=False)
+                router.burst_release(dec, "the connection failed before anything was sent")
             else:
                 await reservation.release()
             if cluster_job and cluster_job.submitted:
@@ -849,6 +863,7 @@ async def _relay(
             )
             await reservation.release()
             await upstream.close()
+            router.burst_settle(dec, obs.usage)  # usage missing: the cloud reservation stands (WO 4.4)
             # Only a validated, complete stream counts as a success for the circuit and for pinning.
             d = router.registry.get(dep_id)
             if dispatched_at is not None:

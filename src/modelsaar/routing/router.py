@@ -14,6 +14,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from ..adapters import ADAPTER_TYPES, BaseAdapter
+from ..burst_ledger import BurstLedger, Reservation, cost_micros, units, usage_tokens
 from ..catalogue import apply_catalogue, load_catalogue
 from ..config import BudgetConfig, Config
 from ..protocol.openai import active_fields, request_budget
@@ -75,6 +76,9 @@ class Router:
         self.admission = Admission(cfg.admission, list(cfg.resource_pools), list(cfg.backends))
         self.admission.pool_members = lambda pool_id: [d for d in self.registry.all() if d.resource_pool == pool_id]
         self.affinity = AffinityStore(cfg.affinity)
+        # local_first_burst: the persisted spend and request ledger (WO 4.4). Without a state store the caps
+        # cannot be enforced, so no cloud candidate qualifies (fail closed).
+        self.burst_ledger = BurstLedger(store) if store is not None and cfg.burst is not None else None
         self.classifier = LocalClassifier(cfg.routing.classifier)
         self.catalogue = load_catalogue()
         self._refresh_lock = asyncio.Lock()
@@ -1324,9 +1328,10 @@ class Router:
     # ------------------------------------------------------------------ #
     # local_first_burst: the escalation predicate (ADR-002 section 3, WO 4.3)
     #
-    # NOT production-usable yet: the spend and request caps are not enforced until WO 4.4 and redaction until
-    # WO 4.5. Cloud dispatch here uses the existing OpenAI-compatible adapter; host confinement, credentials and
-    # the response header are WO 4.6. Exercised only against loopback fixtures.
+    # The spend and request caps are enforced (WO 4.4: reserve before dispatch, reconcile after). NOT
+    # production-usable yet: redaction is WO 4.5, and cloud dispatch here uses the existing OpenAI-compatible
+    # adapter; host confinement, credentials and the response header are WO 4.6. Exercised only against
+    # loopback fixtures.
     # ------------------------------------------------------------------ #
     def _burst_state(self, req: Requirements, alias, explicit: Deployment | None, res, deps: list[Deployment],  # type: ignore[no-untyped-def]
                      headers: dict[str, str], body: dict[str, Any], caller_id: str) -> dict[str, Any]:
@@ -1357,7 +1362,9 @@ class Router:
             if key and self.affinity.get(caller_id, key):
                 continuity = "session"
         has_o = any(v["class"] == "O" for v in local.values())
-        return {"local": local, "continuity": continuity, "can_escalate": not continuity and not has_o}
+        max_out = body.get("max_completion_tokens") or body.get("max_tokens")
+        max_out = max_out if type(max_out) is int and max_out >= 1 else None
+        return {"local": local, "continuity": continuity, "can_escalate": not continuity and not has_o, "max_out": max_out}
 
     @staticmethod
     def _burst_record(bstate: dict[str, Any], escalated: bool, reason: str = "", cloud: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -1418,9 +1425,12 @@ class Router:
             )
 
     def _burst_cloud_candidates(self, req: Requirements, alias, explicit: Deployment | None, cloud_deps: list[Deployment],  # type: ignore[no-untyped-def]
-                                request_fields: set[str], feasible) -> tuple[list[Candidate], dict[str, Any], dict[str, list[str]], dict[str, list[str]]]:  # type: ignore[no-untyped-def]
+                                request_fields: set[str], feasible, max_out: int | None = None,
+                                ) -> tuple[list[Candidate], dict[str, Any], dict[str, list[str]], dict[str, list[str]]]:  # type: ignore[no-untyped-def]
         """The qualifying cloud members of the requested alias (ranked), the provenance per cloud candidate,
-        and the blockers and remedies of those that do not qualify. An explicit request has no cloud member."""
+        and the blockers and remedies of those that do not qualify. An explicit request has no cloud member.
+        A member that otherwise qualifies also needs cap headroom for its maximum cost (WO 4.4); this check
+        reserves nothing (``_burst_escalate`` reserves atomically)."""
         burst = self.cfg.burst
         if explicit is not None or burst is None:
             return [], {}, {}, {}
@@ -1453,18 +1463,92 @@ class Router:
                 "price": {"input_per_million": price.input_per_million, "output_per_million": price.output_per_million} if price else None,
                 "blockers": blockers.get(d.id, []),
             }
+            if d.id not in blockers and price is not None:
+                self._burst_cap_check(d, req, price, max_out, info[d.id], blockers, remedies)
             if d.id not in blockers:
                 ok.append(d)
         weights = getattr(self.cfg.routing.profiles, alias.profile if alias else self.cfg.routing.default_profile)
         return rank(ok, req.primary_task, weights, self.cfg.routing, None, tasks=req.tasks), info, blockers, remedies
 
+    def _burst_cap_check(self, d: Deployment, req: Requirements, price, max_out: int | None, entry: dict[str, Any],  # type: ignore[no-untyped-def]
+                         blockers: dict[str, list[str]], remedies: dict[str, list[str]]) -> None:
+        """ADR-002 section 4: the maximum cost of this request on ``d`` (input estimate plus maximum output, at
+        the declared prices) and whether the caps leave room for it and one more request."""
+        input_tokens = req.tokens.input_estimate if req.tokens else 0
+        if max_out is not None:
+            out, source = max_out, "request"
+        elif d.max_output_tokens:
+            out, source = int(d.max_output_tokens), "deployment max_output_tokens"
+        elif d.context_length:
+            out, source = max(0, int(d.context_length) - input_tokens), "deployment context_length minus the input estimate"
+        else:
+            blockers.setdefault(d.id, []).append(
+                "burst_cost_unbounded: the request sets no max_tokens and the deployment declares neither max_output_tokens "
+                "nor context_length, so its maximum cost cannot be reserved"
+            )
+            remedies.setdefault(d.id, []).append("set max_tokens on the request, or declare max_output_tokens or context_length for the cloud model")
+            return
+        micros = cost_micros(price, input_tokens, out)
+        entry["reservation"] = {"input_tokens": input_tokens, "max_output_tokens": out, "output_source": source, "cost": units(micros)}
+        entry["_micros"] = micros
+        if self.burst_ledger is None:
+            blockers.setdefault(d.id, []).append(
+                "burst_ledger_unavailable: no state store, so the spend and request caps cannot be enforced"
+            )
+            remedies.setdefault(d.id, []).append("run the gateway with its state database (server.state_db)")
+            return
+        over, use = self.burst_ledger.check(self.cfg.burst, micros)  # type: ignore[arg-type]
+        entry["cap_use"] = use
+        if over:
+            self._burst_cap_blocked(d.id, over, use, entry, blockers, remedies)
+
+    @staticmethod
+    def _burst_cap_blocked(did: str, over: list[str], use: dict[str, dict[str, Any]], entry: dict[str, Any],
+                           blockers: dict[str, list[str]], remedies: dict[str, list[str]]) -> None:
+        for name in over:
+            u = use[name]
+            blockers.setdefault(did, []).append(
+                f"burst_cap_exhausted: {name} {u['limit']} would be exceeded (used {u['used']}, reserved {u['reserved']}, "
+                f"this request {u['requested']}); resets at {u['resets_at']}"
+            )
+        first = use[over[0]]
+        remedies.setdefault(did, []).extend([
+            f"wait for the {over[0]} reset at {first['resets_at']} (UTC)",
+            f"raise burst.{over[0]} in the configuration",
+        ])
+        entry["cap"] = {"name": over[0], **first, "exceeded": list(over)}
+
     def _burst_escalate(self, dec: Decision, req: Requirements, alias, explicit: Deployment | None, cloud_deps: list[Deployment],  # type: ignore[no-untyped-def]
                         request_fields: set[str], feasible, bstate: dict[str, Any], reason: str, t0: float) -> Decision:  # type: ignore[no-untyped-def]
         """Every local candidate is H or B (or there is none): consider the alias's cloud members. Returns the
-        routed decision, or raises NoEligibleDeployment naming the local and cloud blockers."""
-        ranked, info, blockers, remedies = self._burst_cloud_candidates(req, alias, explicit, cloud_deps, request_fields, feasible)
-        if ranked:
-            chosen = ranked[0]
+        routed decision with the chosen member's cost reserved, or raises NoEligibleDeployment naming the local
+        and cloud blockers (``burst_cap_exhausted`` when a member qualified except for a cap)."""
+        ranked, info, blockers, remedies = self._burst_cloud_candidates(req, alias, explicit, cloud_deps, request_fields, feasible,
+                                                                        bstate.get("max_out"))
+        chosen = None
+        for c in ranked:
+            entry = info[c.deployment.id]
+            micros = entry.pop("_micros")
+            if dec.dry_run:
+                entry["reservation"]["state"] = "not made (dry run)"
+                chosen = c
+                break
+            res, over, use = self.burst_ledger.reserve(self.cfg.burst, c.deployment.id, micros)  # type: ignore[union-attr,arg-type]
+            entry["cap_use"] = use
+            if res is None:
+                # Another request took the headroom between the check and the reservation.
+                self._burst_cap_blocked(c.deployment.id, over, use, entry, blockers, remedies)
+                entry["blockers"] = blockers[c.deployment.id]
+                continue
+            res.detail["price"] = next(p for p in self.cfg.burst.prices if (p.backend, p.model) == (c.deployment.backend_id, c.deployment.model))  # type: ignore[union-attr]
+            entry["reservation"]["state"] = "reserved"
+            dec._burst_reservation = res  # type: ignore[attr-defined]
+            chosen = c
+            break
+        for e in info.values():
+            e.pop("_micros", None)
+        if chosen is not None:
+            ranked = [chosen, *(c for c in ranked if c is not chosen)]
             dec.burst = self._burst_record(bstate, True, reason, info)
             dec.candidates = [c.as_dict() for c in ranked]
             dec.chosen = chosen.deployment.id
@@ -1479,7 +1563,10 @@ class Router:
             dec.outcome = "routed"
             dec.overhead_ms = (time.monotonic() - t0) * 1000
             return dec
-        dec.burst = self._burst_record(bstate, False, "no_qualifying_cloud", info)
+        capped = next((e["cap"] for e in info.values() if "cap" in e), None)
+        dec.burst = self._burst_record(bstate, False, "burst_cap_exhausted" if capped else "no_qualifying_cloud", info)
+        if capped:
+            dec.burst["cap_exhausted"] = {"deployment": next(k for k, e in info.items() if "cap" in e), **capped}
         for did, why in blockers.items():
             dec.exclusions[did] = why
             dec.exclusion_remedies[did] = remedies.get(did, [])
@@ -1488,10 +1575,18 @@ class Router:
                 dec.exclusions[did] = [f"cannot answer within the remaining budget: {v['budget']}"]
         dec.remedies = sorted({*dec.remedies, *(r for rs in remedies.values() for r in rs)})
         dec.outcome = "no_eligible"
-        dec.reasons.append(
-            f"cloud was considered ({reason}) but no cloud member of the alias qualifies"
-            + ("" if info else " (the alias has no cloud deployment)")
-        )
+        if capped:
+            dec.outcome = "burst_cap_exhausted"
+            dec.reasons.append(
+                f"cloud was considered ({reason}) but the burst cap {capped['name']} ({capped['limit']}) leaves no room "
+                f"(used {capped['used']}, reserved {capped['reserved']}, this request {capped['requested']}); it resets at "
+                f"{capped['resets_at']}; nothing was dispatched"
+            )
+        else:
+            dec.reasons.append(
+                f"cloud was considered ({reason}) but no cloud member of the alias qualifies"
+                + ("" if info else " (the alias has no cloud deployment)")
+            )
         dec.overhead_ms = (time.monotonic() - t0) * 1000
         self._record(dec)
         raise NoEligibleDeployment(dec)
@@ -1598,7 +1693,36 @@ class Router:
             dec.exclusion_remedies.setdefault(dep_id, [])
         return dec
 
+    # Burst ledger settlement (WO 4.4). The dispatch path calls burst_settle with the reported usage, or
+    # burst_release when provably nothing was sent; any other end leaves the reservation standing (_record).
+    def _burst_entry(self, dec: Decision, res: Reservation) -> dict[str, Any]:
+        return ((dec.burst.get("cloud") or {}).get(res.deployment) or {}).setdefault("reservation", {})
+
+    def burst_settle(self, dec: Decision, usage: Any) -> None:
+        res: Reservation | None = getattr(dec, "_burst_reservation", None)
+        if res is None or res.state != "reserved" or self.burst_ledger is None:
+            return
+        entry = self._burst_entry(dec, res)
+        tokens = usage_tokens(usage)
+        if tokens is None:
+            self.burst_ledger.stand(res)
+            entry.update(state="stood", note="usage missing; the reservation stands as spent")
+            return
+        actual = cost_micros(res.detail["price"], *tokens)
+        self.burst_ledger.reconcile(res, actual)
+        entry.update(state="reconciled", usage={"prompt_tokens": tokens[0], "completion_tokens": tokens[1]}, reconciled_cost=units(actual))
+
+    def burst_release(self, dec: Decision, why: str) -> None:
+        res: Reservation | None = getattr(dec, "_burst_reservation", None)
+        if res is None or res.state != "reserved" or self.burst_ledger is None:
+            return
+        self.burst_ledger.release(res)
+        self._burst_entry(dec, res).update(state="released", note=why)
+
     def _record(self, dec: Decision) -> None:
+        res: Reservation | None = getattr(dec, "_burst_reservation", None)
+        if res is not None and res.state == "reserved":
+            self.burst_settle(dec, None)
         self.annotate(dec)
         if dec.dry_run:
             return  # a dry run leaves no record
