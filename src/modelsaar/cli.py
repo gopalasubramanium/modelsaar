@@ -362,6 +362,22 @@ def cmd_status(args: argparse.Namespace) -> None:
                 if o.get(f"{k}_samples")
             ]
             print(f"  {dep_id:40s} " + "  ".join(parts))
+    _print_burst(s.get("burst"))
+
+
+def _print_burst(b: Any) -> None:
+    """local_first_burst (WO 4.7): cap use against each limit, as the gateway's ledger reports it now."""
+    if not isinstance(b, dict):
+        return
+    print(f"cloud burst (security.locality_mode=local_first_burst; redaction={b.get('pii_redaction')}"
+          f"{', required' if b.get('require_redaction') else ''}):")
+    if b.get("note"):
+        print(f"  {b['note']}")
+    for c in b.get("caps") or []:
+        if "used" in c:
+            print(f"  {c['cap']:18s} used {c['used']} + reserved {c['reserved']} of limit {c['limit']}  (resets {c['resets_at']})")
+        else:
+            print(f"  {c['cap']:18s} limit {c['limit']}")
 
 
 def cmd_lifecycle(args: argparse.Namespace) -> None:
@@ -536,7 +552,9 @@ def cmd_decisions(args: argparse.Namespace) -> None:
             _out(c.get(f"/admin/decisions/{args.request_id}").json(), True)
         else:
             for d in c.get(f"/admin/decisions?limit={args.limit}").json()["decisions"]:
-                print(f"{d['request_id']} {d['requested_model']:14s} -> {d.get('chosen')!s:40s} {d.get('outcome'):14s} {d['overhead_ms']:6.1f}ms {(d.get('requirements') or {}).get('primary_task')}")
+                # local_first_burst records only (WO 4.7): whether the request escalated to cloud, and why.
+                burst = f"  cloud={'yes' if d['escalated_to_cloud'] is True else 'no'}:{d.get('escalation_reason')}" if "escalated_to_cloud" in d else ""
+                print(f"{d['request_id']} {d['requested_model']:14s} -> {d.get('chosen')!s:40s} {d.get('outcome'):14s} {d['overhead_ms']:6.1f}ms {(d.get('requirements') or {}).get('primary_task')}{burst}")
 
 
 HEALTH_SERVICE = "modelsaar"

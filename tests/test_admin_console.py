@@ -19,11 +19,20 @@ import yaml
 from conftest import Gateway
 
 from modelsaar import admin_console as ac
+from modelsaar import cli
 from modelsaar.config import (
+    AliasConfig,
     BackendConfig,
+    BurstConfig,
+    BurstCredential,
+    BurstPrice,
+    BurstProvider,
+    Capabilities,
     Config,
+    DeclaredModel,
     DeploymentOverride,
     ResourcePool,
+    SecurityConfig,
     generate_key,
     load_config,
     write_config_atomic,
@@ -1437,3 +1446,208 @@ def test_an_unknown_memory_candidate_already_counted_after_it_answered_makes_its
     finally:
         g.gw.stop()
         fake.stop()
+
+
+
+# --------------------------------------------------------------------------- #
+# local_first_burst (WO 4.7): escalation, redaction counts and cap use on every operator surface
+#
+# Loopback fixtures only: the "cloud" is a FakeBackend declared `locality: cloud`; its credential is a synthetic
+# value set by monkeypatch.setenv. No provider is contacted. Browser rendering of these views is NOT RUN here
+# (tests/test_admin_console_browser.py needs Playwright).
+# --------------------------------------------------------------------------- #
+CLOUD = "cloud/cloud-large"
+BURST_ENV = "MODELSAAR_TEST_CONSOLE_CLOUD_KEY"
+EMAIL_CANARY = "console.canary@example.org"
+BURST_PROMPT = f"Please summarise: {PRIVATE}. Reply to {EMAIL_CANARY}."
+
+
+@pytest.fixture
+def burst_g(backend, monkeypatch):
+    monkeypatch.setenv(BURST_ENV, "fixture-synthetic-console-credential")
+    cloud = FakeBackend([FakeModel("cloud-large", ["completion", "tools"], 128_000, loaded=True)], flavor="vllm")
+    cloud.start()
+    g = start(backend, **{
+        "security": SecurityConfig(locality_mode="local_first_burst"),
+        "backends": (
+            BackendConfig(id="ollama", type="ollama", base_url=f"http://127.0.0.1:{backend.port}", resource_pool="pool", api_key=SECRET),
+            BackendConfig(id="cloud", type="openai_compatible", base_url=f"http://127.0.0.1:{cloud.port}/v1", locality="cloud", discover=False,
+                          models=(DeclaredModel(name="cloud-large", context_length=128_000, capabilities=Capabilities(tools="supported")),)),
+        ),
+        "aliases": {"auto": AliasConfig(), "auto-cloud": AliasConfig(deployments=(CLOUD,))},
+        "burst": BurstConfig(
+            providers=(BurstProvider(name="fixture-cloud", hosts=(f"127.0.0.1:{cloud.port}",), credential=BurstCredential(env=BURST_ENV)),),
+            prices=(BurstPrice(backend="cloud", model="cloud-large", input_per_million=1, output_per_million=2),),
+            daily_spend_cap=1.0, monthly_spend_cap=10.0, daily_request_cap=2, pii_redaction="builtin",
+        ),
+    })  # fmt: skip
+    g.cloud = cloud  # type: ignore[attr-defined]
+    yield g
+    g.gw.stop()
+    cloud.stop()
+
+
+def _burst_ask(g, model: str, content: str = BURST_PROMPT, status: int = 200) -> str:
+    r = g.client.post("/v1/chat/completions", json={"model": model, "messages": [{"role": "user", "content": content}], "max_tokens": 50})
+    assert r.status_code == status, r.text
+    return r.headers["x-modelsaar-request-id"]
+
+
+def _row(g, rid: str) -> dict:
+    return next(r for r in get(g, "/admin/console/requests")["requests"] if r["request_id"] == rid)
+
+
+def _cli(g, capsys, *argv: str) -> str:
+    cli.main(["--config", str(g.tmp / "config.yaml"), *argv])
+    return capsys.readouterr().out
+
+
+def test_burst_request_list_shows_escalation_reason_and_redaction_counts(burst_g):
+    up = _burst_ask(burst_g, "auto-cloud")
+    down = _burst_ask(burst_g, "auto", "hello there")
+    cloud_row, local_row = _row(burst_g, up), _row(burst_g, down)
+    assert cloud_row["chosen"] == CLOUD and "escalated to cloud" in cloud_row["flags"]
+    cap_use = cloud_row["burst"]["cap_use"]
+    assert cloud_row["burst"] == {"escalated_to_cloud": True, "escalation_reason": "no_local_candidate",
+                                  "redaction": {"mode": "builtin", "counts": {"email": 1}, "refused": False}, "cap_exhausted": None,
+                                  "cap_use": cap_use}
+    assert local_row["burst"]["escalated_to_cloud"] is False and local_row["burst"]["escalation_reason"] == "local_qualified"
+    assert local_row["burst"]["redaction"] is None and "escalated to cloud" not in local_row["flags"]
+    assert local_row["burst"]["cap_use"] is None, "no cloud deployment was reserved or checked for a local answer"
+
+
+def test_burst_request_list_shows_cap_use_against_the_limit_for_an_escalated_row(burst_g):
+    rid = _burst_ask(burst_g, "auto-cloud")
+    cu = _row(burst_g, rid)["burst"]["cap_use"]
+    assert cu["deployment"] == CLOUD and cu["when"] == "reserved"
+    assert cu["basis"] == ac.CAP_SNAPSHOT_BASIS["reserved"] and "snapshot" in cu["basis"] and "not current use" in cu["basis"]
+    caps = {c["cap"]: c for c in cu["caps"]}
+    assert list(caps) == ["monthly_spend_cap", "daily_spend_cap", "daily_request_cap"]
+    assert {k: caps["daily_request_cap"][k] for k in ("limit", "used", "reserved", "requested")} == {"limit": 2, "used": 0, "reserved": 0, "requested": 1}
+    assert caps["daily_spend_cap"]["limit"] == 1.0 and caps["daily_spend_cap"]["requested"] > 0 and caps["daily_spend_cap"]["resets_at"]
+    assert caps["monthly_spend_cap"]["limit"] == 10.0 and caps["monthly_spend_cap"]["resets_at"]
+    # The snapshot is the reservation-time figure: a later request does not change this row, while current use moves.
+    _burst_ask(burst_g, "auto-cloud")
+    assert _row(burst_g, rid)["burst"]["cap_use"] == cu
+    assert {c["cap"]: c for c in get(burst_g, "/admin/console/dashboard")["burst"]["caps"]}["daily_request_cap"]["used"] == 2
+
+
+def test_burst_request_list_shows_cap_use_against_the_limit_for_a_cap_refused_row(burst_g):
+    _burst_ask(burst_g, "auto-cloud")
+    _burst_ask(burst_g, "auto-cloud")
+    refused = _burst_ask(burst_g, "auto-cloud", status=422)
+    b = _row(burst_g, refused)["burst"]
+    assert b["escalated_to_cloud"] is False and b["escalation_reason"] == "burst_cap_exhausted" and b["cap_exhausted"] == "daily_request_cap"
+    cu = b["cap_use"]
+    assert cu["deployment"] == CLOUD and cu["when"] == "refused"
+    assert cu["basis"] == ac.CAP_SNAPSHOT_BASIS["refused"] and "snapshot" in cu["basis"] and "not current use" in cu["basis"]
+    req = {c["cap"]: c for c in cu["caps"]}["daily_request_cap"]
+    assert {k: req[k] for k in ("limit", "used", "reserved", "requested")} == {"limit": 2, "used": 2, "reserved": 0, "requested": 1}
+    assert req["resets_at"]
+    x = get(burst_g, f"/admin/console/requests/{refused}")["burst"]
+    assert x["cap_use"] == cu["caps"] and x["cap_use_basis"] == ac.CAP_SNAPSHOT_BASIS["refused"] and x["cloud_deployment"] == CLOUD
+
+
+def test_burst_explanation_states_reason_redaction_and_cap_use_against_the_limit(burst_g):
+    rid = _burst_ask(burst_g, "auto-cloud")
+    x = get(burst_g, f"/admin/console/requests/{rid}")
+    b = x["burst"]
+    assert b["escalated_to_cloud"] is True and b["escalation_reason"] == "no_local_candidate"
+    assert b["reason_words"] == ac.ESCALATION_REASONS["no_local_candidate"] and b["cloud_deployment"] == CLOUD
+    assert b["redaction"] == {"mode": "builtin", "counts": {"email": 1}, "applied": True, "refused": None}
+    caps = {c["cap"]: c for c in b["cap_use"]}
+    assert list(caps) == ["monthly_spend_cap", "daily_spend_cap", "daily_request_cap"]
+    assert caps["daily_request_cap"]["limit"] == 2 and caps["daily_request_cap"]["used"] == 0 and caps["daily_request_cap"]["requested"] == 1
+    assert caps["daily_spend_cap"]["limit"] == 1.0 and caps["daily_spend_cap"]["resets_at"]
+    assert b["reservation"]["state"] == "reconciled"
+    assert b["dispatch"] == {"provider": "fixture-cloud", "credential_reference": "env", "host": f"127.0.0.1:{burst_g.cloud.port}"}
+    assert any(s.startswith("Escalated to the cloud deployment") for s in b["sentences"])
+    assert any("1 email" in s and "counts only" in s for s in b["sentences"])
+    assert any(w.startswith("Cloud escalation:") for w in x["why"])
+    local = get(burst_g, f"/admin/console/requests/{_burst_ask(burst_g, 'auto', 'hello there')}")["burst"]
+    assert local["escalated_to_cloud"] is False and local["escalation_reason"] == "local_qualified" and local["redaction"] == "not recorded"
+
+
+def test_burst_dashboard_shows_cap_use_against_the_limit_and_window_counts(burst_g):
+    _burst_ask(burst_g, "auto-cloud")
+    _burst_ask(burst_g, "auto", "hello there")
+    d = get(burst_g, "/admin/console/dashboard")
+    caps = {c["cap"]: c for c in d["burst"]["caps"]}
+    assert caps["daily_request_cap"] == {"cap": "daily_request_cap", "limit": 2, "used": 1, "reserved": 0, "resets_at": caps["daily_request_cap"]["resets_at"]}
+    assert caps["daily_spend_cap"]["used"] > 0 and caps["daily_spend_cap"]["limit"] == 1.0 and "requested" not in caps["daily_spend_cap"]
+    assert d["burst"]["pii_redaction"] == "builtin" and d["burst"]["providers"] == [{"name": "fixture-cloud", "hosts": [f"127.0.0.1:{burst_g.cloud.port}"]}]
+    t = d["traffic"]["burst"]
+    assert (t["records"], t["escalated"], t["not_escalated"]) == (2, 1, 1)
+    assert t["by_reason"] == {"no_local_candidate": 1, "local_qualified": 1} and t["redaction_counts"] == {"email": 1}
+    # The cap is reached: the next cloud request is refused, and every surface says so.
+    _burst_ask(burst_g, "auto-cloud")
+    refused = _burst_ask(burst_g, "auto-cloud", status=422)
+    d = get(burst_g, "/admin/console/dashboard")
+    assert {c["cap"]: c for c in d["burst"]["caps"]}["daily_request_cap"]["used"] == 2
+    assert d["traffic"]["burst"]["cap_refused"] == 1
+    assert _row(burst_g, refused)["burst"]["cap_exhausted"] == "daily_request_cap"
+    x = get(burst_g, f"/admin/console/requests/{refused}")["burst"]
+    assert x["cap_exhausted"]["name"] == "daily_request_cap" and any("hard cap daily_request_cap" in s for s in x["sentences"])
+    assert burst_g.cloud.requests and len(burst_g.cloud.requests) == 2, "the refused request reached no cloud"
+
+
+def test_burst_modelsaar_status_and_decisions_show_cap_use_and_escalation(burst_g, capsys):
+    rid = _burst_ask(burst_g, "auto-cloud")
+    out = _cli(burst_g, capsys, "status")
+    assert "cloud burst (security.locality_mode=local_first_burst; redaction=builtin):" in out
+    assert "daily_request_cap  used 1 + reserved 0 of limit 2  (resets " in out
+    assert "monthly_spend_cap" in out and "daily_spend_cap" in out
+    js = json.loads(_cli(burst_g, capsys, "status", "--json"))
+    assert {c["cap"]: c for c in js["burst"]["caps"]}["daily_request_cap"]["used"] == 1
+    lines = [ln for ln in _cli(burst_g, capsys, "decisions").splitlines() if ln.startswith(rid)]
+    assert len(lines) == 1 and lines[0].endswith("cloud=yes:no_local_candidate")
+
+
+def test_burst_canary_prompt_text_reaches_no_console_or_cli_surface(burst_g, capsys):
+    rid = _burst_ask(burst_g, "auto-cloud")
+    local = _burst_ask(burst_g, "auto", BURST_PROMPT)
+    blobs = [burst_g.admin.get(p).text for p in (
+        "/admin/console/requests", f"/admin/console/requests/{rid}", f"/admin/console/requests/{local}", "/admin/console/dashboard",
+        "/admin/status", "/admin/decisions", f"/admin/decisions/{rid}",
+    )]  # fmt: skip
+    blobs += [_cli(burst_g, capsys, "status"), _cli(burst_g, capsys, "status", "--json"), _cli(burst_g, capsys, "decisions"),
+              _cli(burst_g, capsys, "decisions", rid)]
+    for b in blobs:
+        for canary in (PRIVATE, EMAIL_CANARY, "console.canary", "fixture-synthetic-console-credential"):
+            assert canary not in b, canary
+    assert json.loads(blobs[1])["burst"]["redaction"]["counts"] == {"email": 1}, "the counts are there; the text is not"
+
+
+def test_burst_surfaces_are_absent_outside_burst_mode(g, capsys):
+    rid = ask(g)
+    assert _row(g, rid)["burst"] is None
+    x = get(g, f"/admin/console/requests/{rid}")
+    assert x["burst"] is None, "a record from another locality mode has no cloud-escalation section"
+    assert not any("Cloud escalation" in w for w in x["why"])
+    for blob in (json.dumps(_row(g, rid)), json.dumps(x), json.dumps(get(g, "/admin/console/dashboard"))):
+        for word in ("escalat", "cap_use", "redaction_counts", "Cloud burst", "not in burst mode"):
+            assert word not in blob, word
+    assert "burst" not in get(g, "/admin/console/dashboard") and "burst" not in get(g, "/admin/console/dashboard")["traffic"]
+    assert "burst" not in get(g, "/admin/status")
+    assert "cloud burst" not in _cli(g, capsys, "status")
+    assert "cloud=" not in _cli(g, capsys, "decisions")
+
+
+def test_burst_records_written_before_these_fields_are_explained_as_not_recorded():
+    assert ac.burst_explanation({"locality_mode": "local_first_burst"}) == "not recorded"
+    assert ac.burst_summary({"locality_mode": "local_first_burst"}) is None
+    assert ac.burst_explanation({"locality_mode": "local_only"}) is None and ac.burst_explanation({}) is None
+    assert ac.recorded_cap_use({"escalated_to_cloud": True, "chosen": CLOUD, "cloud": {CLOUD: {}}}) is None
+    x = ac.burst_explanation({"escalated_to_cloud": True, "escalation_reason": "a_future_reason", "chosen": CLOUD})
+    assert x["reason_words"] == "not recorded" and x["cap_use"] == "not recorded" and x["redaction"] == "not recorded"
+    assert x["sentences"][0].startswith("Escalated to the cloud deployment") and "recorded reason a_future_reason" in x["sentences"][0]
+
+
+def test_burst_caps_have_no_console_control():
+    """Non-goal of WO 4.7: caps are read-only on every surface; only the configuration file changes them."""
+    assert not any(item["key"].startswith("burst") for item in ac.EDITABLE)
+    js = (Path(ac.__file__).parent / "static" / "console.js").read_text()
+    assert "Cloud burst" in js and "there is no control for them here" in js
+    assert "(snapshot, not current)" in js and "capSnapshot(r.burst.cap_use)" in js, "the row labels recorded cap use as a snapshot"
+    assert "not in burst mode" not in js and "typeof bu === 'string'" in js, "only a burst-mode record without these fields gets a fallback line"
+    assert "burst" not in js.split("async function previewSettings")[1], "the settings flow never touches burst caps"

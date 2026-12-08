@@ -74,6 +74,27 @@
     return el('div', { class: 'table-wrap', tabindex: '0', role: 'region', 'aria-label': caption }, t);
   }
   const list = (items, cls) => el('ul', { class: cls || 'plain-list' }, items.map((i) => el('li', {}, i)));
+  // local_first_burst (WO 4.7): cap use against the limit, and redaction counts. Read-only: no control changes a cap.
+  const CAP_LABEL = { monthly_spend_cap: 'Monthly spend', daily_spend_cap: 'Daily spend', daily_request_cap: 'Daily requests' };
+  function capRows(caps) {
+    return (caps || []).map((c) => [CAP_LABEL[c.cap] || c.cap, c.used === undefined ? dash : fmtNum(c.used, 6), c.reserved === undefined ? dash : fmtNum(c.reserved, 6),
+      c.requested === undefined ? null : fmtNum(c.requested, 6), fmtNum(c.limit, 6), c.resets_at ? String(c.resets_at) : dash]);
+  }
+  function capTable(caption, caps, withRequest) {
+    const heads = [{ label: 'Cap' }, { label: 'Used', num: true }, { label: 'Reserved', num: true }];
+    if (withRequest) heads.push({ label: 'This request', num: true });
+    heads.push({ label: 'Limit', num: true }, { label: 'Resets at (UTC)' });
+    return table(caption, heads, capRows(caps).map((r) => withRequest ? r : r.filter((_, i) => i !== 3)));
+  }
+  // A request's recorded cap use (a snapshot of the moment its cap was reserved or checked; never current use).
+  function capSnapshot(cu) {
+    if (!cu || !cu.caps || !cu.caps.length) return null;
+    const head = cu.when === 'refused' ? 'Caps when checked (snapshot, not current): ' : 'Caps when reserved (snapshot, not current): ';
+    return el('span', { class: 'sub-line', title: cu.basis, text: head + cu.caps.map((c) => (CAP_LABEL[c.cap] || c.cap) + ' ' + fmtNum(c.used, 6) + ' used + '
+      + fmtNum(c.reserved, 6) + ' reserved' + (c.requested === undefined ? '' : ' + ' + fmtNum(c.requested, 6) + ' this request') + ' of limit ' + fmtNum(c.limit, 6)
+      + (c.resets_at ? ' (resets ' + c.resets_at + ')' : '')).join('; ') });
+  }
+  const countsText = (counts) => { const e = Object.entries(counts || {}); return e.length ? e.map(([k, n]) => n + ' ' + k.replace(/_/g, ' ')).join(', ') : 'nothing matched'; };
 
   // ---- API ----------------------------------------------------------------
   class ApiError extends Error { constructor(status, body) { super((body && body.error && body.error.message) || ('HTTP ' + status)); this.status = status; this.body = body || {}; } }
@@ -192,7 +213,7 @@
         ['Up for', fmtDuration(g.uptime_s)],
         ['Configuration', el('span', {}, [el('code', { text: g.config_hash || dash }), ' ', el('span', { class: 'muted', text: g.config_path || '' })])],
         ['Listening on', el('code', { text: g.bind })],
-        ['Locality', g.locality_mode === 'local_only' ? 'local deployments only' : 'remote deployments allowed'],
+        ['Locality', g.locality_mode === 'local_only' ? 'local deployments only' : g.locality_mode === 'local_first_burst' ? 'local first; cloud only by escalation (burst)' : 'remote deployments allowed'],
         ['Prompt logging', g.log_prompts ? 'ON (security.log_prompts)' : 'off'],
       ]),
     ]);
@@ -213,6 +234,21 @@
       stat('Answer time, median', lat.answer_ms ? fmtMs(lat.answer_ms.p50) : dash, lat.answer_ms ? 'dispatch to complete answer, ' + fmtNum(lat.answer_ms.n) + ' requests; 95th percentile ' + fmtMs(lat.answer_ms.p95) : 'no answered request with timing in this window'),
       stat('First byte, median', lat.first_byte_ms ? fmtMs(lat.first_byte_ms.p50) : dash, lat.first_byte_ms ? 'streams, ' + fmtNum(lat.first_byte_ms.n) + ' requests; 95th percentile ' + fmtMs(lat.first_byte_ms.p95) : 'no stream with timing in this window'),
     ]));
+    if (d.burst) {
+      const bt = t.burst || {};
+      root.append(el('h2', { text: 'Cloud burst' }));
+      root.append(el('div', { class: 'grid' }, [
+        stat('Escalated to cloud', fmtNum(bt.escalated), 'of ' + fmtNum(bt.records) + ' burst-mode records read in this window'),
+        stat('Refused by a cap', fmtNum(bt.cap_refused), 'requests a hard cap kept off the cloud'),
+        stat('Redacted before sending', countsText(bt.redaction_counts), 'counts per kind; the matched text is never recorded', true),
+        stat('Redaction refused', fmtNum(bt.redaction_refused), 'required redaction could not be applied; nothing was sent'),
+      ]));
+      if (d.burst.note) root.append(el('p', { class: 'notice warn', text: d.burst.note }));
+      root.append(capTable('Cap use now against each limit', d.burst.caps || [], false));
+      const reasons = Object.entries(bt.by_reason || {}).sort((a, b) => b[1] - a[1]);
+      if (reasons.length) root.append(el('h3', { text: 'Why requests did or did not escalate' }), bars(reasons, reasons.reduce((s2, e) => s2 + e[1], 0)));
+      root.append(el('p', { class: 'muted small', text: 'Cap use: ' + d.burst.basis + '. Caps are changed only in the configuration file; there is no control for them here.' }));
+    }
     root.append(el('details', { class: 'card' }, [el('summary', { text: 'What these figures cover' }), list(cov), list(Object.entries(t.definitions || {}).map(([k, v]) => el('span', {}, [el('strong', { text: k.replace(/_/g, ' ') + ': ' }), v])))]));
 
     const classEntries = Object.entries(t.by_class || {}).sort((a, b) => b[1] - a[1]).map(([c, n]) => [d.classes[c] || c, n]);
@@ -299,7 +335,14 @@
       ['Task', r.task || dash],
       ['Outcome', el('span', {}, [pill(cls, CLASS_TONE[r.outcome_class] || ''), el('span', { class: 'sub-line mono', text: String(r.outcome) })])],
       ['Time taken', durationCell(r)],
-      ['Notes', r.flags.length ? el('span', {}, r.flags.map((f) => el('span', { class: 'tag', text: f }))) : ''],
+      ['Notes', el('span', {}, [
+        r.flags.length ? el('span', {}, r.flags.map((f) => el('span', { class: 'tag', text: f }))) : null,
+        r.burst ? el('span', { class: 'sub-line', text: (r.burst.escalated_to_cloud ? 'cloud: ' : 'local: ') + (r.burst.escalation_reason || 'reason not recorded').replace(/_/g, ' ')
+          + (r.burst.redaction && !r.burst.redaction.refused ? '; redacted ' + countsText(r.burst.redaction.counts) : '')
+          + (r.burst.redaction && r.burst.redaction.refused ? '; redaction refused' : '')
+          + (r.burst.cap_exhausted ? '; refused by ' + r.burst.cap_exhausted.replace(/_/g, ' ') : '') }) : null,
+        r.burst ? capSnapshot(r.burst.cap_use) : null,
+      ])],
     ];
     return el('tr', {}, cells.map(([label, c], i) => el(i === 1 ? 'th' : 'td', { scope: i === 1 ? 'row' : null, 'data-label': label }, c)));
   }
@@ -441,6 +484,21 @@
       x.excluded.map((e) => [el('code', { text: e.deployment }), list(e.reasons), typeof e.remedies === 'string' ? e.remedies : (e.remedies.length ? list(e.remedies) : 'no deployment-specific remedy'), e.locality, capsText(e.capabilities)]), { stack: true }));
     else root.append(el('p', { class: 'muted', text: 'Every known deployment passed the hard requirements, or none were recorded as excluded.' }));
     if (x.remedies.length) root.append(el('p', { text: 'What would make more deployments eligible:' }), list(x.remedies));
+
+    const bu = x.burst;
+    if (bu && typeof bu === 'object') {
+      root.append(el('h3', { text: 'Cloud escalation' }));
+      root.append(list(bu.sentences));
+      root.append(kv([
+        ['Escalated to cloud', bu.escalated_to_cloud ? 'yes' : 'no'],
+        ['Reason', el('span', {}, [el('code', { text: String(bu.escalation_reason) }), el('span', { class: 'sub-line', text: bu.reason_words })])],
+        ['Cloud deployment', bu.cloud_deployment ? el('code', { text: bu.cloud_deployment }) : null],
+        ['Local candidates', Object.keys(bu.local_classification).length ? Object.entries(bu.local_classification).map(([k, v]) => k + ' ' + v.class).join(', ') : 'none'],
+        ['Redaction', typeof bu.redaction === 'string' ? bu.redaction : bu.redaction.mode + ': ' + (bu.redaction.refused ? 'refused (' + bu.redaction.refused + ')' : countsText(bu.redaction.counts))],
+        ['Sent through', typeof bu.dispatch === 'object' && bu.dispatch.provider ? bu.dispatch.provider + ' at ' + bu.dispatch.host + ' (credential from ' + bu.dispatch.credential_reference + ')' : null],
+      ]));
+      if (Array.isArray(bu.cap_use)) root.append(capTable('Cap use against each limit for this request, as recorded then (snapshot, not current)', bu.cap_use, true), el('p', { class: 'muted small', text: bu.cap_use_basis + '.' }));
+    } else if (typeof bu === 'string') root.append(el('p', { class: 'muted small', text: 'Cloud escalation: ' + bu + '.' }));  // a burst-mode record older than these fields
 
     root.append(el('h3', { text: 'Pins, moves and failures' }));
     const pn = x.pinning || {}, pr = pn.pin_reason;

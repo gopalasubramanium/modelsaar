@@ -252,6 +252,160 @@ def _num(v: Any) -> float | None:
     return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
 
 
+# --------------------------------------------------------------------------- #
+# local_first_burst (ADR-002 section 6, WO 4.7): what the record says about cloud escalation. Metadata only:
+# classes, codes, ids, hosts, numbers and counts; never prompt or completion text.
+# --------------------------------------------------------------------------- #
+ESCALATION_REASONS = {
+    "all_local_hard_ineligible": "every local candidate was ruled out by a hard requirement",
+    "all_local_over_budget": "every local candidate would have missed the latency budget (a measured estimate, or an admission wait that used it up)",
+    "local_hard_and_over_budget": "each local candidate was either ruled out by a hard requirement or would have missed the latency budget",
+    "no_local_candidate": "the alias names no local deployment",
+    "local_qualified": "a local deployment qualified, so cloud was not considered",
+    "local_otherwise_excluded": "a local candidate was unavailable for another reason (class O), so cloud was not considered",
+    "pinned_continuity": "the request is tied to one deployment (tool follow-up, continuation or session), so it never escalates",
+    "no_qualifying_cloud": "cloud was considered, but no cloud member of the alias qualified",
+    "burst_cap_exhausted": "cloud was considered, but a hard cap left no room",
+}
+CAP_NAMES = ("monthly_spend_cap", "daily_spend_cap", "daily_request_cap")
+
+
+def _counts(v: Any) -> dict[str, int]:
+    return {str(k): int(n) for k, n in v.items() if isinstance(n, int) and not isinstance(n, bool)} if isinstance(v, dict) else {}
+
+
+def burst_summary(rec: dict[str, Any]) -> dict[str, Any] | None:
+    """The burst columns of a requests-list row; None for a record written outside burst mode (or before it)."""
+    if "escalated_to_cloud" not in rec:
+        return None
+    red = rec.get("redaction") if isinstance(rec.get("redaction"), dict) else None
+    cap = rec.get("cap_exhausted") if isinstance(rec.get("cap_exhausted"), dict) else None
+    return {
+        "escalated_to_cloud": rec.get("escalated_to_cloud") is True,
+        "escalation_reason": str(rec.get("escalation_reason") or "") or None,
+        "redaction": None if red is None else {"mode": red.get("mode"), "counts": _counts(red.get("counts")), "refused": bool(red.get("refused"))},
+        "cap_exhausted": str(cap.get("name")) if cap and cap.get("name") else None,
+        "cap_use": recorded_cap_use(rec),
+    }
+
+
+# The recorded cap use is the ledger as it stood when this request's cost was reserved (an escalation) or
+# checked (a cap refusal): a snapshot of that moment, never the current use. Current use is on the dashboard
+# and in `modelsaar status`.
+CAP_SNAPSHOT_BASIS = {
+    "reserved": "cap use recorded when this request's cost was reserved (a snapshot of that moment, not current use)",
+    "refused": "cap use recorded when this request's cap was checked and refused it (a snapshot of that moment, not current use)",
+}
+
+
+def _cap_target(rec: dict[str, Any]) -> tuple[str | None, str | None]:
+    """The cloud deployment whose recorded cap use belongs to this request, and how it was read: the chosen
+    deployment of an escalation ("reserved"), or the deployment a cap refused ("refused"); else (None, None)."""
+    cloud = rec.get("cloud") if isinstance(rec.get("cloud"), dict) else {}
+    if rec.get("escalated_to_cloud") is True and rec.get("chosen") in cloud:
+        return str(rec["chosen"]), "reserved"
+    cap = rec.get("cap_exhausted") if isinstance(rec.get("cap_exhausted"), dict) else None
+    if cap and cap.get("deployment") in cloud:
+        return str(cap["deployment"]), "refused"
+    return None, None
+
+
+def recorded_cap_use(rec: dict[str, Any]) -> dict[str, Any] | None:
+    """Cap use against each limit for the relevant cloud deployment, as recorded with this request; None when the
+    record names no such deployment or carries no cap use."""
+    target, how = _cap_target(rec)
+    if target is None or how is None:
+        return None
+    entry = rec["cloud"].get(target)
+    caps = _cap_lines(entry.get("cap_use")) if isinstance(entry, dict) else []
+    if not caps:
+        return None
+    return {"deployment": target, "when": how, "basis": CAP_SNAPSHOT_BASIS[how], "caps": caps}
+
+
+def _cap_lines(use: Any) -> list[dict[str, Any]]:
+    """Cap use against each limit, in the cap order, from a recorded or a current ``cap_use``."""
+    if not isinstance(use, dict):
+        return []
+    out = []
+    for name in CAP_NAMES:
+        u = use.get(name)
+        if isinstance(u, dict):
+            out.append({"cap": name, **{k: u.get(k) for k in ("limit", "used", "reserved", "requested", "resets_at") if k in u}})
+    return out
+
+
+def burst_explanation(rec: dict[str, Any]) -> dict[str, Any] | str | None:
+    """The cloud-escalation part of an explanation, from the record only. None for a record from another mode
+    (there is no burst section to show); "not recorded" for a burst-mode record written before these fields."""
+    if "escalated_to_cloud" not in rec:
+        return NOT_RECORDED if rec.get("locality_mode") == "local_first_burst" else None
+    escalated = rec.get("escalated_to_cloud") is True
+    reason = str(rec.get("escalation_reason") or "")
+    cloud = rec.get("cloud") if isinstance(rec.get("cloud"), dict) else {}
+    chosen = rec.get("chosen")
+    target = _cap_target(rec)[0] or (next(iter(cloud), None) if cloud else None)
+    entry = cloud.get(target) if isinstance(cloud.get(target), dict) else {}
+    local = rec.get("local_classification") if isinstance(rec.get("local_classification"), dict) else {}
+    red = rec.get("redaction") if isinstance(rec.get("redaction"), dict) else None
+    dispatch = rec.get("dispatch") if isinstance(rec.get("dispatch"), dict) else None
+    sentences = [
+        (f"Escalated to the cloud deployment {chosen}: " if escalated else "Not escalated to cloud: ")
+        + ESCALATION_REASONS.get(reason, f"recorded reason {reason or NOT_RECORDED}") + "."
+    ]
+    if red is not None:
+        if red.get("refused"):
+            sentences.append(f"Redaction ({red.get('mode')}) was required but could not be applied: {red.get('refused')}. Nothing was sent.")
+        else:
+            counts = _counts(red.get("counts"))
+            what = ", ".join(f"{n} {k}" for k, n in sorted(counts.items())) or "nothing matched"
+            sentences.append(f"Text sent to the cloud was redacted in {red.get('mode')} mode: {what} (counts only; the matched text is not recorded).")
+    res = entry.get("reservation") if isinstance(entry.get("reservation"), dict) else None
+    if res is not None and res.get("state"):
+        sentences.append(f"The spend reservation for this request was {res.get('state')}" + (f" ({res['note']})" if res.get("note") else "") + ".")
+    cap = rec.get("cap_exhausted") if isinstance(rec.get("cap_exhausted"), dict) else None
+    if cap:
+        sentences.append(f"Refused by the hard cap {cap.get('name')} (limit {cap.get('limit')}); it resets at {cap.get('resets_at')}.")
+    return {
+        "escalated_to_cloud": escalated,
+        "escalation_reason": reason or NOT_RECORDED,
+        "reason_words": ESCALATION_REASONS.get(reason, NOT_RECORDED),
+        "sentences": sentences,
+        "local_classification": {str(k): {"class": v.get("class"), "blockers": [str(x) for x in v.get("blockers") or []], "budget": v.get("budget")}
+                                 for k, v in local.items() if isinstance(v, dict)},
+        "cloud_deployment": target,
+        "redaction": NOT_RECORDED if red is None else {"mode": red.get("mode"), "counts": _counts(red.get("counts")),
+                                                      "applied": red.get("applied"), "refused": red.get("refused")},
+        "cap_use": _cap_lines(entry.get("cap_use")) or NOT_RECORDED,
+        "cap_use_basis": CAP_SNAPSHOT_BASIS.get(_cap_target(rec)[1] or "", "cap use recorded when this request's cost was checked (a snapshot of that moment, not current use)"),
+        "reservation": res if res is not None else NOT_RECORDED,
+        "dispatch": dispatch if dispatch is not None else NOT_RECORDED,
+        "redirect_refused": rec.get("redirect_refused") if isinstance(rec.get("redirect_refused"), dict) else None,
+        "cap_exhausted": cap,
+    }  # fmt: skip
+
+
+def burst_status(cfg: Config, router) -> dict[str, Any] | None:  # type: ignore[no-untyped-def]
+    """Current cap use against each limit, read from the ledger without reserving anything; None outside burst
+    mode. Shown on the dashboard and in ``modelsaar status``. There is no control here to change a cap."""
+    if cfg.security.locality_mode != "local_first_burst" or cfg.burst is None:
+        return None
+    b = cfg.burst
+    out: dict[str, Any] = {
+        "mode": "local_first_burst", "pii_redaction": b.pii_redaction, "require_redaction": b.require_redaction,
+        "providers": [{"name": p.name, "hosts": list(p.hosts)} for p in b.providers],
+        "basis": "the persisted burst ledger (UTC day and month); settled use plus outstanding reservations, against the configured hard caps",
+    }  # fmt: skip
+    ledger = getattr(router, "burst_ledger", None)
+    if ledger is None:
+        out["caps"] = [{"cap": n, "limit": getattr(b, n)} for n in CAP_NAMES]
+        out["note"] = "no state store: cap use cannot be read or enforced, so no cloud deployment qualifies"
+        return out
+    _, use = ledger.check(b, 0)
+    out["caps"] = [{k: v for k, v in line.items() if k != "requested"} for line in _cap_lines(use)]
+    return out
+
+
 def summarize(rec: dict[str, Any]) -> dict[str, Any]:
     """One row for the requests list. Tolerates records from every version: a missing field is None."""
     req = rec.get("requirements") if isinstance(rec.get("requirements"), dict) else {}
@@ -273,6 +427,9 @@ def summarize(rec: dict[str, Any]) -> dict[str, Any]:
         flags.append("research")
     if (rec.get("cascade") or {}).get("trace"):
         flags.append("cascade")
+    burst = burst_summary(rec)
+    if burst and burst["escalated_to_cloud"]:
+        flags.append("escalated to cloud")
     return {
         "request_id": rec.get("request_id"),
         "created_at": _num(rec.get("created_at")),
@@ -289,6 +446,7 @@ def summarize(rec: dict[str, Any]) -> dict[str, Any]:
         "first_byte_ms": _num(timing.get("ttft_ms")),
         "routing_ms": _num(rec.get("overhead_ms")),
         "flags": flags,
+        "burst": burst,
     }
 
 
@@ -651,6 +809,8 @@ def explain(rec: dict[str, Any]) -> dict[str, Any]:
         why.append(f"The session was pinned to {aff.get('pinned')}; for this research turn the pin was a preference, not a rule, because a usable research measurement existed elsewhere.")
     if aff.get("status") == "pinned_ineligible_rerouted":
         why.append("The session's pinned deployment no longer qualified, so the request was ranked afresh.")
+    if rec.get("escalated_to_cloud") is True:
+        why.append(f"Cloud escalation: {ESCALATION_REASONS.get(str(rec.get('escalation_reason')), 'reason not recorded')}; the alias's cloud member was used.")
     if (rec.get("scheduling") or {}).get("replicas"):
         why.append("Replica scheduling: among verified replicas of the same model, the least occupied one is used.")
     if chosen is not None:
@@ -732,6 +892,8 @@ def explain(rec: dict[str, Any]) -> dict[str, Any]:
         "pinning": pinning, "locality": locality,
         # WO 3.3: residency and the memory budget for the chosen deployment at decision time
         "memory": chosen["memory"] if chosen is not None else NOT_RECORDED,
+        # WO 4.7: cloud escalation, redaction counts and cap use (burst mode only)
+        "burst": burst_explanation(rec),
         "continuity": continuity, "happened": happened,
         "recorded_reasons": [str(x) for x in rec.get("reasons") or []],
         "config_hash": rec.get("config_hash"), "registry_version": rec.get("registry_version"),
@@ -824,6 +986,9 @@ def traffic_summary(store, cfg: Config, window: str) -> dict[str, Any]:  # type:
         "by_class": {}, "by_outcome": {}, "by_task": {}, "by_deployment": {}, "failures": 0, "counted": 0, "failure_rate": None, "latency": {},
         "notes": [],
     }  # fmt: skip
+    burst_mode = cfg.security.locality_mode == "local_first_burst"
+    if burst_mode:
+        out["burst"] = {"records": 0, "escalated": 0, "not_escalated": 0, "by_reason": {}, "redaction_counts": {}, "redaction_refused": 0, "cap_refused": 0}
     if store is None:
         out["notes"].append("No state database: nothing is recorded.")
         return out
@@ -845,6 +1010,16 @@ def traffic_summary(store, cfg: Config, window: str) -> dict[str, Any]:  # type:
         out["oldest_record"] = created
         row = summarize(rec)
         cls = row["outcome_class"]
+        if burst_mode and row["burst"] is not None:
+            bs, b = out["burst"], row["burst"]
+            bs["records"] += 1
+            bs["escalated" if b["escalated_to_cloud"] else "not_escalated"] += 1
+            if b["escalation_reason"]:
+                bs["by_reason"][b["escalation_reason"]] = bs["by_reason"].get(b["escalation_reason"], 0) + 1
+            for k, n in ((b["redaction"] or {}).get("counts") or {}).items():
+                bs["redaction_counts"][k] = bs["redaction_counts"].get(k, 0) + n
+            bs["redaction_refused"] += bool((b["redaction"] or {}).get("refused"))
+            bs["cap_refused"] += b["cap_exhausted"] is not None
         out["by_class"][cls] = out["by_class"].get(cls, 0) + 1
         out["by_outcome"][str(row["outcome"])] = out["by_outcome"].get(str(row["outcome"]), 0) + 1
         if cls in ("dry_run", "in_progress"):
@@ -1042,6 +1217,8 @@ async def dashboard(request: Request) -> Response:
         "aliases": {a: r.alias_contract(a) for a in cfg.aliases},
         "latency_mode": cfg.routing.load.mode,
         "classes": CLASS_LABELS,
+        # WO 4.7: burst mode only; current cap use against each limit (read-only, nothing reserved)
+        **({"burst": await asyncio.to_thread(burst_status, cfg, r)} if cfg.security.locality_mode == "local_first_burst" else {}),
     })  # fmt: skip
 
 

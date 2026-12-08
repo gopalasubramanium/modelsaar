@@ -2557,6 +2557,8 @@ async def admin_status(request: Request) -> Response:
                 "log_prompts": state.cfg.security.log_prompts,
                 "telemetry_opt_in": state.cfg.security.telemetry_opt_in,
             },
+            # local_first_burst only (WO 4.7): current cap use against each limit, read without reserving.
+            **({"burst": admin_console.burst_status(state.cfg, r)} if state.cfg.security.locality_mode == "local_first_burst" else {}),
         },
     )
 
