@@ -2,6 +2,169 @@
 
 Compact state so another session can continue without repeating finished work.
 
+## State (2026-12-09, Phase 5 complete locally pending the WO 5.9 commit: closeout)
+
+* Branch `feat/phase-5-enterprise-tray`, branched from the Phase 4 tip `7411c04`. WO 5.9 is the Phase 5 closeout,
+  attempt 1 of 3, to be committed locally only after independent review as "Document audit export and tray; record
+  Phase 5" (parent `503bfa4`; its own hash cannot be recorded inside it). Nothing staged or committed by Claude. Not
+  pushed. The eight untracked `.DS_Store` files are untouched. No provider, GX10 or LAN contact; no network; no real
+  credential or real app configuration; no package installed. No progress records were written during WO 5.1–5.8,
+  so this entry is the first for Phase 5.
+* **WO 5.9 (Phase 5 closeout): docs, claims, records and one coverage test; no application code changed.**
+  * *Docs:* `docs/audit-export.md` gains "Using it (Phase 5 summary)" (the two commands, export, verify, no content,
+    evidence); `docs/tray.md` is retitled "(design and implementation)", its order table gains WO 5.6, and it gains
+    "Using it (Phase 5 summary)" (install from a source checkout, optional and separate, health, the decision feed,
+    client setup, real desktop NOT RUN, real client apps NOT RUN); `docs/installation.md` gains "Optional tray
+    companion and audit export" (both unreleased; the extra; real desktop NOT RUN; audit export needs no extra).
+    Each statement carries a `<!-- claim: ID -->` comment. No site HTML changed.
+  * *Claims registered:* `site/claims.json` and a new "Supplemental rows (added in WO 5.9; Phase 5 audit export and
+    tray companion)" subsection of `docs/site-claims.md` gain ten rows, origin "WO 5.9 supplemental". Seven fixture:
+    AE01 export (range, formats, projection, shared chain, admin key), AE02 verify and tamper detection (not a
+    signature), AE03 no content in records, logs, admin responses or exports, UI01 the optional extra and core
+    isolation, UI02 tray health and the loopback-only transport, UI03 feed privacy, UI04 setup behaviour. Three NOT
+    RUN: AE04 an export of a real gateway's history, UI05 the tray on a real desktop (the extra installed, icon,
+    menus, dialog, Copy control), UI06 setup of a real client app. No row cites a live run, and no fixture row cites
+    the GUI smoke test, which is skipped where the extra is absent. The registry grows from 460 to 470 rows; the
+    counts table and the inventory-scope note are updated. The ids are `UI`, not `TR`: the existing Phase 1 test
+    counts every cited id starting with "T" as a Phase 1 id, and that assertion was left unchanged.
+  * *Tests:* `tests/test_claim_coverage.py` gains one appended test,
+    `test_phase_5_docs_cite_exactly_their_registered_claims_and_label_not_run` (origin, status and tests of AE/UI rows;
+    the NOT RUN set; both citation directions per page; every statement of the three Phase 5 sections tagged; no
+    fixture row resting on the GUI smoke test; all four tray platform rows NOT RUN). Three assertions in
+    `tests/test_site_claims.py` were updated to new exact values, following the WO 4.8 precedent: the inventory count
+    460 to 470, the exact origin sets now including "WO 5.9 supplemental", and an exact `{AE01…AE04, UI01…UI06}` line.
+    Nothing was deleted, skipped or weakened.
+  * `PLAN.md` §8: the Phase 5 row now records every order and commit.
+  * Collection 1921 to 1922; `site/facts.py` `TEST_COUNTS.total` 1922.
+* Evidence, Claude (attempt 1):
+  * `$V/bin/ruff check src tests`: All checks passed. `git diff --check`: clean (WO 5.9 adds no new file).
+    `site/claims.json` changes by appended rows only (204 insertions, 0 deletions).
+  * Registry validator: 470 entries, 0 errors (258 fixture, 46 live, 166 NOT RUN). Claim and coverage tests: 35
+    passed. Every test node cited by AE01–AE03 and UI01–UI04: 64 node ids, 174 tests with parameters, 174 passed,
+    none skipped.
+  * Collection 1922 = `TEST_COUNTS.total` 1922.
+  * Mutation checks on the new test, each restored byte for byte (`cmp`): 6 of 6 caught (the UI05 NOT RUN label
+    dropped from `tray.md`; the UI06 comment dropped; a tray platform row set to "supported"; the skipped GUI smoke
+    test cited by UI02; an untagged statement added to the audit summary; AE01 uncited in `installation.md`).
+  * Full suite `$V/bin/pytest -rs`: 1889 passed, 33 skipped, 0 failed in 546.69s, exit 0; SHA-256 over `git diff`
+    `2cbf5a1870e6d070ff81f5e5919e7a2918e3eb4470583763a672e900b84300d6` identical before and after. Only
+    `docs/progress.md` changed after that run, to record this evidence; no test reads it. Skips: Playwright not
+    installed (19), no isolation backend (7), `onnx` not installed (6), `optional extra 'tray' not installed: GUI
+    smoke test NOT RUN` (1).
+  * NOT RUN: `site/build.py` and `site/check_site.py` (`markdown` is not installed in the gate venv or the system
+    Python; nothing was installed); browser tests (Playwright not installed).
+
+### Phase 5 report (PLAN.md §4)
+
+* **Orders:** WO 5.1–5.8 committed locally on `feat/phase-5-enterprise-tray`, each after independent review; WO 5.9
+  pending review. WO 5.6 and WO 5.8 each passed in attempt 2 of 3; the attempt and review details of the other
+  orders are in their reviews and are not reconstructed here.
+* **Commits** (local only, not pushed), with `TEST_COUNTS.total` (the collection) recorded at each:
+
+  | order | commit | subject | collected |
+  |---|---|---|---|
+  | Phase 4 tip | `7411c04` | Document local-first cloud burst and record Phase 4 | 1625 |
+  | WO 5.1 | `7bcb2f4` | Specify the hash-chained audit export | 1625 |
+  | WO 5.2 | `850733f` | Export decision history as a hash-chained audit trail | 1656 |
+  | WO 5.3 | `401dd26` | Verify audit exports and detect tampering | 1762 |
+  | WO 5.4 | `8d66b21` | Prove no request content reaches records, logs or exports | 1768 |
+  | WO 5.5 | `c4438b5` | Design the optional tray companion and guard the lean core | 1777 |
+  | WO 5.6 | `22223a0` | Add a minimal optional tray companion | 1830 |
+  | WO 5.7 | `8f85d1a` | Add a sanitised decision feed | 1867 |
+  | WO 5.8 | `503bfa4` | Set up client apps from the tray after a confirmed preview | 1921 |
+  | WO 5.9 | pending | Document audit export and tray; record Phase 5 | 1922 |
+
+* **Exit criteria (PLAN.md §5 Phase 5):**
+  * Tamper tests detect edits, deletions and reordering: met (`tests/test_audit_verify.py`, AE02), for JSON and CSV,
+    with `seq` tampering and truncation too.
+  * Canary tests prove no content reaches the store, logs or exports: met (`tests/test_no_content_leak.py` and the
+    export canary test, AE03), with `security.log_prompts` off and on.
+  * Feed privacy fixtures prove no canary reaches the feed or its rendering, and the feed's fields equal the
+    documented allow-list: met (`tests/test_decision_feed.py`, UI03).
+  * Setup fixtures cover golden preview output, no write without confirm, stale-preview abort, mode-preserving
+    apply and byte-exact undo, under `tmp_path` with an autouse write guard: met (`tests/test_tray_setup.py`, UI04).
+  * `import modelsaar` pulls in no tray, PII or cloud dependency: met (`tests/test_core_isolation.py`, UI01).
+* **Test counts against the baseline:** Phase 4 end: 1593 passed, 32 skipped, 1625 collected. Phase 5 final tree:
+  1889 passed, 33 skipped, 0 failed (Claude, WO 5.9 attempt 1), 1922 collected: 296 more passing tests. The one new skip is the tray GUI smoke test (`optional extra 'tray' not installed: GUI smoke test NOT
+  RUN`). The claim registry grew from 460 to 470 rows (AE01–AE04, UI01–UI06).
+* **NOT RUN in Phase 5:** an export and verification of a real gateway's history (AE04); the tray on any real
+  desktop, including installing the `tray` extra, the pystray icon and menus on macOS, Windows and Linux, the
+  `tkinter` setup dialog, its Copy control and its coexistence with pystray's event loop (UI05); setup of a real
+  client app's configuration and that app then using the gateway (UI06); a re-check of pystray's licence and
+  version at first install; `site/build.py` and `site/check_site.py` (`markdown` not installed); browser tests
+  (Playwright not installed).
+* **Known limits and open risks:**
+  * The hash chain is not a signature: a consistently rewritten data file and manifest verify. Keep the manifest's
+    hashes apart from the data.
+  * `caller_hash` is a stable pseudonym with no per-installation secret: it links one key's requests across exports
+    until the key is rotated, and a short operator-chosen key could be guessed.
+  * Exports hold only what retention (`observability.retention_days`, default 7) kept; `GET /admin/audit/export`
+    returns the whole export in one response body; CSV cells are written verbatim (a name starting with `=`, `+`,
+    `-` or `@` may be read as a formula by a spreadsheet).
+  * `apply_patch`'s backup of a CRLF file holds LF endings; tray undo restores the exact bytes regardless.
+  * Some Linux Python builds omit `tkinter`; pystray's AppIndicator backend needs system packages pip does not
+    install.
+  * The built site has not been checked; the Phase 5 text is verified only in source.
+* **Invariants:** all seven held. (1) No prompt or completion text in records, logs, admin responses, exports or
+  the feed: canary tests in WO 5.2, 5.4 and 5.7, with `log_prompts` on as well. (2) Tri-state capabilities and 422
+  blockers are unchanged; the feed shows a 422 decision's blocker kinds. (3) Tool follow-ups stay pinned with
+  `failover_allowed=false`, exported and shown in the feed as recorded. (4) Core dependencies unchanged; the tray
+  lives only in the optional `tray` extra and core imports none of it (`tests/test_core_isolation.py`). (5) Every
+  new docs claim is a fixture row or labelled NOT RUN (AE01–AE04, UI01–UI06). (6) No test deleted, skipped or
+  weakened: three registry assertions updated to new exact values. (7) One branch, local commits only after
+  independent review, no remote writes, no GX10 or LAN contact.
+
+### Cross-phase summary (Phases 1–5)
+
+* **Test counts against the baseline** (`b5fa190`, 790 passed, 32 skipped):
+
+  | point | passed | skipped | collected |
+  |---|---|---|---|
+  | Baseline `b5fa190` (WO 1.1) | 790 | 32 | not recorded |
+  | Phase 1 end | 1062 | 32 | 1094 |
+  | Phase 2 end | 1344 | 32 | 1376 |
+  | Phase 3 end | 1471 | 32 | 1503 |
+  | Phase 4 end | 1593 | 32 | 1625 |
+  | Phase 5 end (WO 5.9, Claude) | 1889 | 33 | 1922 |
+
+  1099 more passing tests than the baseline; one more skip (the tray GUI smoke test). The 32 baseline skips are unchanged throughout: Playwright not installed (19), no isolation backend
+  (7), `onnx` not installed (6). The claim registry grew from 388 rows (WO 1.1) to 470: 166 NOT RUN, 258 fixture,
+  46 live.
+* **Every NOT RUN item still open:**
+  * *Publication and release:* any release, tag, PyPI or GHCR publication of Phases 1–5; the release workflow's
+    `github-release` job and a release draft (T10); `actionlint`; GitHub Actions on these branches; the live public
+    site; `site/build.py` and `site/check_site.py` in every phase (`markdown` not installed); the CI-only checks
+    listed in `docs/site-claims.md`.
+  * *Packaging:* `brew audit`, `install` and `test`, and any tap (T06); `winget validate` and `install`, a
+    `winget-pkgs` submission, Windows on ARM and any Windows installer (T08); no Windows run at any version.
+  * *Live evaluation and hardware:* any suite 2 run against real models, including the GX10 comparison of auto with
+    the baselines (EV12); real per-stratum accuracy (EV13); suite 2 `code_exec` on this host (no isolation
+    backend); report byte identity in live mode; a real Ollama `keep_alive` run (VC04); a live cold-load penalty
+    run and live memory explanations on real hardware; all GX10 and LAN contact.
+  * *Real providers:* use with a real cloud provider, its credentials, TLS, answers, usage and billing (CB07);
+    redaction beyond the four built-in kinds and the Presidio engine (CB08).
+  * *Real clients:* real Claude Code, Cursor and Cline use, and OpenCode beyond the 2026-12-05 V2 run (VC10); a
+    Cursor-shaped protocol test (VC11); whether Cline's base URL needs `/v1`; Cline's Anthropic provider; OpenCode
+    V2 `compatibility` fields; any Cursor tunnel; a trust-loopback run through a real tunnel or proxy (T04); setup
+    of a real client app from the tray (UI06).
+  * *Desktop and audit:* the tray on any real desktop (UI05); an export of a real gateway's history (AE04).
+  * *Local skips:* browser tests (Playwright, 19), isolation-backend tests (7), `onnx` tests (6) and the tray GUI
+    smoke test (1) are skipped on this Mac.
+* **Decisions awaiting the owner:**
+  1. *Publication:* whether and when to push the five phase branches, open pull requests and merge (each phase
+     branched from the previous tip), and then whether to tag, release to PyPI and GHCR, and update the public
+     site. Authorising `markdown` (and Playwright) in the external venv would let the site check and browser tests
+     run first.
+  2. *Live evaluation:* a GX10 window for suite 2 live runs (EV12, EV13) and the live Phase 3 checks (VC04, the
+     cold-load penalty, memory explanations).
+  3. *Real providers:* whether to run cloud burst against a real provider with real credentials and caps (CB07),
+     and whether to install the `pii` extra to test the Presidio engine (CB08).
+  4. *Real clients:* runs of Claude Code (which may be refused for adaptive thinking), Cursor (needs a tunnel),
+     Cline and OpenCode against the gateway (VC10), and tray runs on real desktops with real client setup (UI05,
+     UI06).
+* **Next:** independent review of WO 5.9; after its commit, Phase 5 and the five-phase plan are complete locally.
+  Nothing beyond that is started without the owner's decision.
+
 ## State (2026-12-08, Phase 4 complete locally: WO 4.8 closeout)
 
 * Branch `feat/phase-4-cloud-burst`. WO 4.8 is the Phase 4 closeout, attempt 1 of 3, committed locally only after

@@ -78,6 +78,18 @@ Once the gateway runs, `http://127.0.0.1:8484/admin/ui` is the [admin console](a
 recent requests with the reason each one went where it went, and the routing settings that can be changed
 without a restart. Sign in with the admin key (the content of `~/.modelsaar/keys/admin_key`).
 
+## Optional tray companion and audit export
+
+* **Tray companion (optional, unreleased).** Phase 5 work; no published version, 1.2.0 included, contains it. From a
+  source checkout of the Phase 5 branch, `pip install -e '.[tray]'` adds `pystray` and Pillow for `modelsaar-tray`, a
+  separate process that shows gateway health, a "Why these models answered" feed and client app setup
+  ([tray.md](tray.md)). The core never imports them; without the extra, `modelsaar-tray` prints the install command
+  and exits non-zero. <!-- claim: UI01 -->
+* **Tray on a real desktop: NOT RUN.** Installing the extra and running the companion on macOS, Windows or Linux
+  have not been done; its evidence is headless model-layer tests. <!-- claim: UI05 -->
+* **Audit export needs no extra (unreleased, Phase 5).** `modelsaar audit export` and `modelsaar audit verify` are part of the core
+  package ([audit-export.md](audit-export.md)). <!-- claim: AE01 -->
+
 ## Configuration essentials
 
 ```yaml

@@ -6,6 +6,33 @@ implemented in WO 5.2 (`src/modelsaar/audit_export.py`) and tested with fixture 
 fixture exports in `tests/test_audit_verify.py`. Format identifier: `modelsaar.audit.v1`; projection identifier:
 `projection.v1`.
 
+## Using it (Phase 5 summary)
+
+```bash
+modelsaar audit export --from 2026-12-01 --to 2026-12-08 --format json --out decisions.jsonl
+modelsaar audit verify decisions.jsonl          # exit 0: intact; exit 1: the first failure is named
+```
+
+* **Export.** `modelsaar audit export` reads the retained decision records in `[--from, --to)` (UTC, inclusive
+  start, exclusive end) and writes a JSON Lines (`--format json`) or CSV (`--format csv`) data file plus
+  `PATH.manifest.json`. Each record is reduced to the 32 fields of the `projection.v1` allow-list (section 3) and
+  sealed into one SHA-256 chain that both formats share. An empty range gives `count: 0`. `--via gateway` reads
+  the same export from `GET /admin/audit/export`, which requires the admin key; an inference key gets 403.
+  <!-- claim: AE01 -->
+* **Verify.** `modelsaar audit verify PATH` checks the manifest, the record format, the range, `seq` and every
+  link of the chain, and names the first failure: a modified field, a deleted, inserted or reordered record, a
+  truncated tail, a manifest mismatch or a bad `seq` are each detected, in JSON and in CSV. The chain is not a
+  signature: an export whose data and manifest were both rewritten consistently still verifies, so keep the
+  manifest's hashes apart from the data (section 5). <!-- claim: AE02 -->
+* **No content.** Canary strings in prompts, system and instruction text, reasoning, tool arguments, tool results,
+  image text parts and completions reach no decision record, log, admin response or export in either format, with
+  `security.log_prompts` off and on. The export test also plants canaries in tool definitions and names, a
+  session id, the `user` field and the `model` field, and finds none in the data file or the manifest
+  (section 7). <!-- claim: AE03 -->
+* **Evidence.** These statements rest on fixture stores and fixture gateways only (`tests/test_audit_export.py`,
+  `tests/test_audit_verify.py`, `tests/test_no_content_leak.py`). An export and verification of a real gateway's
+  decision history on a real machine is NOT RUN. <!-- claim: AE04 -->
+
 ## 1. Scope and source
 
 * **Source of truth.** The export reads only the `decisions` table of the gateway's SQLite state store

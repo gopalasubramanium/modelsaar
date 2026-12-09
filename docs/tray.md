@@ -1,4 +1,4 @@
-# Tray companion (design)
+# Tray companion (design and implementation)
 
 Status: **features (a) gateway health (WO 5.6), (b) the decision feed (WO 5.7) and (c) client app setup
 (WO 5.8) are implemented.** The tray code is in `src/modelsaar/tray/`:
@@ -15,12 +15,46 @@ transports) and `tests/test_tray_setup.py` (every file under `tmp_path`). Order 
 | Order | Adds |
 |---|---|
 | WO 5.5 | this design, the optional `tray` extra, the `modelsaar-tray` entry point and the core-isolation guard `tests/test_core_isolation.py` |
+| WO 5.6 | gateway health, the loopback transport and the GUI adapter (done) |
 | WO 5.7 | the decision feed (done) |
 | WO 5.8 | app setup (done) |
 
 **No GUI has been run on any desktop: every platform below is NOT RUN.** The GUI smoke test
 (`test_tray_gui_smoke_builds_the_icon_without_running_it`) runs only where the extra is installed. It is not
 installed in this repository's gate, so the test is skipped there.
+
+## Using it (Phase 5 summary)
+
+```bash
+pip install -e '.[tray]'          # from a source checkout; no published release contains the tray yet
+modelsaar-tray                    # or: modelsaar-tray --config PATH
+```
+
+* **Optional and separate.** The companion is the optional `tray` extra and the `modelsaar-tray` entry point.
+  `import modelsaar`, `import modelsaar.server` and `modelsaar --help` attempt no tray, GUI, PII-engine or
+  cloud-SDK import, the core keeps its five dependencies, and without the extra `modelsaar-tray` prints
+  `pip install 'modelsaar[tray]'` and exits non-zero (section 9). <!-- claim: UI01 -->
+* **Health.** It polls `GET /admin/status` on a numeric loopback address with the admin key and shows healthy,
+  degraded, down or an auth failure with its remedy, backing off from 5 s to at most 60 s after failures; it
+  refuses a non-loopback gateway before any connection, and never shows a key or an error's text (section 6).
+  <!-- claim: UI02 -->
+* **"Why these models answered".** The feed (`GET /admin/decisions/feed`, admin key only) carries exactly the
+  fields of section 7.1: `projection.v1` fields, derived counts and the two `feed.v1` fields. Canary content in
+  prompts, completions, tools, reasoning, images, a session id, an unknown record field or the free-text reasons
+  reaches neither the feed nor the tray's rendered lines, and the audit export is unchanged by it (section 7).
+  <!-- claim: UI03 -->
+* **Set up a client app.** A pick shows a preview (the app, the resolved path and a masked diff); Cancel is the
+  default and nothing is written without a confirm that carries the current preview's token; a stale preview
+  aborts; apply keeps the file's mode and writes a unique backup; undo restores the exact earlier bytes and mode,
+  or removes a file apply created, and stays available until another successful apply or an undo. Every test
+  runs under `tmp_path` with a write guard and never touches a real app configuration (section 8).
+  <!-- claim: UI04 -->
+* **Real desktop: NOT RUN.** The icon, its menus, the setup dialog and its Copy control have not been run on
+  macOS, Windows or Linux, and the GUI smoke test is skipped because the extra is not installed in the gate
+  (section 4). <!-- claim: UI05 -->
+* **Real client apps: NOT RUN.** No real client app's configuration has been set up from the tray, and no client
+  app has then been used through the gateway; the setup evidence is synthetic files under `tmp_path`.
+  <!-- claim: UI06 -->
 
 ## 1. What it is, and what it is not
 

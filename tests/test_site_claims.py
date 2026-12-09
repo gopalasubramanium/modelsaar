@@ -153,7 +153,7 @@ def _inventory_rows() -> dict[str, str]:
 def test_the_registry_covers_every_inventory_row_with_its_status():
     inventory = _inventory_rows()
     registry = {c["id"]: c["status"] for c in cr.load()}
-    assert len(inventory) == 460  # 388 WO 1.1 rows, 30 WO 1.4, 10 WO 1.13, 13 WO 2.10, 11 WO 3.9 and 8 WO 4.8 supplemental rows
+    assert len(inventory) == 470  # 388 WO 1.1 rows, 30 WO 1.4, 10 WO 1.13, 13 WO 2.10, 11 WO 3.9, 8 WO 4.8 and 10 WO 5.9 supplemental rows
     assert registry == inventory
 
 
@@ -285,11 +285,12 @@ def test_the_registry_keeps_the_wo_1_1_inventory_apart_from_supplemental_rows():
     claims = cr.load()
     origins = {c["id"]: c.get("origin") for c in claims}
     assert set(origins.values()) == {"WO 1.1", "WO 1.4 supplemental", "WO 1.13 supplemental", "WO 2.10 supplemental", "WO 3.9 supplemental",
-                                     "WO 4.8 supplemental"}
+                                     "WO 4.8 supplemental", "WO 5.9 supplemental"}
     supplemental = {cid for cid, o in origins.items() if o != "WO 1.1"}
     assert supplemental == _supplemental_ids()
     by_origin = _supplemental_ids_by_origin()
-    assert set(by_origin) == {"WO 1.4 supplemental", "WO 1.13 supplemental", "WO 2.10 supplemental", "WO 3.9 supplemental", "WO 4.8 supplemental"}
+    assert set(by_origin) == {"WO 1.4 supplemental", "WO 1.13 supplemental", "WO 2.10 supplemental", "WO 3.9 supplemental", "WO 4.8 supplemental",
+                              "WO 5.9 supplemental"}
     for origin, ids in by_origin.items():
         assert {cid for cid, o in origins.items() if o == origin} == ids, origin
     assert len(by_origin["WO 1.4 supplemental"]) == 30  # the WO 1.4 rows, unchanged
@@ -297,4 +298,5 @@ def test_the_registry_keeps_the_wo_1_1_inventory_apart_from_supplemental_rows():
     assert by_origin["WO 2.10 supplemental"] == {f"EV{n:02d}" for n in range(1, 14)}
     assert by_origin["WO 3.9 supplemental"] == {f"VC{n:02d}" for n in range(1, 12)}
     assert by_origin["WO 4.8 supplemental"] == {f"CB{n:02d}" for n in range(1, 9)}
+    assert by_origin["WO 5.9 supplemental"] == {f"AE{n:02d}" for n in range(1, 5)} | {f"UI{n:02d}" for n in range(1, 7)}
     assert sum(o == "WO 1.1" for o in origins.values()) == 388  # the WO 1.1 inventory, unchanged in size

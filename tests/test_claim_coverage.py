@@ -483,3 +483,50 @@ def test_phase_4_docs_and_privacy_page_cite_exactly_their_registered_claims():
         section = (ROOT / f).read_text(encoding="utf-8").split(heading, 1)[1]
         assert section.lstrip().startswith("`local_only` is the default"), f
         assert "<!-- claim: CB07 -->" in section and "NOT RUN" in section, f
+
+
+# ---- Phase 5 closeout (WO 5.9) ---------------------------------------------------------------------------------
+PHASE5_DOCS = ["docs/audit-export.md", "docs/tray.md", "docs/installation.md"]
+PHASE5_IDS = {f"AE{n:02d}" for n in range(1, 5)} | {f"UI{n:02d}" for n in range(1, 7)}
+PHASE5_SECTIONS = {
+    "docs/audit-export.md": "## Using it (Phase 5 summary)",
+    "docs/tray.md": "## Using it (Phase 5 summary)",
+    "docs/installation.md": "## Optional tray companion and audit export",
+}
+
+
+def test_phase_5_docs_cite_exactly_their_registered_claims_and_label_not_run():
+    claims = _claims()
+    cited: dict[str, set[str]] = {}
+    for f in PHASE5_DOCS:
+        text = (ROOT / f).read_text(encoding="utf-8")
+        ids = set(MD_CLAIM.findall(text))
+        assert ids <= set(claims), (f, sorted(ids - set(claims)))
+        assert not_run_without_label(text, claims) == [], f
+        cited[f] = ids
+        # Every statement of the Phase 5 summary section carries a claim comment.
+        section = text.split(PHASE5_SECTIONS[f], 1)[1].split("\n## ", 1)[0]
+        assert md_units(section), f
+        assert untagged_md(section, re.compile(r"\S")) == [], f
+    for cid in sorted(PHASE5_IDS):
+        c = claims[cid]
+        assert c["origin"] == "WO 5.9 supplemental", cid
+        assert c["status"] in ("fixture", "NOT RUN"), cid
+        assert not c.get("evidence"), f"{cid}: no Phase 5 row rests on a live run"
+        if c["status"] == "fixture":
+            assert c["tests"], cid
+        else:
+            assert not c["tests"], cid
+        # The GUI smoke test is skipped where the extra is absent, so it never backs a fixture claim.
+        assert not any("test_tray_gui_smoke" in t for t in c["tests"]), cid
+    assert {cid for cid in PHASE5_IDS if claims[cid]["status"] == "NOT RUN"} == {"AE04", "UI05", "UI06"}
+    # Both directions, per page: every AE/UI id registered for a page is cited there, and every one cited there is
+    # registered for it.
+    for page, ids in cited.items():
+        registered = {cid for cid in PHASE5_IDS if page in claims[cid]["pages"]}
+        assert ids & PHASE5_IDS == registered, (page, sorted(registered ^ (ids & PHASE5_IDS)))
+    # Every desktop platform of the tray stays NOT RUN until a run is recorded.
+    tray = (ROOT / "docs/tray.md").read_text(encoding="utf-8")
+    matrix = tray.split("## 4. Platform matrix", 1)[1].split("\n## ", 1)[0]
+    rows = [u for _, u, row in md_units(matrix) if row]
+    assert len(rows) == 4 and all(r.rstrip().endswith("| **NOT RUN** |") for r in rows), rows

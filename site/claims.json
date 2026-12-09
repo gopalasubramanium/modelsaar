@@ -7192,6 +7192,210 @@
    "status": "NOT RUN",
    "tests": [],
    "evidence": []
+  },
+  {
+   "id": "AE01",
+   "kind": "claim",
+   "origin": "WO 5.9 supplemental",
+   "pages": [
+    "docs/audit-export.md",
+    "docs/installation.md"
+   ],
+   "where": "audit-export.md \"Using it\" (Export); installation.md \"Optional tray companion and audit export\"",
+   "claim": "`modelsaar audit export` writes the retained decision records in a UTC `[from, to)` range as JSON Lines or CSV plus a manifest, each record reduced to the 32 `projection.v1` fields and sealed into one SHA-256 chain shared by both formats; an empty range gives `count: 0`; `GET /admin/audit/export` requires the admin key; audit export and verify are part of the core package",
+   "status": "fixture",
+   "tests": [
+    "tests/test_audit_export.py::test_audit_export_utc_range_is_inclusive_start_exclusive_end",
+    "tests/test_audit_export.py::test_audit_export_empty_range",
+    "tests/test_audit_export.py::test_audit_export_json_and_csv_share_one_hash_chain",
+    "tests/test_audit_export.py::test_audit_export_manifest_fields",
+    "tests/test_audit_export.py::test_audit_export_projection_is_exactly_the_allow_list",
+    "tests/test_audit_export.py::test_audit_export_cli_writes_data_and_manifest_and_refuses_bad_usage",
+    "tests/test_audit_export.py::test_audit_export_endpoint_requires_the_admin_key",
+    "tests/test_audit_export.py::test_audit_export_endpoint_and_store_agree_and_cli_uses_the_endpoint"
+   ],
+   "evidence": []
+  },
+  {
+   "id": "AE02",
+   "kind": "claim",
+   "origin": "WO 5.9 supplemental",
+   "pages": [
+    "docs/audit-export.md"
+   ],
+   "where": "audit-export.md \"Using it\" (Verify)",
+   "claim": "`modelsaar audit verify` exits 0 for an intact export and 1 otherwise, naming the first failure: a modified field, a deleted, inserted or reordered record, a truncated tail, a manifest mismatch and a bad `seq` are each detected in JSON and CSV; the chain is not a signature, so a consistently rewritten data file and manifest still verify",
+   "status": "fixture",
+   "tests": [
+    "tests/test_audit_verify.py::test_audit_verify_intact_export_verifies",
+    "tests/test_audit_verify.py::test_audit_verify_cli_exit_status_and_message_name_the_failure",
+    "tests/test_audit_verify.py::test_audit_verify_detects_a_modified_field",
+    "tests/test_audit_verify.py::test_audit_verify_detects_a_deleted_row",
+    "tests/test_audit_verify.py::test_audit_verify_detects_an_inserted_row",
+    "tests/test_audit_verify.py::test_audit_verify_detects_reordered_rows",
+    "tests/test_audit_verify.py::test_audit_verify_detects_a_truncated_tail",
+    "tests/test_audit_verify.py::test_audit_verify_detects_a_manifest_mismatch",
+    "tests/test_audit_verify.py::test_audit_verify_strict_seq_checks",
+    "tests/test_audit_verify.py::test_audit_verify_seq_faults_are_reported_even_when_every_hash_matches",
+    "tests/test_audit_verify.py::test_audit_verify_a_fully_resealed_export_verifies_without_signatures"
+   ],
+   "evidence": []
+  },
+  {
+   "id": "AE03",
+   "kind": "claim",
+   "origin": "WO 5.9 supplemental",
+   "pages": [
+    "docs/audit-export.md"
+   ],
+   "where": "audit-export.md \"Using it\" (No content)",
+   "claim": "Canary strings in prompts, system and instruction text, reasoning, tool arguments and results, image text parts and completions reach no decision record, log, admin response or export, with `security.log_prompts` off and on; canaries in tool definitions and names, a session id, the `user` field and the `model` field reach no export byte",
+   "status": "fixture",
+   "tests": [
+    "tests/test_no_content_leak.py::test_no_content_leak_local_paths",
+    "tests/test_no_content_leak.py::test_no_content_leak_burst_to_fixture_cloud_with_redaction",
+    "tests/test_no_content_leak.py::test_no_content_leak_sweep_finds_a_planted_canary",
+    "tests/test_audit_export.py::test_audit_export_canaries_are_absent_from_every_output_byte"
+   ],
+   "evidence": []
+  },
+  {
+   "id": "AE04",
+   "kind": "claim",
+   "origin": "WO 5.9 supplemental",
+   "pages": [
+    "docs/audit-export.md"
+   ],
+   "where": "audit-export.md \"Using it\" (Evidence)",
+   "claim": "An export and verification of a real gateway's decision history on a real machine",
+   "status": "NOT RUN",
+   "tests": [],
+   "evidence": []
+  },
+  {
+   "id": "UI01",
+   "kind": "claim",
+   "origin": "WO 5.9 supplemental",
+   "pages": [
+    "docs/tray.md",
+    "docs/installation.md"
+   ],
+   "where": "tray.md \"Using it\" (Optional and separate); installation.md \"Optional tray companion and audit export\"",
+   "claim": "The tray companion is the optional `tray` extra and the `modelsaar-tray` entry point; `import modelsaar`, `import modelsaar.server` and `modelsaar --help` attempt no tray, GUI, PII-engine or cloud-SDK import; the core keeps its five dependencies; without the extra `modelsaar-tray` prints the install command and exits non-zero",
+   "status": "fixture",
+   "tests": [
+    "tests/test_core_isolation.py::test_core_attempts_no_tray_pii_engine_or_cloud_sdk_import",
+    "tests/test_core_isolation.py::test_the_recorder_sees_an_import_that_fails_and_is_caught",
+    "tests/test_core_isolation.py::test_core_dependencies_are_the_baseline_five",
+    "tests/test_core_isolation.py::test_the_tray_extra_is_optional_and_the_entry_points_are_declared",
+    "tests/test_core_isolation.py::test_importing_the_tray_package_imports_no_gui_library",
+    "tests/test_core_isolation.py::test_tray_entry_point_without_the_extra_prints_the_remedy_and_exits_nonzero",
+    "tests/test_tray_health.py::test_tray_main_without_the_extra_keeps_its_remedy"
+   ],
+   "evidence": []
+  },
+  {
+   "id": "UI02",
+   "kind": "claim",
+   "origin": "WO 5.9 supplemental",
+   "pages": [
+    "docs/tray.md"
+   ],
+   "where": "tray.md \"Using it\" (Health)",
+   "claim": "The tray's health model polls `GET /admin/status` on a numeric loopback address with the admin key and maps it to healthy, degraded, down or an auth failure with its remedy, backing off from 5 s to at most 60 s; a non-loopback gateway is refused before any connection; no key or error text is shown",
+   "status": "fixture",
+   "tests": [
+    "tests/test_tray_health.py::test_tray_healthy",
+    "tests/test_tray_health.py::test_tray_degraded",
+    "tests/test_tray_health.py::test_tray_down",
+    "tests/test_tray_health.py::test_tray_down_when_unreachable",
+    "tests/test_tray_health.py::test_tray_auth_failure",
+    "tests/test_tray_health.py::test_tray_auth_failure_without_a_key_makes_no_request",
+    "tests/test_tray_health.py::test_tray_backoff_doubles_to_the_cap_and_resets_on_success",
+    "tests/test_tray_health.py::test_tray_tooltip_scrubs_urls_and_key_like_text_and_stays_short",
+    "tests/test_tray_health.py::test_tray_tooltip_shows_the_remedy_whole_within_the_limit",
+    "tests/test_tray_health.py::test_tray_transport_never_hands_a_name_to_the_client",
+    "tests/test_tray_health.py::test_tray_transport_refuses_anything_but_loopback",
+    "tests/test_tray_health.py::test_tray_main_refuses_a_non_loopback_gateway_before_any_gui_or_network",
+    "tests/test_tray_health.py::test_tray_main_never_shows_the_error_text_or_the_key"
+   ],
+   "evidence": []
+  },
+  {
+   "id": "UI03",
+   "kind": "claim",
+   "origin": "WO 5.9 supplemental",
+   "pages": [
+    "docs/tray.md"
+   ],
+   "where": "tray.md \"Using it\" (\"Why these models answered\")",
+   "claim": "The decision feed (`GET /admin/decisions/feed`, admin key only) carries exactly the documented `projection.v1`, derived and two `feed.v1` fields; canary content in prompts, completions, tools, reasoning, images, session ids, an unknown record field and the free-text reasons reaches neither the feed nor the tray's rendered lines; the audit export is unchanged",
+   "status": "fixture",
+   "tests": [
+    "tests/test_decision_feed.py::test_decision_feed_carries_no_content_through_any_path",
+    "tests/test_decision_feed.py::test_decision_feed_allow_list_drops_unknown_fields_and_free_text",
+    "tests/test_decision_feed.py::test_decision_feed_reuses_the_projection_and_leaves_the_export_unchanged",
+    "tests/test_decision_feed.py::test_decision_feed_unrecognised_model_is_hashed_and_strings_are_scrubbed",
+    "tests/test_decision_feed.py::test_decision_feed_requires_the_admin_key",
+    "tests/test_decision_feed.py::test_tray_feed_renders_the_documented_text_from_a_fake_transport",
+    "tests/test_decision_feed.py::test_tray_feed_rendering_scrubs_and_bounds_every_line"
+   ],
+   "evidence": []
+  },
+  {
+   "id": "UI04",
+   "kind": "claim",
+   "origin": "WO 5.9 supplemental",
+   "pages": [
+    "docs/tray.md"
+   ],
+   "where": "tray.md \"Using it\" (Set up a client app)",
+   "claim": "Client setup shows a golden, masked preview with Cancel as the default; nothing is written without a confirm carrying the current preview's token; a stale preview aborts; apply keeps the mode and writes a unique backup; undo restores the exact earlier bytes and mode or removes a created file and stays available until another successful apply or an undo; every test runs under `tmp_path` with a write guard",
+   "status": "fixture",
+   "tests": [
+    "tests/test_tray_setup.py::test_tray_setup_write_guard_refuses_a_path_outside_tmp_path",
+    "tests/test_tray_setup.py::test_tray_setup_environment_points_under_tmp_path_and_default_paths_are_strings_under_it",
+    "tests/test_tray_setup.py::test_tray_setup_golden_preview_per_file_target",
+    "tests/test_tray_setup.py::test_tray_setup_instructions_only_targets_write_nothing",
+    "tests/test_tray_setup.py::test_tray_setup_apply_requires_the_current_preview_token",
+    "tests/test_tray_setup.py::test_tray_setup_a_file_changed_since_the_preview_aborts",
+    "tests/test_tray_setup.py::test_tray_setup_cancel_writes_nothing",
+    "tests/test_tray_setup.py::test_tray_setup_apply_keeps_the_mode_backs_up_and_undo_restores_bytes",
+    "tests/test_tray_setup.py::test_tray_setup_undo_removes_a_file_that_apply_created",
+    "tests/test_tray_setup.py::test_tray_setup_undo_refuses_a_file_changed_after_apply",
+    "tests/test_tray_setup.py::test_tray_setup_undo_restores_exact_bytes_of_a_crlf_file",
+    "tests/test_tray_setup.py::test_tray_setup_errors_never_carry_the_key",
+    "tests/test_tray_setup.py::test_tray_setup_undo_survives_another_pick_preview_or_cancel",
+    "tests/test_tray_setup.py::test_tray_setup_another_successful_apply_replaces_the_pending_undo"
+   ],
+   "evidence": []
+  },
+  {
+   "id": "UI05",
+   "kind": "claim",
+   "origin": "WO 5.9 supplemental",
+   "pages": [
+    "docs/tray.md",
+    "docs/installation.md"
+   ],
+   "where": "tray.md \"Using it\" (Real desktop) and section 4; installation.md \"Optional tray companion and audit export\"",
+   "claim": "The tray companion on a real desktop: installing the `tray` extra, and the icon, menus, setup dialog and Copy control on macOS, Windows or Linux",
+   "status": "NOT RUN",
+   "tests": [],
+   "evidence": []
+  },
+  {
+   "id": "UI06",
+   "kind": "claim",
+   "origin": "WO 5.9 supplemental",
+   "pages": [
+    "docs/tray.md"
+   ],
+   "where": "tray.md \"Using it\" (Real client apps)",
+   "claim": "Setting up a real client app's configuration from the tray, and that app then using the gateway",
+   "status": "NOT RUN",
+   "tests": [],
+   "evidence": []
   }
  ]
 }
