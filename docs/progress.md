@@ -2,11 +2,11 @@
 
 Compact state so another session can continue without repeating finished work.
 
-## State (2026-12-09, Phase 5 complete locally pending the WO 5.9 commit: closeout)
+## State (2026-12-09, Phase 5 complete locally: WO 5.9 closeout)
 
 * Branch `feat/phase-5-enterprise-tray`, branched from the Phase 4 tip `7411c04`. WO 5.9 is the Phase 5 closeout,
-  attempt 1 of 3, to be committed locally only after independent review as "Document audit export and tray; record
-  Phase 5" (parent `503bfa4`; its own hash cannot be recorded inside it). Nothing staged or committed by Claude. Not
+  attempt 1 of 3, passed independent review and is committed locally as `e60b278` ("Document audit export and tray;
+  record Phase 5", parent `503bfa4`). Claude staged and committed nothing; the user made the commit. Not
   pushed. The eight untracked `.DS_Store` files are untouched. No provider, GX10 or LAN contact; no network; no real
   credential or real app configuration; no package installed. No progress records were written during WO 5.1–5.8,
   so this entry is the first for Phase 5.
@@ -53,12 +53,19 @@ Compact state so another session can continue without repeating finished work.
     smoke test NOT RUN` (1).
   * NOT RUN: `site/build.py` and `site/check_site.py` (`markdown` is not installed in the gate venv or the system
     Python; nothing was installed); browser tests (Playwright not installed).
+* Evidence, independent (attempt 1, final tree): ruff clean; `git diff --check` clean; claim registry 470 rows, 0
+  errors (258 fixture, 46 live, 166 NOT RUN); claim coverage and site-claims tests 35 passed; collection 1922 equal
+  to `site/facts.py` `TEST_COUNTS.total`; full suite 1889 passed, 33 skipped, 0 failed in 584.73s; tree hash
+  identical before and after the run. The 33 skips were 19 Playwright unavailable, 7 no isolation backend, 6 onnx
+  unavailable, and 1 optional tray extra unavailable (GUI smoke test NOT RUN). Final-tree `git diff` SHA-256:
+  `27c6347c1ac97a7f4b015e2465bd3f4ee150f72b3f5fab4c8a8a2d6d6efe542e`. WO 5.9 was accepted on this evidence and
+  committed locally as `e60b278`.
 
 ### Phase 5 report (PLAN.md §4)
 
-* **Orders:** WO 5.1–5.8 committed locally on `feat/phase-5-enterprise-tray`, each after independent review; WO 5.9
-  pending review. WO 5.6 and WO 5.8 each passed in attempt 2 of 3; the attempt and review details of the other
-  orders are in their reviews and are not reconstructed here.
+* **Orders:** all 9, WO 5.1–5.9, committed locally on `feat/phase-5-enterprise-tray`, each after independent
+  review; WO 5.9 passed in attempt 1 of 3. WO 5.6 and WO 5.8 each passed in attempt 2 of 3; the attempt and
+  review details of the other orders are in their reviews and are not reconstructed here.
 * **Commits** (local only, not pushed), with `TEST_COUNTS.total` (the collection) recorded at each:
 
   | order | commit | subject | collected |
@@ -72,7 +79,7 @@ Compact state so another session can continue without repeating finished work.
   | WO 5.6 | `22223a0` | Add a minimal optional tray companion | 1830 |
   | WO 5.7 | `8f85d1a` | Add a sanitised decision feed | 1867 |
   | WO 5.8 | `503bfa4` | Set up client apps from the tray after a confirmed preview | 1921 |
-  | WO 5.9 | pending | Document audit export and tray; record Phase 5 | 1922 |
+  | WO 5.9 | `e60b278` | Document audit export and tray; record Phase 5 | 1922 |
 
 * **Exit criteria (PLAN.md §5 Phase 5):**
   * Tamper tests detect edits, deletions and reordering: met (`tests/test_audit_verify.py`, AE02), for JSON and CSV,
@@ -162,7 +169,7 @@ Compact state so another session can continue without repeating finished work.
   4. *Real clients:* runs of Claude Code (which may be refused for adaptive thinking), Cursor (needs a tunnel),
      Cline and OpenCode against the gateway (VC10), and tray runs on real desktops with real client setup (UI05,
      UI06).
-* **Next:** independent review of WO 5.9; after its commit, Phase 5 and the five-phase plan are complete locally.
+* **Status:** Phase 5 and the five-phase plan are complete locally (WO 5.9 committed as `e60b278`; not pushed).
   Nothing beyond that is started without the owner's decision.
 
 ## State (2026-12-08, Phase 4 complete locally: WO 4.8 closeout)
