@@ -17,7 +17,10 @@ Version 0.2.0 was released and deployed to the production GX10 on 2026-12-05. Th
    * GHCR: nothing to configure; `release.yml` pushes `ghcr.io/gopalasubramanium/modelsaar:<tag>`
      with the workflow's `GITHUB_TOKEN` (`packages: write`). Make the package public in the GitHub
      package settings after the first push.
-6. `git tag vX.Y.Z && git push origin vX.Y.Z` → `release.yml` builds, tests, publishes to PyPI and GHCR.
+6. `git tag vX.Y.Z && git push origin vX.Y.Z` → `release.yml` builds, tests, publishes to PyPI and drafts the
+   GitHub release. Since 1.3.0 the container jobs (`image`, `image-manifest`) run only when the repository
+   variable `PUBLISH_CONTAINER_IMAGE` is `true`; it is unset, so 1.3.0 published no image and `v1.2.0` is the
+   latest one on GHCR.
 7. Update `docs/installation.md` to mention `pip install modelsaar` and the image once they exist.
 
 Publishing to PyPI/GHCR and creating the public repository are owner decisions; the repository was

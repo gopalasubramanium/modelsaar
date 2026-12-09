@@ -25,6 +25,9 @@ STABLE_RELEASE_URL = f"{REPO_URL}/releases/tag/{STABLE_TAG}"
 PYPI_VERSION = "1.2.0"
 PYPI_URL = f"https://pypi.org/project/modelsaar/{PYPI_VERSION}/"
 INSTALL_SHA = "2dc41e7eb9463ea6c2f94567de28bb10ab0a8f62"
+# The latest published container image. From 1.3.0 the release workflow pushes an image only on an explicit
+# opt-in (vars.PUBLISH_CONTAINER_IMAGE), and none was published for 1.3.0, so this can trail STABLE_TAG.
+CONTAINER_TAG = "v1.2.0"
 INSTALL_BRANCH = "main"
 
 # ---- the source tree versus the recorded release ------------------------------------------------
@@ -39,7 +42,9 @@ SOURCE_IS_RELEASED = SOURCE_VERSION == PYPI_VERSION
 SOURCE_MINOR = ".".join(SOURCE_VERSION.split(".")[:2])
 SOURCE_NOTES_PATH = f"/docs/releases/v{SOURCE_VERSION}/"
 # What SOURCE_VERSION adds over the previous release, as the pages name it (one phrase; edit per release).
-SOURCE_ADDS = "named video frame-sampling aliases and a native video capability probe"
+SOURCE_ADDS = ("a tamper-evident audit export with a verify command, an optional tray companion, an opt-in "
+               "local-first cloud burst mode with hard spend caps, a stratified evaluation suite and client setup for "
+               "Claude Code, Cursor and Cline")
 ADMIN_CONSOLE_URL = "http://127.0.0.1:8484/admin/ui"
 ADMIN_KEY_COMMAND = "cat ~/.modelsaar/keys/admin_key"
 
@@ -129,7 +134,7 @@ def client_config_list_html() -> str:
 def install_cmds() -> dict[str, str]:
     return {
         "windows": INSTALL_WINDOWS.format(v=PYPI_VERSION),
-        "docker": DOCKER_RUN.format(tag=STABLE_TAG),
+        "docker": DOCKER_RUN.format(tag=CONTAINER_TAG),
         "uv": INSTALL_UV.format(sha=INSTALL_SHA),
         "pipx": INSTALL_PIPX.format(sha=INSTALL_SHA),
         "pip": INSTALL_PIP.format(sha=INSTALL_SHA),
@@ -147,7 +152,7 @@ class _Counts(dict):
 # tests/test_site_claims.py::test_the_site_test_count_is_what_pytest_collects compare `total` with the collection.
 # `reviewer` is what tests/independent_review_* collect (29). `sandbox` is quoted on no page and no check reads it;
 # it is not verified (`-k sandbox` selects 9).
-TEST_COUNTS = _Counts(total=1922, reviewer=29, sandbox=7)
+TEST_COUNTS = _Counts(total=1923, reviewer=29, sandbox=7)
 
 
 # ---- support matrix: one row per claim, with the kind of evidence behind it ------------------------

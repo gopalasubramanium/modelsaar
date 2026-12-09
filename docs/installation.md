@@ -1,10 +1,10 @@
 # Installation, upgrade, rollback, uninstall
 
-## Install version 1.2.0
+## Install version 1.3.0
 
 For a first installation or an upgrade of an installer-managed service, follow the [installation guide](https://modelsaar.com/get-started/). The installer installs the one commit it pins — the page shows which release that is — and preserves existing keys and configuration during upgrades.
 
-To install the [Python distribution](https://pypi.org/project/modelsaar/1.2.0/) inside a virtual environment, run `python -m pip install modelsaar==1.2.0`. To download the public container for Linux amd64 or arm64, run `docker pull ghcr.io/gopalasubramanium/modelsaar:v1.2.0`. [What 1.2 adds](releases/v1.2.0.md).
+To install the [Python distribution](https://pypi.org/project/modelsaar/1.3.0/) inside a virtual environment, run `python -m pip install modelsaar==1.3.0`. No container image is published for 1.3.0; the latest public container for Linux amd64 or arm64 is 1.2.0 (`docker pull ghcr.io/gopalasubramanium/modelsaar:v1.2.0`). [What 1.3 adds](releases/v1.3.0.md).
 
 ## Windows native installation
 
@@ -12,7 +12,7 @@ With Python 3.12 installed (any Python from 3.10 works; adjust the number), open
 
 ```powershell
 py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install modelsaar==1.2.0
+.\.venv\Scripts\python.exe -m pip install modelsaar==1.3.0
 .\.venv\Scripts\modelsaar.exe init
 .\.venv\Scripts\modelsaar.exe serve
 ```
@@ -42,7 +42,7 @@ for you: bring them with your runtime's own tools. (After 0.2.0 an administrator
 managed runtime for an allow-listed model — [lifecycle.md](lifecycle.md); off by default.)
 
 ```bash
-git clone --branch v1.2.0 https://github.com/gopalasubramanium/modelsaar.git && cd modelsaar
+git clone --branch v1.3.0 https://github.com/gopalasubramanium/modelsaar.git && cd modelsaar
 python3 -m venv .venv && . .venv/bin/activate
 pip install -e .            # editable install from source; `pip install .` for a plain install
 modelsaar init              # discovers Ollama on 127.0.0.1:11434 or pass --endpoint/--type
@@ -69,9 +69,10 @@ Files created by `init` (default `~/.modelsaar`, override with `MODELSAAR_HOME` 
 ~/.modelsaar/state/modelsaar.db   probe evidence, measurements, decision log (metadata only)
 ```
 
-From `v0.2.0` the release workflow also publishes `modelsaar` to PyPI (`pip install modelsaar==1.2.0`) and a
-multi-architecture image (`ghcr.io/gopalasubramanium/modelsaar:v1.2.0`, linux/amd64 and linux/arm64). Check
-that the version exists there before relying on it; installing from the tag (`git checkout v1.2.0 && pip
+From `v0.2.0` the release workflow also publishes `modelsaar` to PyPI (`pip install modelsaar==1.3.0`). Up to
+1.2.0 it also published a multi-architecture image (`ghcr.io/gopalasubramanium/modelsaar:v1.2.0`, linux/amd64
+and linux/arm64); from 1.3.0 the image jobs run only when the maintainer opts in, and no 1.3.0 image exists. Check
+that the version exists there before relying on it; installing from the tag (`git checkout v1.3.0 && pip
 install .`) always works and gives the same package.
 
 Once the gateway runs, `http://127.0.0.1:8484/admin/ui` is the [admin console](admin-console.md): health,
@@ -80,14 +81,14 @@ without a restart. Sign in with the admin key (the content of `~/.modelsaar/keys
 
 ## Optional tray companion and audit export
 
-* **Tray companion (optional, unreleased).** Phase 5 work; no published version, 1.2.0 included, contains it. From a
-  source checkout of the Phase 5 branch, `pip install -e '.[tray]'` adds `pystray` and Pillow for `modelsaar-tray`, a
+* **Tray companion (optional, from 1.3.0).** `python -m pip install 'modelsaar[tray]==1.3.0'` (or
+  `pip install -e '.[tray]'` from a source checkout) adds `pystray` and Pillow for `modelsaar-tray`, a
   separate process that shows gateway health, a "Why these models answered" feed and client app setup
   ([tray.md](tray.md)). The core never imports them; without the extra, `modelsaar-tray` prints the install command
   and exits non-zero. <!-- claim: UI01 -->
 * **Tray on a real desktop: NOT RUN.** Installing the extra and running the companion on macOS, Windows or Linux
   have not been done; its evidence is headless model-layer tests. <!-- claim: UI05 -->
-* **Audit export needs no extra (unreleased, Phase 5).** `modelsaar audit export` and `modelsaar audit verify` are part of the core
+* **Audit export needs no extra (from 1.3.0).** `modelsaar audit export` and `modelsaar audit verify` are part of the core
   package ([audit-export.md](audit-export.md)). <!-- claim: AE01 -->
 
 ## Configuration essentials

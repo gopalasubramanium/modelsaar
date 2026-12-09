@@ -73,7 +73,7 @@ jobs:
   # architecture-suffixed tag; `image-manifest` then publishes <tag> and latest as a multi-arch manifest.
   image:
     needs: build
-    if: ${{ !contains(github.ref_name, '-') }}
+    if: ${{ !contains(github.ref_name, '-') && vars.PUBLISH_CONTAINER_IMAGE == 'true' }}
     strategy:
       fail-fast: true
       matrix:
@@ -102,7 +102,7 @@ jobs:
 
   image-manifest:
     needs: image
-    if: ${{ !contains(github.ref_name, '-') }}
+    if: ${{ !contains(github.ref_name, '-') && vars.PUBLISH_CONTAINER_IMAGE == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read

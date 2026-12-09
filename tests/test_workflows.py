@@ -9,7 +9,7 @@ the exact check, and the tests show the difference. Nothing here contacts GitHub
 
 The release workflow (.github/workflows/release.yml, WO 1.12): its `github-release` job only drafts a GitHub
 Release for a stable tag, and the four existing jobs are byte-identical to commit b5fa190 (recorded digests,
-so no git history is needed). Running the workflow on GitHub is NOT RUN.
+so no git history is needed) except that the two container jobs carry an opt-in guard since 1.3.0. Running the workflow on GitHub is NOT RUN.
 """
 
 from __future__ import annotations
@@ -362,6 +362,10 @@ def test_the_tag_guard_passes_for_this_repository_at_its_own_version_only():
 # --------------------------------------------------------------------------- #
 RELEASE = WORKFLOWS / "release.yml"
 STABLE_GUARD = "${{ !contains(github.ref_name, '-') }}"
+# Since 1.3.0 the two container jobs run only when the repository variable PUBLISH_CONTAINER_IMAGE is 'true'
+# (unset by default), so a stable tag publishes to PyPI and drafts the GitHub Release without pushing an image.
+IMAGE_GUARD = "${{ !contains(github.ref_name, '-') && vars.PUBLISH_CONTAINER_IMAGE == 'true' }}"
+IMAGE_JOBS = ("image", "image-manifest")
 # SHA-256 and line count of each existing job's exact text block in release.yml at commit b5fa190: from the
 # first line after the blank line that ends the previous block (a comment above the job belongs to it) to the
 # line before the next blank line, with one final newline. Computed offline from
@@ -406,6 +410,10 @@ def test_the_existing_release_jobs_are_byte_identical_to_b5fa190():
     blocks = dict(_release_blocks())
     for name, (digest, lines) in BASELINE_JOBS.items():
         block = blocks[name]
+        if name in IMAGE_JOBS:
+            # The only permitted change is the opt-in guard on the job's `if:` line; everything else is identical.
+            assert block.count(f"    if: {IMAGE_GUARD}\n") == 1, f"{name} must carry the container opt-in guard"
+            block = block.replace(f"    if: {IMAGE_GUARD}\n", f"    if: {STABLE_GUARD}\n")
         assert (hashlib.sha256(block.encode("utf-8")).hexdigest(), len(block.splitlines())) == (
             digest,
             lines,
@@ -416,9 +424,20 @@ def test_release_triggers_and_default_permissions_are_unchanged():
     wf = _load(RELEASE)
     assert _on(wf) == {"push": {"tags": ["v[0-9]+.[0-9]+.[0-9]+"]}}
     assert wf["permissions"] == {"contents": "read"}
-    assert all(job["if"] == STABLE_GUARD for job in wf["jobs"].values()), (
-        "every job keeps the stable-tag guard"
+    assert all(job["if"] == (IMAGE_GUARD if name in IMAGE_JOBS else STABLE_GUARD) for name, job in wf["jobs"].items()), (
+        "every job keeps the stable-tag guard; the container jobs also need the explicit opt-in"
     )
+
+
+def test_container_jobs_never_run_without_the_explicit_opt_in_variable():
+    jobs = _load(RELEASE)["jobs"]
+    for name in IMAGE_JOBS:
+        guard = jobs[name]["if"]
+        assert guard.startswith("${{ !contains(github.ref_name, '-') && ") and guard.endswith(" }}")
+        assert "vars.PUBLISH_CONTAINER_IMAGE == 'true'" in guard and "||" not in guard
+    # The jobs that publish to PyPI and draft the release do not depend on the container jobs.
+    assert jobs["pypi"]["needs"] == "build" and jobs["github-release"]["needs"] == "build"
+    assert "image" not in str(jobs["pypi"]) and "packages" not in jobs["pypi"].get("permissions", {})
 
 
 def test_github_release_needs_only_build_and_may_only_write_contents():

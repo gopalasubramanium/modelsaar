@@ -9,5 +9,5 @@ https://me.sgopala.com
 See LICENSE and NOTICE for project and third-party attribution.
 """
 
-__version__ = "1.2.0"
+__version__ = "1.3.0"
 CONFIG_VERSION = 1
