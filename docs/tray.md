@@ -1,10 +1,21 @@
 # Tray companion (design)
 
-Status: **design only (WO 5.5).** No tray feature is implemented yet. WO 5.5 adds this document, the optional
-`tray` extra, the `modelsaar-tray` entry point (it only reports that the companion is not implemented yet, or
-how to install the extra) and the core-isolation guard `tests/test_core_isolation.py`. Gateway health lands in
-WO 5.6, the decision feed in WO 5.7 and app setup in WO 5.8. **No GUI has been run on any desktop: every
-platform below is NOT RUN.**
+Status: **feature (a), gateway health, is implemented (WO 5.6).** It is in `src/modelsaar/tray/`:
+* `health.py`: the pure model layer;
+* `transport.py`: the loopback-only HTTP path;
+* `gui.py`: the thin pystray adapter.
+
+The model layer is tested headlessly with a fake transport in `tests/test_tray_health.py`. Still to come:
+
+| Order | Adds |
+|---|---|
+| WO 5.5 | this design, the optional `tray` extra, the `modelsaar-tray` entry point and the core-isolation guard `tests/test_core_isolation.py` |
+| WO 5.7 | the decision feed |
+| WO 5.8 | app setup |
+
+**No GUI has been run on any desktop: every platform below is NOT RUN.** The GUI smoke test
+(`test_tray_gui_smoke_builds_the_icon_without_running_it`) runs only where the extra is installed. It is not
+installed in this repository's gate, so the test is skipped there.
 
 ## 1. What it is, and what it is not
 
@@ -93,7 +104,7 @@ was exercised. Headless model-layer tests (WO 5.6 to WO 5.8) are not a platform 
   dialog shows one, and nothing is put on the clipboard.
 * **The browser gets a URL, never a key.** Open admin console and Open status page pass only the URL. The page
   asks for the admin key itself, as it does today (`docs/admin-console.md`).
-* **Setup (feature (c)) shows any key masked.** Section 7.3 has the details.
+* **Setup (feature (c)) shows any key masked.** Section 8.2 has the details.
 
 ## 6. Feature (a): gateway health (WO 5.6)
 
@@ -102,15 +113,53 @@ rule as the admin console's health (`admin_console.health`), using only fields `
 
 | State | When |
 |---|---|
-| **down** | no connection; `ready` is false; or no enabled generative deployment in `deployments[]` is healthy (`state.healthy`), or there is none |
-| **auth failure** | 401 or 403: the admin key file is missing, empty or refused. Shown with the remedy `modelsaar keys rotate --admin`; the key is never shown |
+| **down** | no connection; any HTTP status other than 200, 401 or 403; a response that is not the expected JSON; `ready` is false; or no enabled generative deployment in `deployments[]` is healthy (`state.healthy`), or there is none |
+| **auth failure** | 401 or 403, or the admin key file is missing or empty. With no key, nothing is requested. Shown with the remedy `modelsaar keys rotate --admin`; the key is never shown |
 | **degraded** | not down, but `last_refresh_error` is set or some enabled generative deployments are unhealthy |
 | **healthy** | otherwise |
 
-* **Polling.** Every 5 s while healthy or degraded. After a failure (down, auth failure or a malformed
-  response) the interval doubles each time up to 60 s, and returns to 5 s on the next success.
-* **Tooltip.** The state, the version, `healthy/total` generative deployments, and the first reason. Every
-  free-text value (`last_refresh_error`, a deployment's `last_error`) goes through `admin_console.scrub_text`.
+* **Polling.** Every 5 s while healthy or degraded. After each failure (down or auth failure) the interval
+  doubles: 10, 20, 40, then 60 s at most. It returns to 5 s on the next success. The model layer (`Poller`)
+  never sleeps; the adapter's background thread waits for the interval.
+* **Tooltip.** It shows:
+  * the state;
+  * the version, only when it is a plain version string;
+  * `healthy/total` generative deployments;
+  * the first reason;
+  * the remedy, when there is one.
+
+  There is a remedy for:
+  * auth failure: ``run `modelsaar keys rotate --admin`, then restart the tray``;
+  * a missing or empty key file: ``run `modelsaar keys rotate --admin` or `modelsaar init` ``;
+  * an unreachable gateway: ``start it with `modelsaar serve` ``.
+
+  The tooltip is at most 120 characters. The remedy is always shown whole;
+  only the reason is shortened to fit.
+
+  Free text (`last_refresh_error`, and the reason a connection failed) is shown only after:
+  * `admin_console.scrub_text`, which removes credentials and query values from URLs;
+  * `security.redact`, which removes key-like strings;
+  * joining onto one line.
+* **Transport.** `transport.LoopbackTransport` is the only network path. It makes one `GET /admin/status` to
+  the address `localaddr.local_url` gives; a wildcard bind becomes loopback.
+  * The host handed to the HTTP client is always a numeric loopback literal (`127.0.0.0/8` or `::1`), so no
+    name is ever resolved. The exact name `localhost` is rewritten to `127.0.0.1` before the transport is built.
+    Any other host that is not a loopback address is refused before any connection, and `modelsaar-tray` exits 2
+    with the reason. That includes names such as `localhost.example.com` or `ip6-localhost`.
+  * Proxy environment variables are ignored (`trust_env=False`), and redirects are not followed.
+  * The timeout is 3 s.
+  * The admin key travels only in the `Authorization` header, and the transport's `repr` hides it.
+* **Entry point.** `modelsaar-tray [--config PATH]` goes through these steps in order, and exits 2 with a
+  one-line message whenever one fails:
+  1. It checks for the extra without importing it. If the extra is missing, it prints
+     `pip install 'modelsaar[tray]'`.
+  2. It loads the configuration.
+  3. It refuses a non-loopback gateway.
+  4. It reads the configured admin key file, and only that file. If reading it fails with an OS error, it shows
+     only the error's type (for example `IsADirectoryError` or `PermissionError`), never its message, the path or
+     the file's content.
+  5. It imports the GUI adapter. If the extra is installed but cannot be loaded, it says so.
+  6. It runs the icon.
 * **Menu.** Open admin console and Open status page are enabled whenever the gateway address is loopback, even
   when it is down (the page explains). Quit is always enabled.
 

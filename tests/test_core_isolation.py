@@ -177,7 +177,7 @@ def test_the_tray_extra_is_optional_and_the_entry_points_are_declared():
 
 
 # --------------------------------------------------------------------------- #
-# modelsaar-tray (WO 5.5 entry point only; the companion itself is WO 5.6 to WO 5.8)
+# modelsaar-tray (WO 5.5 entry point; WO 5.6 gateway health; the feed and setup are WO 5.7 and WO 5.8)
 # --------------------------------------------------------------------------- #
 TRAY_RUN = (
     "from modelsaar.tray import main\n"
@@ -201,12 +201,20 @@ def test_tray_entry_point_without_the_extra_prints_the_remedy_and_exits_nonzero(
     assert "PIL" not in report["modules"]
 
 
-def test_tray_entry_point_with_the_extra_imports_nothing_and_says_it_is_not_implemented(tmp_path: Path):
+def test_tray_entry_point_with_the_extra_reaches_the_gui_adapter_only_after_the_check(tmp_path: Path):
+    """WO 5.6 revision of the WO 5.5 test (agreed with the orchestrator): with the extra present the entry point
+    now hands over to the GUI adapter. The extra check itself still imports nothing (the stubs would raise), and
+    a GUI library that cannot be loaded ends in exit 2 with a clear message, never a traceback or a network call."""
     stub = tmp_path / "stub"
     for name in ("pystray", "PIL"):
         (stub / name).mkdir(parents=True)
         (stub / name / "__init__.py").write_text("raise AssertionError('the entry point imported the GUI library')\n")
+    config = _env(tmp_path)["MODELSAAR_HOME"]
+    Path(config).mkdir(parents=True)
+    (Path(config) / "config.yaml").write_text("server: {host: 127.0.0.1, port: 8484}\n")
     r, report = run_child(tmp_path, TRAY_RUN, extra_path=stub)
     assert "@@EXIT@@ 2" in r.stdout
-    assert "not implemented yet" in r.stderr and "docs/tray.md" in r.stderr
+    assert "GUI library could not be loaded (AssertionError)" in r.stderr, r.stderr
+    assert "missing:" not in r.stderr and "Traceback" not in r.stderr
+    assert "modelsaar.tray.gui" in report["attempted"] and "pystray" in report["attempted"]
     assert "pystray" not in report["modules"] and "PIL" not in report["modules"]
