@@ -1,21 +1,22 @@
 # Tray companion (design)
 
-Status: **feature (a), gateway health, is implemented (WO 5.6), and feature (b), the decision feed (WO 5.7).**
-The tray code is in `src/modelsaar/tray/`:
+Status: **features (a) gateway health (WO 5.6), (b) the decision feed (WO 5.7) and (c) client app setup
+(WO 5.8) are implemented.** The tray code is in `src/modelsaar/tray/`:
 * `health.py`: the health model layer;
 * `feed.py`: the decision-feed model layer;
+* `setup.py`: the client-setup model layer;
 * `transport.py`: the loopback-only HTTP path;
 * `gui.py`: the thin pystray adapter.
 
 The gateway side of the feed is `src/modelsaar/decision_feed.py` and the route `GET /admin/decisions/feed`. The
-model layers are tested headlessly with fake transports in `tests/test_tray_health.py` and
-`tests/test_decision_feed.py`. Still to come:
+model layers are tested headlessly in `tests/test_tray_health.py` and `tests/test_decision_feed.py` (fake
+transports) and `tests/test_tray_setup.py` (every file under `tmp_path`). Order of work:
 
 | Order | Adds |
 |---|---|
 | WO 5.5 | this design, the optional `tray` extra, the `modelsaar-tray` entry point and the core-isolation guard `tests/test_core_isolation.py` |
 | WO 5.7 | the decision feed (done) |
-| WO 5.8 | app setup |
+| WO 5.8 | app setup (done) |
 
 **No GUI has been run on any desktop: every platform below is NOT RUN.** The GUI smoke test
 (`test_tray_gui_smoke_builds_the_icon_without_running_it`) runs only where the extra is installed. It is not
@@ -83,9 +84,13 @@ Notes, NOT RUN here (the extra is not installed in this repository's environment
 * On Linux, the AppIndicator backend needs PyGObject and an AppIndicator library from the system's packages; pip
   does not install those. Without them pystray falls back to another backend, which may not support every menu
   feature.
-* The setup preview (WO 5.8) needs a window, not just a menu. The adapter shows the preview as a dialog from the
-  platform's standard toolkit, with Cancel focused by default. Its exact form is decided in WO 5.8. If it needs
-  another dependency, that dependency goes in the `tray` extra too.
+* The setup preview (WO 5.8) needs a window, not just a menu. The adapter shows it in a dialog built with the
+  standard library's `tkinter` (`gui.ask`), imported only when a preview is shown, so no dependency is added.
+  Cancel has focus and is the default button: Return activates the focused button, and Escape or closing the
+  window cancel. Only a click on Apply confirms. The dialog's text is read-only but can be selected and copied,
+  and an instructions-only target's dialog has a "Copy" control that puts the instructions on the clipboard
+  without closing the dialog; it is never the default. Whether `tkinter` is present (some Linux Python builds omit it)
+  and whether its dialog coexists with pystray's event loop on each platform is **NOT RUN**.
 
 ## 4. Platform matrix
 
@@ -336,6 +341,23 @@ pick ──choose target──▶ preview ──Cancel (default)──▶ cancel
 
 Nothing is sent over the network, and client apps are not restarted.
 
+As implemented (`tray/setup.py`, WO 5.8):
+* `SetupController(target_for)` has `pick`, `preview`, `dialog`, `cancel`, `confirm(token)` and `undo`. `confirm`
+  is the only method that writes, and a token works once: after a confirm, whether it succeeded or aborted, a
+  new preview is needed. `target_for(client)` builds the `ClientTarget` (`tray.client_target`: only
+  `claude-code` reads the API key file).
+* The preview's `dialog()` lists `Cancel` and `Apply`, with `Cancel` as `default`. An instructions-only target,
+  or a file that is already up to date, has only `Cancel`. An instructions-only target's dialog also carries
+  `copy_text` (the masked instructions) for the GUI's Copy control; copying is not a dialog button.
+* Undo stays available for the most recent successful apply while another target is picked, previewed or
+  cancelled, or a confirm aborts (`can_undo`; the GUI's "Undo the last setup" item uses `undo_enabled`). Only
+  another successful apply replaces it, and an undo consumes it. An undo leaves a preview in progress as it is;
+  if that preview is of the same file, its token no longer matches the file and its confirm aborts.
+* Undo writes back the bytes read at confirm, which equal the backup's bytes, with the file's earlier mode. The
+  backup file is kept. For a file with CRLF line endings, `apply_patch`'s backup holds LF endings (it reads the
+  file as text); undo still restores the original CRLF bytes, because it uses the bytes read at confirm.
+* Messages and errors pass through `clientconfig.redact` and `security.redact`, and nothing is logged.
+
 ### 8.3 Tests never stat, read or write a real app configuration path
 
 `default_path` resolves under `Path.home()`, so a careless test could touch the user's real configuration.
@@ -348,6 +370,9 @@ Every setup test therefore follows these rules (WO 5.8):
 * An autouse write guard fails the test on any write-mode `open`, or on `os.replace`, `os.rename`, `os.chmod`,
   `os.remove`, `os.unlink`, `shutil.copy*`, `Path.write_text` or `Path.write_bytes`, when the path does not
   resolve under `tmp_path`. One test proves the guard fires, with a synthetic path it never touches.
+  `shutil.copyfileobj` takes file objects: its destination is checked by the object's `name` when that is a
+  path (`str`, `bytes` or path-like). A destination whose `name` is a descriptor was opened through the guarded
+  `os.open`, and one without a `name` (an in-memory buffer) is not a file; tests cover all three.
 * No test compares a real path before and after, and no test names a real home directory.
 
 The same rule covers this order's own test: `tests/test_core_isolation.py` runs its subprocesses with `HOME`

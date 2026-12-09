@@ -35,6 +35,28 @@ def _fail(message: str) -> NoReturn:
     sys.exit(2)
 
 
+def client_target(cfg, base: str, client: str):  # type: ignore[no-untyped-def]
+    """The ``ClientTarget`` for one app (WO 5.8), as ``modelsaar client-config`` builds it, with the ``auto`` alias.
+    Only ``claude-code`` reads the API key (it is written into that app's settings file and masked everywhere
+    else); ``cursor`` and ``cline`` get the key file's path only."""
+    from ..clientconfig import ClientTarget
+    from ..config import read_keys
+
+    t = ClientTarget(gateway_url=base)
+    key_file = cfg.resolve(cfg.server.api_keys_file)
+    if client == "claude-code":
+        try:
+            keys = read_keys(key_file)
+        except OSError as e:
+            from .setup import SetupError
+
+            raise SetupError(f"cannot read the API key file ({type(e).__name__}); check server.api_keys_file") from None
+        t.api_key, t.api_key_file = (keys[0] if keys else None), str(key_file)
+    elif client in ("cursor", "cline"):
+        t.api_key_file = str(key_file)
+    return t
+
+
 def main(argv: list[str] | None = None) -> NoReturn:
     missing = missing_extra()
     if missing:
@@ -46,6 +68,7 @@ def main(argv: list[str] | None = None) -> NoReturn:
     from ..config import default_config_path, load_config, read_keys
     from ..localaddr import local_url
     from .health import Poller
+    from .setup import SetupController
     from .transport import LoopbackTransport, NotLoopback, loopback_base
 
     path = Path(args.config) if args.config else default_config_path()
@@ -73,5 +96,7 @@ def main(argv: list[str] | None = None) -> NoReturn:
         _fail(f"{EXTRA_BROKEN} ({type(e).__name__}); reinstall with: pip install --force-reinstall 'modelsaar[tray]'")
 
     poller = Poller(LoopbackTransport(base, keys[0]) if keys else None)
-    gui.TrayApp(poller, base).run()
+    app = gui.TrayApp(poller, base)
+    app.setup = SetupController(lambda client: client_target(cfg, base, client))
+    app.run()
     sys.exit(0)
