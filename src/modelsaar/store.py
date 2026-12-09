@@ -234,6 +234,27 @@ class Store:
             rows = self._conn.execute(q + " ORDER BY created_at DESC LIMIT ?", (*args, int(limit))).fetchall()
         return [(r[0], float(r[1]), r[2]) for r in rows]
 
+    def decision_feed(self, after: tuple[float, str] | None, limit: int) -> tuple[list[tuple[str, float, str]], bool]:
+        """Rows for the decision feed (WO 5.7), newest first, in ``(created_at, request_id)`` order.
+
+        Without ``after``: the newest ``limit`` rows, and ``False``. With ``after`` (a position in that order): the
+        ``limit`` rows that follow it, returned newest first, and whether more rows follow those (a keyset page, so
+        a page never skips or repeats a row)."""
+        cols = "SELECT request_id, created_at, record FROM decisions"
+        with self._lock:
+            if after is None:
+                rows = self._conn.execute(cols + " ORDER BY created_at DESC, request_id DESC LIMIT ?", (int(limit),)).fetchall()
+                more = False
+            else:
+                rows = self._conn.execute(
+                    cols + " WHERE created_at > ? OR (created_at = ? AND request_id > ?)"
+                    " ORDER BY created_at ASC, request_id ASC LIMIT ?",
+                    (after[0], after[0], after[1], int(limit) + 1),
+                ).fetchall()
+                more = len(rows) > limit
+                rows = list(reversed(rows[:limit]))
+        return [(r[0], float(r[1]), r[2]) for r in rows], more
+
     def count_decisions(self, after: float | None = None) -> int:
         with self._lock:
             row = self._conn.execute("SELECT COUNT(*) FROM decisions" + (" WHERE created_at >= ?" if after is not None else ""), (() if after is None else (after,))).fetchone()

@@ -15,6 +15,7 @@ import webbrowser
 import pystray  # the `tray` extra
 from PIL import Image, ImageDraw  # the `tray` extra
 
+from .feed import FeedView
 from .health import AUTH_FAILURE, CHECKING, DEGRADED, DOWN, HEALTHY, Poller, menu_actions
 
 COLOURS = {
@@ -37,6 +38,8 @@ def icon_image(state: str, size: int = 64) -> Image.Image:
 class TrayApp:
     def __init__(self, poller: Poller, base_url: str, gateway_is_loopback: bool = True) -> None:
         self.poller = poller
+        # The decision feed (WO 5.7) uses the same loopback transport, polled only while the gateway answers.
+        self.feed = FeedView(poller.transport)
         self.base_url = base_url
         self.loopback = gateway_is_loopback
         self._stop = threading.Event()
@@ -49,6 +52,9 @@ class TrayApp:
     def _menu(self) -> pystray.Menu:
         return pystray.Menu(
             pystray.MenuItem(lambda _item: self.poller.health.tooltip(), None, enabled=False),
+            pystray.MenuItem("Why these models answered", pystray.Menu(
+                lambda: tuple(pystray.MenuItem(line, None, enabled=False) for line in self.feed.render())
+            )),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Open admin console", self._open(CONSOLE_PATH), enabled=self._enabled("open_console")),
             pystray.MenuItem("Open status page", self._open(STATUS_PAGE_PATH), enabled=self._enabled("open_status")),
@@ -61,6 +67,8 @@ class TrayApp:
 
     def refresh(self) -> None:
         health = self.poller.poll()
+        if health.state in (HEALTHY, DEGRADED):
+            self.feed.poll()
         self.icon.icon = icon_image(health.state)
         self.icon.title = health.tooltip()
         self.icon.update_menu()

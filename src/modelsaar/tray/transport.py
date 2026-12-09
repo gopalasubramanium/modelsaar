@@ -1,4 +1,5 @@
-"""The tray companion's only network path: ``GET /admin/status`` on the loopback gateway (WO 5.6; docs/tray.md).
+"""The tray companion's only network path: ``GET /admin/status`` (WO 5.6) and ``GET /admin/decisions/feed``
+(WO 5.7) on the loopback gateway (docs/tray.md).
 
 * **Loopback only, numeric only.** The base URL comes from ``localaddr.local_url`` (a wildcard bind becomes
   loopback of the same family). The host must be a numeric loopback literal (``127.0.0.0/8`` or ``::1``); the
@@ -22,6 +23,7 @@ import httpx
 from .health import Unreachable
 
 STATUS_PATH = "/admin/status"
+FEED_PATH = "/admin/decisions/feed"
 TIMEOUT_S = 3.0
 
 
@@ -61,9 +63,9 @@ class LoopbackTransport:
     def __repr__(self) -> str:
         return f"LoopbackTransport({self.base_url!r}, admin_key=<hidden>)"
 
-    def get_status(self) -> tuple[int, Any]:
+    def _get(self, path: str, params: dict[str, Any] | None = None) -> tuple[int, Any]:
         try:
-            r = self._client.get(self.base_url + STATUS_PATH, headers={"Authorization": f"Bearer {self._key}"})
+            r = self._client.get(self.base_url + path, params=params, headers={"Authorization": f"Bearer {self._key}"})
         except httpx.HTTPError as e:
             raise Unreachable(f"{self.base_url} ({type(e).__name__})") from None
         try:
@@ -71,6 +73,15 @@ class LoopbackTransport:
         except ValueError:
             payload = None
         return r.status_code, payload
+
+    def get_status(self) -> tuple[int, Any]:
+        return self._get(STATUS_PATH)
+
+    def get_feed(self, since: str | None, limit: int) -> tuple[int, Any]:
+        params: dict[str, Any] = {"limit": int(limit)}
+        if since:
+            params["since"] = since
+        return self._get(FEED_PATH, params)
 
     def close(self) -> None:
         self._client.close()

@@ -165,7 +165,8 @@ byte of the data file and the manifest in `tests/test_audit_export.py` (fixture 
   recover them.
 * **Who can see it.** It is visible only to whoever holds the admin key. It appears wherever the stored record is
   shown: `GET /admin/decisions` and `/admin/decisions/{id}`, `modelsaar decisions <id>`, the admin console's
-  request detail (its `record`), and audit exports. Inference keys cannot read decision records.
+  request detail (its `record`), and audit exports. Inference keys cannot read decision records. The decision feed
+  (`GET /admin/decisions/feed`, [tray design](tray.md#7-feature-b-why-model-x-answered-wo-57)) does not carry it.
 * **Retention.** It is kept with the record for `observability.retention_days` (default 7) and deleted with it. An
   export file is outside that retention: it keeps the pseudonyms it holds for as long as the file is kept.
 * **Where it is absent.** Records of loopback-trusted requests (no key) have no caller pseudonym and export
@@ -184,6 +185,11 @@ canaries are absent from all of them:
 * the responses of every `GET /admin/*` route (the console's static assets excepted) and of the two admin explain
   endpoints;
 * JSON Lines and CSV audit exports and their manifests.
+
+From WO 5.7, `tests/test_decision_feed.py` sends the same kinds of canaries, plus client-chosen session ids and the
+`user` field, with `security.log_prompts` off and on, and checks that they are absent from the decision feed's JSON
+and from the tray's rendered feed text. It also plants canaries in an unknown record field, the free-text ranking
+reasons, blocker sentences, remedies and candidate text of a stored record, and checks that none reach the feed.
 
 A deliberate temporary leak, into the decision record or into a DEBUG log line, makes the test fail; it was run and
 then removed, and is not part of the code. The test covers fixture requests only. No live model or cloud provider was

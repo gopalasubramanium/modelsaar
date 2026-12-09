@@ -30,7 +30,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-from . import __version__, admin_console, ensemble_text
+from . import __version__, admin_console, decision_feed, ensemble_text
 from .adapters.base import AdapterError, UpstreamResponse, UpstreamStream
 from .burst_dispatch import DispatchRefused, redirect_target_host, scoped, scrub, scrub_obj
 from .burst_dispatch import prepare as prepare_cloud_dispatch
@@ -2595,6 +2595,23 @@ async def admin_decisions(request: Request) -> Response:
     return _json(200, {"decisions": state.store.recent_decisions(limit)})
 
 
+async def admin_decisions_feed(request: Request) -> Response:
+    """GET /admin/decisions/feed?since=<cursor>&limit=<n> (WO 5.7; docs/tray.md section 7). Admin key only.
+    ``feed.v1`` entries, newest first, built from the audit projection plus the feed-only ``runner_up`` and
+    ``top_factors``. No request or response content, whatever ``security.log_prompts`` says."""
+    state: GatewayState = request.app.state.gw
+    try:
+        _require_admin(state, request)
+    except ProtocolError as e:
+        return _json(e.status, e.body())
+    try:
+        limit = decision_feed.parse_limit(request.query_params.get("limit"))
+        body = decision_feed.page(state.store, request.query_params.get("since") or None, limit)
+    except decision_feed.FeedError as e:
+        return _json(400, error_body(str(e)))
+    return _json(200, body)
+
+
 async def admin_audit_export(request: Request) -> Response:
     """GET /admin/audit/export?from=..&to=..&format=json|csv (WO 5.2; docs/audit-export.md). Admin key only.
     Read-only: returns ``{"manifest": {...}, "data": "<the data file>"}``; the manifest's ``data_file.sha256`` is
@@ -2833,6 +2850,7 @@ def build_app(cfg: Config, router: Router, auth: Auth, store: Store | None) -> S
             Route("/readyz", readyz, methods=["GET"]),
             Route("/admin/status", admin_status, methods=["GET"]),
             Route("/admin/decisions", admin_decisions, methods=["GET"]),
+            Route("/admin/decisions/feed", admin_decisions_feed, methods=["GET"]),  # before {request_id}
             Route("/admin/decisions/{request_id}", admin_decisions, methods=["GET"]),
             Route("/admin/audit/export", admin_audit_export, methods=["GET"]),
             Route("/admin/explain", admin_explain, methods=["POST"]),

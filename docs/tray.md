@@ -1,16 +1,20 @@
 # Tray companion (design)
 
-Status: **feature (a), gateway health, is implemented (WO 5.6).** It is in `src/modelsaar/tray/`:
-* `health.py`: the pure model layer;
+Status: **feature (a), gateway health, is implemented (WO 5.6), and feature (b), the decision feed (WO 5.7).**
+The tray code is in `src/modelsaar/tray/`:
+* `health.py`: the health model layer;
+* `feed.py`: the decision-feed model layer;
 * `transport.py`: the loopback-only HTTP path;
 * `gui.py`: the thin pystray adapter.
 
-The model layer is tested headlessly with a fake transport in `tests/test_tray_health.py`. Still to come:
+The gateway side of the feed is `src/modelsaar/decision_feed.py` and the route `GET /admin/decisions/feed`. The
+model layers are tested headlessly with fake transports in `tests/test_tray_health.py` and
+`tests/test_decision_feed.py`. Still to come:
 
 | Order | Adds |
 |---|---|
 | WO 5.5 | this design, the optional `tray` extra, the `modelsaar-tray` entry point and the core-isolation guard `tests/test_core_isolation.py` |
-| WO 5.7 | the decision feed |
+| WO 5.7 | the decision feed (done) |
 | WO 5.8 | app setup |
 
 **No GUI has been run on any desktop: every platform below is NOT RUN.** The GUI smoke test
@@ -201,7 +205,7 @@ No field is ever displayed as arbitrary raw text from the record.
 | `pin_reason` | 16 | `pin_reason` | `tool_round_trip`, `continuation` or `session` |
 | `failover_attempts` | 17 | `failover_attempts` (`{deployment, retryable}` only) | "tried after N other(s)" |
 | `excluded_count` | 18, derived | number of keys of `blockers` | "N excluded" |
-| `blocker_kinds` | 18, derived | each sanitised `blockers` string mapped to a kind by a fixed prefix table: `capability_unsupported`, `capability_unknown`, `context`, `health`, `disabled`, `role`, `tags`, `field_support`, `locality`, `budget`, `redaction`, `other`; counted per kind | "2 capability_unknown, 1 health" |
+| `blocker_kinds` | 18, derived | each sanitised `blockers` string mapped to a kind by a fixed pattern table (`decision_feed.BLOCKER_KINDS`, first match wins): `capability_unsupported`, `capability_unknown`, `context`, `health`, `disabled`, `role`, `tags`, `field_support`, `locality`, `budget`, `redaction`, `other`; counted per kind | "2 capability_unknown, 1 health" |
 | `escalated_to_cloud` | 21 | `escalated_to_cloud` | "cloud" marker when true |
 | `escalation_reason` | 22 | `escalation_reason` (fixed code) | label |
 | `routing_ms` | 28 | `routing_ms` | ms |
@@ -241,6 +245,31 @@ Rules for `feed.v1`:
 * **The feed's key set is fixed.** It is the `projection.v1`-sourced and derived fields in the table above plus
   exactly these two. The WO 5.7 key-set test lists them all, and an unknown record key holding a canary must not
   leak.
+
+### 7.1.1 The endpoint, paging and the tray view (as implemented, WO 5.7)
+
+* **Response.** `{"format": "feed.v1", "entries": [...], "cursor": <string or null>, "more": <bool>, "limit": <n>}`.
+  Entries are newest first, in `(recorded time, request_id)` order, so decisions recorded in the same instant
+  keep a fixed order.
+* **`limit`.** Default 20, at most 100; a larger value is lowered to 100 and a value below 1 is raised to 1. A
+  `limit` that is not an integer returns 400.
+* **Cursor.** `cursor` names the newest entry returned. Without `since`, a request returns the newest `limit`
+  decisions. With `since=<cursor>`, it returns the next `limit` decisions recorded after that position (newest
+  first within the page) and `more: true` when newer ones remain. Polling forward with each returned cursor
+  therefore sees every new decision exactly once, and the same cursor returns the same page while those records
+  are retained. When nothing is newer, `entries` is empty and `cursor` is the one sent. A `since` that is not a
+  cursor from this endpoint returns 400.
+* **Admin key.** Without the admin key, or with an inference key, the route returns 403 (`permission_error`) and
+  no entries.
+* **422 decisions.** A request no deployment could serve has `chosen: null`, its `outcome` (for example
+  `no_eligible`) and its `blocker_kinds`. The blocker sentences and their remedies are not in the feed.
+* **Tray view.** `tray/feed.py` `FeedView` keeps at most 20 entries, polls with its last cursor while the gateway
+  is healthy or degraded, and keeps its entries when a poll fails. `render_entry` gives one line per entry of at
+  most 280 characters, in this order: relative time, endpoint, the `why` sentence, the pin note when
+  `failover_allowed` is false, the blocker kinds, then "named directly", "stream", the runner-up, the top factors,
+  "tried after N other(s)", the cloud marker and the latency. `request_id` is not shown. Every line passes
+  `health.safe_text` (`scrub_text`, then key redaction, then one line). The GUI shows the lines in a "Why these
+  models answered" submenu; that GUI is **NOT RUN** (section 4).
 
 ### 7.2 Excluded from the feed
 

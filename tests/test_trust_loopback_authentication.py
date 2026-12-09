@@ -225,6 +225,7 @@ def test_trust_loopback_authentication_valid_keys_keep_their_own_identity(on):
     [
         ("GET", "/admin/status", None),
         ("GET", "/admin/decisions", None),
+        ("GET", "/admin/decisions/feed", None),
         ("POST", "/admin/refresh", None),
         ("POST", "/admin/explain", CHAT),
         ("GET", "/admin/learning", None),
