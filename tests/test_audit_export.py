@@ -617,10 +617,24 @@ def test_audit_export_two_overlapping_callers_never_exchange_hashes(no_container
         fake.stop()
 
 
+class _TwoPartyBarrier:
+    """``asyncio.Barrier(2)`` for one use; asyncio.Barrier exists only from Python 3.11 and the project supports 3.10."""
+
+    def __init__(self) -> None:
+        self.arrived = 0
+        self.released = asyncio.Event()
+
+    async def wait(self) -> None:
+        self.arrived += 1
+        if self.arrived >= 2:
+            self.released.set()
+        await asyncio.wait_for(self.released.wait(), timeout=10)
+
+
 def test_audit_export_caller_scope_resets_in_finally_and_isolates_concurrent_requests():
     """The ASGI scope on its own: the binding is cleared at the start of every request and restored in ``finally``
     (after a normal response and after an exception), and two overlapping requests see only their own value."""
-    barrier = asyncio.Barrier(2)
+    barrier = _TwoPartyBarrier()
 
     async def ok(request: Request):
         bind_audit_caller(request.headers.get("x-digest") or None)

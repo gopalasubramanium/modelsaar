@@ -109,6 +109,23 @@ def write_guard(tmp_path, monkeypatch):
     for name in ("write_text", "write_bytes"):
         real = getattr(Path, name)
         monkeypatch.setattr(Path, name, lambda self, *a, _real=real, _n=name, **k: (check(f"Path.{_n}", self), _real(self, *a, **k))[1])
+    # Python 3.10's pathlib reaches io.open and the os functions through an accessor that captured them at import
+    # time, so the patches above do not see Path methods there. Guard the Path methods themselves (every version).
+    real_path_open = Path.open
+
+    def guarded_path_open(self, mode="r", *a, **k):  # type: ignore[no-untyped-def]
+        if any(c in mode for c in "wax+"):
+            check("Path.open", self)
+        return real_path_open(self, mode, *a, **k)
+
+    monkeypatch.setattr(Path, "open", guarded_path_open)
+    for name in ("mkdir", "touch", "unlink", "rmdir", "chmod", "symlink_to", "hardlink_to"):
+        if hasattr(Path, name):
+            real = getattr(Path, name)
+            monkeypatch.setattr(Path, name, lambda self, *a, _real=real, _n=name, **k: (check(f"Path.{_n}", self), _real(self, *a, **k))[1])
+    for name in ("rename", "replace"):
+        real = getattr(Path, name)
+        monkeypatch.setattr(Path, name, lambda self, target, _real=real, _n=name: (check(f"Path.{_n}", self, target), _real(self, target))[1])
     yield
 
 
@@ -133,8 +150,15 @@ OUTSIDE = os.path.join(os.path.abspath(os.sep), "modelsaar-write-guard-proof-nev
     lambda: shutil.copyfile(OUTSIDE + ".src", OUTSIDE),
     lambda: Path(OUTSIDE).write_text("x"),
     lambda: Path(OUTSIDE).write_bytes(b"x"),
+    lambda: Path(OUTSIDE).parent.mkdir(parents=True, exist_ok=True),
+    lambda: Path(OUTSIDE).touch(),
+    lambda: Path(OUTSIDE).unlink(),
+    lambda: Path(OUTSIDE).chmod(0o600),
+    lambda: Path(OUTSIDE + ".tmp").replace(OUTSIDE),
+    lambda: Path(OUTSIDE + ".tmp").rename(OUTSIDE),
 ], ids=["open-w", "open-a", "open-r+", "Path.open-wb", "os.open", "os.replace", "os.rename", "os.chmod", "os.remove",
-        "os.unlink", "os.mkdir", "shutil.copy", "shutil.copy2", "shutil.copyfile", "write_text", "write_bytes"])
+        "os.unlink", "os.mkdir", "shutil.copy", "shutil.copy2", "shutil.copyfile", "write_text", "write_bytes",
+        "Path.mkdir", "Path.touch", "Path.unlink", "Path.chmod", "Path.replace", "Path.rename"])
 def test_tray_setup_write_guard_refuses_a_path_outside_tmp_path(op):
     with pytest.raises(AssertionError, match="write guard: .* outside tmp_path"):
         op()
