@@ -4,8 +4,8 @@
 
 Additions only; a 1.2 configuration runs unchanged and every new behaviour is off or opt-in unless stated.
 [Release notes](docs/releases/v1.3.0.md). Fixture tests cover every item (1,890 passed, 33 skipped, 0 failed on
-the release-preparation commit `f24a004`; 1,896 passed, 33 skipped, 0 failed on the final pull-request head after
-two Python 3.10 test fixes).
+the release-preparation commit `f24a004`; 1,899 passed, 33 skipped, 0 failed on the final pull-request head after
+portability and reproducibility fixes).
 
 Live check of the release candidate (owner-reported): Before release, the Phase 1–5 candidate at commit `1121d39` (its version string still read 1.2.0) ran side by side with production on a GX10 with Ollama. Owner-reported results, with no raw record in this repository: text chat, streaming, the Responses and Anthropic Messages APIs, a tool round trip and embeddings worked, and arithmetic questions through Open WebUI and Odysseus were answered correctly. Not passed or not shown: Hermes did not complete provider selection; a web-research request from Odysseus timed out; video frame sampling returned no answer; the audio input was a generated tone, which does not test transcription; low output-token budgets left Responses answers incomplete or empty; a strict JSON-schema request was refused as unsupported. This was not a run of the exact `v1.3.0` tag or of the release-preparation commit `f24a004`, and live results for the other 1.3.0 features (audit export of real history, the tray, cloud burst, `keep_alive_s`, the cold-load penalty and the new client setups) are not recorded: NOT RUN.
 
@@ -35,7 +35,8 @@ Live check of the release candidate (owner-reported): Before release, the Phase 
   the admin key. [installation](docs/installation.md)
 * **Evaluation suite 2**: 360 synthetic tasks in six strata with calibration and test splits, seeded bootstrap
   intervals, latency percentiles, a paired comparison against the strongest single model, and reproducible
-  Markdown and HTML reports (`modelsaar eval --suite suite2`). Simulated runs only; live runs NOT RUN.
+  Markdown and HTML reports (`modelsaar eval --suite suite2`). Simulated runs save fixture latencies as
+  routing evidence, so the same seed gives the same routes on any machine. Simulated runs only; live runs NOT RUN.
   [docs](docs/evaluation-suite2.md)
 * Every outbound path honours `local_only`; explanations name blockers, remedies, pin reasons and locality
   exclusions; the site's claims are checked against an evidence registry at build time.

@@ -91,12 +91,14 @@ def test_the_judge_leaves_scoring_unchanged_and_the_harness_is_the_reviewed_wo_2
     ``research_outcomes`` counts (WO 2.6), and the ``statistics`` block from ``stats.py`` beside the unchanged
     existing numbers (WO 2.7), and the calibration-selected strongest single-model baseline with paired
     comparisons, the no-test-tuning record and the simulated config SHA-256 (WO 2.8), and the ``--suite``
-    loader with per-file suite hashes and the Markdown/HTML report writers (WO 2.9). Any other
+    loader with per-file suite hashes and the Markdown/HTML report writers (WO 2.9), and the fixture routing
+    evidence of simulated runs (``evidence_latency_ms``, ``simulated_evidence_latency_ms``; the 1.3.0 release fix
+    for routes that drifted with measured wall-clock latency on a busy runner). Any other
     change to either file must update this exact full-file hash under review."""
     root = Path(ev.__file__).parent
     want = {
         "scoring.py": "a06604e8236096899d6d45e164427592aa31d07737f51de8da7ae8d7ce000073",
-        "harness.py": "e1e14367274d73408385f2971c70624db4b50dba6c409910fc0f363743733518",
+        "harness.py": "ed321fc1f6da378352198ed3b973fee8709e918a4dc29ef02cf84d473ad60637",
     }
     for name, sha in want.items():
         assert hashlib.sha256((root / name).read_bytes()).hexdigest() == sha, name

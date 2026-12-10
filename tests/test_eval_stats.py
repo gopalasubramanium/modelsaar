@@ -7,6 +7,7 @@ import ast
 import json
 import random
 import statistics
+import types
 from pathlib import Path
 
 import pytest
@@ -23,6 +24,7 @@ from modelsaar.evaluation.stats import (
     violation_rate,
     wilson_interval,
 )
+from modelsaar.store import Store
 
 FIXTURES = Path(harness.__file__).parent / "fixtures"
 
@@ -271,3 +273,71 @@ def test_a_report_without_the_statistics_block_still_renders() -> None:
     rep = run_simulated(_mixed_tasks()[:12], seed=5)
     rep.pop("statistics")
     assert "bootstrap 95% CI" not in render_report(rep)
+
+
+# ---- reproducible simulated routing (the macOS CI drift fixed before 1.3.0) ------------------------------------
+def _auto_routes(rep: dict) -> list[tuple]:
+    return sorted((r["task"], r["deployment"], r["status"], r["ok"]) for r in rep["records"] if r["policy"] == "auto")
+
+
+SLOWED = "sim/sim-small:1b"
+
+
+def test_simulated_routes_and_statistics_repeat_when_one_deployment_measures_slower(monkeypatch) -> None:
+    """Equal seeded inputs give equal auto routes and statistics even when a busy machine makes one deployment
+    measure slower in calibration (CI's macOS runner flipped two routes this way: pooled 0.667 against 0.615).
+    The simulated routing evidence is the fixture latency, never the measured one."""
+    tasks = _mixed_tasks()
+    saved: list[tuple[str, float, float]] = []
+    real_save = Store.save_measurement
+
+    def record(self, dep_id, fingerprint, m):  # type: ignore[no-untyped-def]
+        saved.append((dep_id, m["p50_ms"], m["p95_ms"]))
+        return real_save(self, dep_id, fingerprint, m)
+
+    monkeypatch.setattr(Store, "save_measurement", record)
+    a = run_simulated(tasks, seed=5)
+    evidence_a = sorted(set(saved))
+    saved.clear()
+    real_run_one = harness.EvalRun.run_one
+
+    def slower(self, task, model, policy, *args, **kwargs):  # type: ignore[no-untyped-def]
+        rec = real_run_one(self, task, model, policy, *args, **kwargs)
+        if model == SLOWED:
+            rec["latency_ms"] += 40.0  # what a loaded runner adds to one deployment's replies
+        return rec
+
+    monkeypatch.setattr(harness.EvalRun, "run_one", slower)
+    b = run_simulated(tasks, seed=5)
+    monkeypatch.setattr(harness.EvalRun, "run_one", real_run_one)
+    slowed = [r["latency_ms"] for r in b["records"] if r["policy"] == f"calib:{SLOWED}"]
+    assert slowed and min(slowed) >= 40.0, "run b measured the slowed deployment 40 ms slower"
+    recorded = a["conditions"]["simulated_evidence_latency_ms"]
+    assert recorded == b["conditions"]["simulated_evidence_latency_ms"] and len(recorded) == 3
+    expected = sorted((d, v["p50"], v["p95"]) for d, v in recorded.items())
+    assert evidence_a == sorted(set(saved)) == expected, "routing evidence is the fixture latency in both runs"
+    assert _auto_routes(a) == _auto_routes(b)
+    for name in ("auto (live routing)", "random (diagnostic)", ORACLE):
+        assert _stable(a["statistics"]["policies"][name]) == _stable(b["statistics"]["policies"][name]), name
+    assert a["results"]["auto (live routing)"]["success"] == b["results"]["auto (live routing)"]["success"]
+
+
+def test_simulated_evidence_latency_comes_from_the_fake_models_only() -> None:
+    models = [types.SimpleNamespace(name="m-fast", token_delay_s=0.0), types.SimpleNamespace(name="m-slow", token_delay_s=0.005)]
+    ev = harness.simulated_evidence_latency_ms(models)
+    assert ev == {"sim/m-fast": (1.0, 1.5), "sim/m-slow": (41.0, 61.5)}
+    assert ev == harness.simulated_evidence_latency_ms(models), "a pure function of the fixture"
+
+
+def test_different_seeds_change_the_seeded_parts_and_not_the_routing() -> None:
+    """The seed drives the random baseline and the bootstrap resampling; live routing does not read it. So two
+    seeds give the same auto routes and success but a different random baseline and different intervals."""
+    tasks = _mixed_tasks()
+    a, b = run_simulated(tasks, seed=5), run_simulated(tasks, seed=6)
+    assert _auto_routes(a) == _auto_routes(b)
+    assert a["results"]["auto (live routing)"]["success"] == b["results"]["auto (live routing)"]["success"]
+    rnd = "random (diagnostic)"
+    assert _stable(a["statistics"]["policies"][rnd]) != _stable(b["statistics"]["policies"][rnd]), "the random baseline follows the seed"
+    ci = lambda rep: rep["statistics"]["policies"]["auto (live routing)"]["pooled"]["ci95"]  # noqa: E731
+    assert a["statistics"]["method"]["seed"] == 5 and b["statistics"]["method"]["seed"] == 6
+    assert ci(a) != ci(b), "the bootstrap interval is resampled with the seed"

@@ -936,8 +936,15 @@ def evaluate(
     save_measurements_store=None,  # type: ignore[no-untyped-def]
     only: list[str] | None = None,
     conditions: dict[str, Any] | None = None,
+    evidence_latency_ms: dict[str, tuple[float, float]] | None = None,
 ) -> dict[str, Any]:
-    """``only`` must already hold canonical deployment ids (see :func:`resolve_selectors`)."""
+    """``only`` must already hold canonical deployment ids (see :func:`resolve_selectors`).
+
+    ``evidence_latency_ms`` (deployment id -> (p50, p95)) replaces the measured calibration latency in the routing
+    evidence saved to ``save_measurements_store``. Only the simulated run passes it: its fake backends answer in a
+    few milliseconds, so the wall-clock p50 is scheduler noise that would decide close routes differently on a
+    busy machine. A live run leaves it ``None`` and saves what it measured. The report's calibration numbers and
+    the fixed-fast pick are always the measured ones."""
     deps = run.deployments()
     if only:
         eligible = {d["id"] for d in deps}
@@ -1016,13 +1023,17 @@ def evaluate(
                 "runtime": f"{by_id[d].get('runtime', '')} {by_id[d].get('runtime_version', '')}".strip(),
                 "endpoint": by_id[d].get("endpoint"),
             }
+            if evidence_latency_ms is not None:
+                p50_ms, p95_ms = evidence_latency_ms[d]
+            else:
+                p50_ms, p95_ms = cal_summary[d]["p50_ms"], cal_summary[d]["p95_ms"]
             for cat, v in cal_summary[d]["per_category"].items():
                 if v["success"] is None:
                     continue  # nothing scored in this category (e.g. code_exec skipped): no evidence
                 save_measurements_store.save_measurement(
                     d,
                     by_fp[d],
-                    {"task": cat, "quality": v["success"], "samples": v["n"], "p50_ms": cal_summary[d]["p50_ms"], "p95_ms": cal_summary[d]["p95_ms"], "source": "eval", "conditions": cond},
+                    {"task": cat, "quality": v["success"], "samples": v["n"], "p50_ms": p50_ms, "p95_ms": p95_ms, "source": "eval", "conditions": cond},
                 )
         try:
             run.admin.post("/admin/refresh")
@@ -1255,6 +1266,21 @@ def simulated_config_sha256(cfg: Any, models: list[Any]) -> str:
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
 
+# Fixture service latency of a simulated deployment, saved as its routing evidence instead of the measured
+# calibration p50/p95 (see evaluate()). Derived only from the fake model's scripted per-token delay, so equal
+# inputs give equal evidence and equal routes on any machine: p50 = base + tokens x delay, p95 = 1.5 x p50.
+SIMULATED_EVIDENCE_BASE_MS = 1.0
+SIMULATED_EVIDENCE_TOKENS = 8
+
+
+def simulated_evidence_latency_ms(models: list[Any], backend_id: str = "sim") -> dict[str, tuple[float, float]]:
+    out: dict[str, tuple[float, float]] = {}
+    for m in models:
+        p50 = round(SIMULATED_EVIDENCE_BASE_MS + SIMULATED_EVIDENCE_TOKENS * float(m.token_delay_s) * 1000.0, 1)
+        out[f"{backend_id}/{m.name}"] = (p50, round(1.5 * p50, 1))
+    return out
+
+
 def run_simulated(
     tasks: list[dict[str, Any]], seed: int = 7, checkpoint: Path | None = None, resume: bool = False, conditions: dict[str, Any] | None = None
 ) -> dict[str, Any]:
@@ -1294,8 +1320,14 @@ def run_simulated(
     try:
         probes = probe_all(gw)
         run = EvalRun(url, api_key, admin_key, simulated=True, seed=seed, checkpoint=checkpoint, resume=resume)
-        cond = {**(conditions or dataset_revision(tasks)), "simulated_config_sha256": sim_sha, "config_identity": SIMULATED_CONFIG_IDENTITY}
-        rep = evaluate(run, tasks, save_measurements_store=gw.store, conditions=cond)
+        evidence = simulated_evidence_latency_ms(models)
+        cond = {
+            **(conditions or dataset_revision(tasks)),
+            "simulated_config_sha256": sim_sha,
+            "config_identity": SIMULATED_CONFIG_IDENTITY,
+            "simulated_evidence_latency_ms": {d: {"p50": v[0], "p95": v[1]} for d, v in sorted(evidence.items())},
+        }
+        rep = evaluate(run, tasks, save_measurements_store=gw.store, conditions=cond, evidence_latency_ms=evidence)
         rep["probes"] = probes
         rep["note"] = (
             "SIMULATED: deployments are fake backends whose correctness is scripted per category; this validates the "

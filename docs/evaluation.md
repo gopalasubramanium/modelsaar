@@ -45,6 +45,12 @@ No LLM judge is used. See `src/modelsaar/evaluation/fixtures/README.md` for the 
    the **fixed-strong** (best calib success) and **fixed-fast** (lowest calib p50) baselines and the
    **strongest single model** (WO 2.8; [below](#strongest-single-model-baseline-wo-28)) and, with
    `--save-measurements`, becomes routing evidence keyed by fingerprint.
+   A simulated run (`--simulated`) saves fixture latencies as that evidence instead of the measured p50/p95:
+   its fake backends answer in a few milliseconds, so the measured figure is scheduler noise, and on a
+   busy machine it changed close routes between two runs with the same seed. The fixture is derived from
+   each fake model's scripted per-token delay (`simulated_evidence_latency_ms`) and is recorded in the
+   report's `conditions`. The report's calibration latencies and the fixed-fast pick stay measured; a
+   live run is unchanged.
 3. Sweep the test split over every deployment → per-deployment results and the **oracle** (a task
    counts as solvable if any deployment solved it; an offline upper bound, unavailable at runtime).
 4. Run **auto** live through the gateway on the test split (routing overhead measured per request
