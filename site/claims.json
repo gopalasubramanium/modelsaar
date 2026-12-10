@@ -14,7 +14,7 @@
     "/"
    ],
    "where": "`/` #hero-title; `facts.STATUS`, `STABLE_TAG`",
-   "claim": "Stable release v1.2.0, published on PyPI, GHCR and the installer",
+   "claim": "Stable release v1.3.0, published on PyPI and the installer; the latest GHCR image is v1.2.0",
    "status": "NOT RUN",
    "tests": [],
    "evidence": []
@@ -71,11 +71,12 @@
     "/"
    ],
    "where": "`/` #demo cmd-note",
-   "claim": "1.2 sends short clips to a vision model and checks native video support",
+   "claim": "1.3 adds a verifiable audit export, an optional tray companion and opt-in cloud burst with hard spend caps",
    "status": "fixture",
    "tests": [
-    "tests/test_video_frames.py::test_named_alias_samples_only_video_and_reports_frames",
-    "tests/test_native_video_probe.py::test_probe_checks_native_video_order"
+    "tests/test_audit_verify.py::test_audit_verify_detects_a_modified_field",
+    "tests/test_tray_health.py::test_tray_healthy",
+    "tests/test_burst_caps.py::test_burst_request_cap_daily_and_release"
    ],
    "evidence": []
   },
@@ -447,7 +448,7 @@
     "/"
    ],
    "where": "`/` #expert-title \"Pin a build\"",
-   "claim": "Pin with `pip install modelsaar==1.2.0`, the container image, or the tagged source",
+   "claim": "Pin with `pip install modelsaar==1.3.0`, the container image (latest v1.2.0), or the tagged source",
    "status": "NOT RUN",
    "tests": [],
    "evidence": []
@@ -828,7 +829,7 @@
     "/get-started/"
    ],
    "where": "`/get-started/` #gs-title callout",
-   "claim": "The installer pins `2dc41e7`, the commit tagged v1.2.0",
+   "claim": "The installer pins `85aa6b1`, the commit tagged v1.3.0",
    "status": "NOT RUN",
    "tests": [],
    "evidence": []
@@ -854,7 +855,7 @@
     "/get-started/"
    ],
    "where": "`/get-started/` #gs-title callout",
-   "claim": "PyPI `modelsaar==1.2.0` and the GHCR image are available",
+   "claim": "PyPI `modelsaar==1.3.0` and the latest GHCR image (v1.2.0) are available",
    "status": "NOT RUN",
    "tests": [],
    "evidence": []
@@ -2539,7 +2540,7 @@
     "/roadmap/"
    ],
    "where": "`/roadmap/` #rm-title",
-   "claim": "Available today in v1.2.0: routing, research trials and console explanations",
+   "claim": "Available today in v1.3.0: routing, research trials and console explanations",
    "status": "fixture",
    "tests": [
     "tests/test_research_routing.py::test_a_research_request_goes_to_the_deployment_measured_to_search_and_cite",
@@ -2555,7 +2556,7 @@
     "/preview/decision-models/"
    ],
    "where": "`/preview/decision-models/` #pv-title",
-   "claim": "Decisions endpoint and decision classifier are included in v1.2.0",
+   "claim": "Decisions endpoint and decision classifier are included in v1.3.0",
    "status": "fixture",
    "tests": [
     "tests/test_decisions_endpoint.py::test_choice_question_answered_by_explicit_decision_model",
@@ -2741,7 +2742,7 @@
     "/preview/decision-models/"
    ],
    "where": "#not-title",
-   "claim": "The stable release is also on PyPI and the public container registry",
+   "claim": "The stable release is also on PyPI; the public container registry's latest image is v1.2.0",
    "status": "NOT RUN",
    "tests": [],
    "evidence": []
@@ -3420,7 +3421,7 @@
     "README.md"
    ],
    "where": "README L11–12, L84–98, L125",
-   "claim": "`pip install modelsaar==1.2.0`; the `demo` command",
+   "claim": "`pip install modelsaar==1.3.0`; the `demo` command",
    "status": "NOT RUN",
    "tests": [],
    "evidence": []
@@ -3433,7 +3434,7 @@
     "README.md"
    ],
    "where": "README L20",
-   "claim": "1.2.0 on Linux, macOS and Windows",
+   "claim": "1.3.0 on Linux, macOS and Windows",
    "status": "NOT RUN",
    "tests": [],
    "evidence": []
@@ -4562,7 +4563,7 @@
     "/llms.txt"
    ],
    "where": "`site/static/llms.txt` L5",
-   "claim": "Stable v1.2.0 via installer, PyPI and the container registry; tagged commit",
+   "claim": "Stable v1.3.0 via installer and PyPI; the container registry's latest image is v1.2.0; tagged commit",
    "status": "NOT RUN",
    "tests": [],
    "evidence": []
@@ -4608,11 +4609,12 @@
     "/llms.txt"
    ],
    "where": "llms.txt L7",
-   "claim": "1.2 adds video aliases and a probe; console; research ranking",
+   "claim": "1.3 adds audit export, a tray companion, opt-in cloud burst, evaluation suite 2 and client setups; console; research ranking",
    "status": "fixture",
    "tests": [
-    "tests/test_video_frames.py::test_named_alias_samples_only_video_and_reports_frames",
-    "tests/test_native_video_probe.py::test_probe_checks_native_video_order",
+    "tests/test_audit_verify.py::test_audit_verify_detects_a_modified_field",
+    "tests/test_tray_health.py::test_tray_healthy",
+    "tests/test_burst_caps.py::test_burst_request_cap_daily_and_release",
     "tests/test_research_routing.py::test_operator_imports_counts_and_checks_what_routing_uses"
    ],
    "evidence": []
@@ -4919,7 +4921,7 @@
     "/get-started/"
    ],
    "where": "`/` #hero-title status line; `/get-started/` status callout; `facts.STABLE_TAG`",
-   "claim": "Current release 1.2.0, stated the same way in the package, the site facts, the roadmap and the release notes",
+   "claim": "Current release 1.3.0, stated the same way in the package, the site facts, the roadmap and the release notes",
    "status": "fixture",
    "tests": [
     "tests/test_release_facts.py::test_pyproject_version_matches_package_version",

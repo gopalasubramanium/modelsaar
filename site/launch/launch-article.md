@@ -1,6 +1,6 @@
 # One address for your local AI — introducing ModelSaar
 
-*Draft launch article for modelsaar.com and cross-posting. ~900 words. At the time of writing (October 2026) the status was development preview, with no release tagged; this draft is dated history, and the current release is 1.2.0 (stable). Every claim below links to evidence in the repository; replace nothing with a stronger adjective.* <!-- claim: H01s -->
+*Draft launch article for modelsaar.com and cross-posting. ~900 words. At the time of writing (October 2026) the status was development preview, with no release tagged; this draft is dated history, and the current release is 1.3.0 (stable). Every claim below links to evidence in the repository; replace nothing with a stronger adjective.* <!-- claim: H01s -->
 
 ## The problem: several good models, one app at a time
 

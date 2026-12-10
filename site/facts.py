@@ -18,13 +18,13 @@ CREATOR_URL = "https://me.sgopala.com"
 PAYPAL_EMAIL = "gopalasubramanium@gmail.com"
 LICENSE = "Apache-2.0"
 STATUS = "stable"
-VERSION_STRING = "1.2.0 (stable)"
-STABLE_TAG = "v1.2.0"
-STABLE_COMMIT = "2dc41e7eb9463ea6c2f94567de28bb10ab0a8f62"
+VERSION_STRING = "1.3.0 (stable)"
+STABLE_TAG = "v1.3.0"
+STABLE_COMMIT = "85aa6b1927e7462f479a85f5cb04c4778e287d2d"
 STABLE_RELEASE_URL = f"{REPO_URL}/releases/tag/{STABLE_TAG}"
-PYPI_VERSION = "1.2.0"
+PYPI_VERSION = "1.3.0"
 PYPI_URL = f"https://pypi.org/project/modelsaar/{PYPI_VERSION}/"
-INSTALL_SHA = "2dc41e7eb9463ea6c2f94567de28bb10ab0a8f62"
+INSTALL_SHA = "85aa6b1927e7462f479a85f5cb04c4778e287d2d"
 # The latest published container image. From 1.3.0 the release workflow pushes an image only on an explicit
 # opt-in (vars.PUBLISH_CONTAINER_IMAGE), and none was published for 1.3.0, so this can trail STABLE_TAG.
 CONTAINER_TAG = "v1.2.0"
@@ -469,7 +469,9 @@ def llms_txt(site_url: str, pages: list[tuple[str, str, str]]) -> str:
         f"> {TAGLINE_LONG}",
         "",
         f"ModelSaar is {LICENSE}-licensed open source ({REPO_URL}). Status: {STATUS}; current release {STABLE_TAG} ({STABLE_RELEASE_URL}), tagged commit {STABLE_COMMIT}, to be installed with the pinned installer, "
-        f"PyPI (`pip install modelsaar=={PYPI_VERSION}` in a virtual environment) or the public container registry; publication of this release to PyPI and the registry is NOT RUN in this repository's evidence. "
+        f"PyPI (`pip install modelsaar=={PYPI_VERSION}` in a virtual environment)"
+        + (" or the public container registry" if CONTAINER_TAG == STABLE_TAG else f"; the public container registry's latest image is {CONTAINER_TAG} (no image was published for {STABLE_TAG})")
+        + "; publication of this release to PyPI and the registry is NOT RUN in this repository's evidence. "
         "It is an OpenAI-compatible HTTP gateway (Chat Completions incl. streaming, /v1/models, /v1/embeddings; from 0.2 also a "
         "/v1/responses subset, stateless unless the opt-in local response store is enabled, and Anthropic-style /v1/messages) that routes each request to one of the "
         "model deployments you run (Ollama first; any OpenAI-compatible server with declared models) using the request's requirements, verified "

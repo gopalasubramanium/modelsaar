@@ -73,7 +73,7 @@
 <section aria-labelledby="not-title">
   <h2 id="not-title">What this release candidate is not</h2>
   <ul>
-    <li>The historical <code>{{ facts.RC_TAG }}</code> tag was distributed through GitHub only. The <a href="{{ facts.STABLE_RELEASE_URL }}">stable release</a> is also available from PyPI and the public container registry.</li>
+    <li>The historical <code>{{ facts.RC_TAG }}</code> tag was distributed through GitHub only. The <a href="{{ facts.STABLE_RELEASE_URL }}">stable release</a> is also available from PyPI; the public container registry’s latest image is {{ facts.CONTAINER_TAG }}.</li>
     <li>Not a benchmark: the classifier comparison of 2026-10-25 used the chat classifier, and its result (that configuration failed its timeout criteria; not a causal on-versus-off comparison) stands unchanged — see <a href="{{ href('/benchmarks/') }}">Benchmarks</a>. No live measurement of <code>mode: decision</code> exists beyond the one consultation above, and this candidate’s evidence includes one live continuation probe (<a href="#continuation-live">one deployment, protocol acceptance only</a>) — nothing about other models, runtimes or a real client's follow-up turn on this candidate.</li>
     <li>Not frozen: the wire contract follows Ollama's documented System One API and may change with it. {{ facts.RC1_TAG }} stays available unchanged.</li>
   </ul>
