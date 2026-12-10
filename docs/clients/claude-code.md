@@ -89,6 +89,9 @@ The same rules as the other targets:
   `O_EXCL`, then renamed.
 * If the file is readable by other users (any group or other bit set), the command warns that it holds, or would
   hold, the key, and suggests `chmod 600`. It does not change the mode itself.
+* On Windows there are no permission bits (every writable file reports mode 0666) and the folder's ACL decides
+  who can read the file, which ModelSaar does not inspect. The command says so in a note, as `modelsaar doctor`
+  does, and suggests `icacls`; it does not claim the file is readable by other users.
 * Re-applying is idempotent: "already up to date (idempotent)", with no backup.
 * `--dry-run` prints the proposed file (key masked) and writes nothing.
 

@@ -727,9 +727,27 @@ def cmd_client_config(args: argparse.Namespace) -> None:
             print(f"applied to {res['path']}" + (f" (backup: {res['backup']})" if res["backup"] else " (new file)"))
         else:
             print(f"--- proposed content for {res['path']} (not written; add --apply) ---\n{redact(res['after'], t)}")
-        if args.client == "claude-code" and res["mode"] & 0o077:
-            print(f"warning: {res['path']} is readable by other users (mode {res['mode']:04o}) and {'holds' if not res['changed'] else 'now holds' if res['applied'] else 'would hold'} "
-                  f"the ModelSaar API key; its mode was kept as it was. Consider: chmod 600 {res['path']}")
+        if args.client == "claude-code":
+            note = key_file_exposure_note(res, os.name == "nt")
+            if note:
+                print(note)
+
+
+def key_file_exposure_note(res: dict[str, Any], windows: bool) -> str | None:
+    """What ``client-config claude-code`` says about who can read the settings file that holds the API key.
+
+    POSIX: a warning when a group or other permission bit is set. Windows has no such bits (every writable file
+    reports 0666) and access follows the folder's ACL, which is not inspected, so it says exactly that, as
+    ``modelsaar doctor`` does, instead of claiming the file is readable by other users."""
+    holds = "holds" if not res["changed"] else "now holds" if res["applied"] else "would hold"
+    if windows:
+        return (f"note: {res['path']} {holds} the ModelSaar API key; on Windows its folder's ACL decides who can read it "
+                f"(ACLs are not inspected). Keep it inside your user profile, or restrict it to your account with icacls "
+                f"(the counterpart of chmod 600)")
+    if res["mode"] & 0o077:
+        return (f"warning: {res['path']} is readable by other users (mode {res['mode']:04o}) and {holds} "
+                f"the ModelSaar API key; its mode was kept as it was. Consider: chmod 600 {res['path']}")
+    return None
 
 
 def cmd_tools(args: argparse.Namespace) -> None:

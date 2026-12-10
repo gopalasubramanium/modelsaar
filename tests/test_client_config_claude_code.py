@@ -216,3 +216,18 @@ def test_client_config_claude_code_cli_without_a_key_shows_a_placeholder_and_ref
     r = _cli(["client-config", "claude-code", "--path", str(settings), "--apply"], env)
     assert r.returncode != 0 and "no ModelSaar API key found in" in r.stderr
     assert '"ANTHROPIC_AUTH_TOKEN": "<your ModelSaar API key>"' in r.stdout and not settings.exists()
+
+
+@pytest.mark.parametrize("changed,applied,holds", [(False, False, "holds"), (True, True, "now holds"), (True, False, "would hold")])
+def test_client_config_claude_code_exposure_note_is_exact_on_posix_and_honest_on_windows(changed, applied, holds):
+    from modelsaar.cli import key_file_exposure_note
+
+    res = {"path": "/p/settings.json", "changed": changed, "applied": applied, "mode": 0o644}
+    posix = key_file_exposure_note(res, windows=False)
+    assert posix == (f"warning: /p/settings.json is readable by other users (mode 0644) and {holds} the ModelSaar API key; "
+                     "its mode was kept as it was. Consider: chmod 600 /p/settings.json")
+    assert key_file_exposure_note({**res, "mode": 0o600}, windows=False) is None, "owner-only: nothing to warn about"
+    for mode in (0o666, 0o600):  # Windows reports 0666 for any writable file: the bits say nothing about access
+        win = key_file_exposure_note({**res, "mode": mode}, windows=True)
+        assert win is not None and win.startswith(f"note: /p/settings.json {holds} the ModelSaar API key; on Windows its folder's ACL")
+        assert "readable by other users" not in win and "warning" not in win and "icacls" in win and "chmod 600" in win

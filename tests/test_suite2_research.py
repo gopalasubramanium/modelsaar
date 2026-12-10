@@ -164,8 +164,11 @@ class _Guard:
             if host not in ("127.0.0.1", "::1", "localhost"):
                 self.refused.append((host, port))
                 raise ConnectionRefusedError(f"test guard: non-loopback connection to {host}:{port} refused")
-            (self.internal if getattr(in_pair, "on", False) else self.contacted).append((host, port))
-            self.real_calls += 1
+            if getattr(in_pair, "on", False):
+                self.internal.append((host, port))
+            else:
+                self.contacted.append((host, port))
+                self.real_calls += 1  # connects between client, gateway and backend; socketpair-internal ones apart
 
         real_socketpair = socket.socketpair
 
