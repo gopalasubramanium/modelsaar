@@ -13,8 +13,8 @@ be merged by hand).
 * Config file `~/.openclaw/openclaw.json` (JSON5). Provider block `models.providers.<id>` with
   `baseUrl` (**include `/v1`**), `apiKey` (`${ENV_VAR}` substitution), `api: "openai-completions"`
   (Chat Completions — the default when omitted, and the path this guide configures. From 0.2
-  `/v1/responses` exists as a stateless subset, `docs/protocols.md`; `openai-responses` has not been run with
-  OpenClaw and stored or hosted-tool requests are refused, so keep `openai-completions`).
+  `/v1/responses` exists as a subset, `docs/protocols.md`; `openai-responses` has not been run (NOT RUN) with
+  OpenClaw, and stored or hosted-tool requests are refused unless the operator enables them, so keep `openai-completions`). <!-- claim: E03 --> <!-- claim: I02 --> <!-- claim: A06 --> <!-- claim: E02 -->
 * Custom provider models are **not auto-discovered**: declare each alias under `models[]` with
   `id`, `name`, `reasoning`, `input` (`["text"]` or `["text","image"]`), `contextWindow`, `maxTokens`,
   `cost {input, output, cacheRead, cacheWrite}` (zeros for local).

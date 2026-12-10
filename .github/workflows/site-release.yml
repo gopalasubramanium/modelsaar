@@ -1,0 +1,93 @@
+name: site-release
+
+# For every stable version tag: build the production site from the tagged tree, run the static checks and keep
+# the output as a workflow artifact (the site's release candidate). Nothing is published here: no Pages
+# deployment, no push, no write to any branch. Publication stays the manual `python site/publish_pages.py build`
+# followed by pushing that branch (site/README.md, "Hosting and deployment").
+#
+# At the tagged commit site/facts.py still records the PREVIOUS release (STABLE_TAG, PYPI_VERSION, the installer
+# pin): those values change only in the post-tag update (docs/release.md, step 6). The build then shows the
+# "being released" note, and check_site.py requires it while the versions differ. So the guard checks the tag
+# against the source (tag == v + pyproject version == v + facts.SOURCE_VERSION) and allows facts.STABLE_TAG to
+# be this tag or an earlier stable tag, never a later one. facts.py is read, never rewritten.
+#
+# The tag filter below is a glob (GitHub filter syntax, not a regular expression) and deliberately broad. The
+# exact form vMAJOR.MINOR.PATCH is enforced by the guard, before anything is installed.
+on:
+  push:
+    tags: ["v[0-9]*.[0-9]*.[0-9]*"]
+
+permissions:
+  contents: read
+
+jobs:
+  site:
+    if: ${{ !contains(github.ref_name, '-') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          fetch-depth: 0  # build.py dates every page from git history
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - name: Verify the tag against the source and the recorded release
+        run: |
+          python - <<'PY'
+          import importlib.util
+          import os
+          import re
+          import sys
+          from pathlib import Path
+
+          sys.dont_write_bytecode = True  # the guard leaves the checkout exactly as it was
+          STABLE = re.compile(r"v(\d+)\.(\d+)\.(\d+)", re.ASCII)
+
+
+          def fail(message):
+              print(f"::error::{message}")
+              sys.exit(1)
+
+
+          tag = os.environ.get("GITHUB_REF_NAME", "")
+          candidate = STABLE.fullmatch(tag)
+          if not candidate:
+              fail(f"tag {tag!r} is not a stable release tag vMAJOR.MINOR.PATCH")
+          version = tag[1:]
+          # [project] version, read without tomllib so the same script also runs on Python 3.10.
+          section = re.search(r"^\[project\]\s*$(.*?)(?=^\[|\Z)", Path("pyproject.toml").read_text(encoding="utf-8"), re.M | re.S)
+          declared = re.search(r'^version\s*=\s*"([^"]+)"\s*$', section.group(1), re.M) if section else None
+          if not declared:
+              fail("pyproject.toml declares no [project] version")
+          package = declared.group(1)
+          if package != version:
+              fail(f"tag {tag} does not match the package version {package} (pyproject.toml)")
+          # Loaded by path under its own name: `import site` would be the standard library module.
+          spec = importlib.util.spec_from_file_location("modelsaar_site_facts", Path("site/facts.py"))
+          facts = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(facts)
+          if facts.SOURCE_VERSION != version:
+              fail(f"tag {tag} does not match facts.SOURCE_VERSION {facts.SOURCE_VERSION} (src/modelsaar/__init__.py)")
+          recorded = STABLE.fullmatch(facts.STABLE_TAG)
+          if not recorded:
+              fail(f"facts.STABLE_TAG {facts.STABLE_TAG!r} is not a stable release tag")
+          if facts.STABLE_TAG != f"v{facts.PYPI_VERSION}":
+              fail(f"facts.STABLE_TAG {facts.STABLE_TAG} and facts.PYPI_VERSION {facts.PYPI_VERSION} disagree")
+          if tuple(map(int, recorded.groups())) > tuple(map(int, candidate.groups())):
+              fail(f"facts.STABLE_TAG {facts.STABLE_TAG} is later than the tag {tag}")
+          state = "recorded as released" if facts.STABLE_TAG == tag else f"being released; the recorded release is {facts.STABLE_TAG}"
+          print(f"ok: tag {tag} == package {package} == source {facts.SOURCE_VERSION}; {state}")
+          PY
+      - name: Install (the site reads docs and the CLI from the repository)
+        run: python -m pip install -e '.[dev]' markdown
+      - name: Build (production)
+        run: python site/build.py
+      - name: Static checks (links, metadata, installer pin, release facts, test count)
+        run: python site/check_site.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: site-dist-${{ github.ref_name }}
+          path: site/dist
+          if-no-files-found: error

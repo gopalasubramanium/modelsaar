@@ -14,23 +14,39 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from ..adapters import ADAPTER_TYPES, BaseAdapter
+from ..burst_ledger import BurstLedger, Reservation, cost_micros, units, usage_tokens
 from ..catalogue import apply_catalogue, load_catalogue
 from ..config import BudgetConfig, Config
 from ..protocol.openai import active_fields, request_budget
 from ..registry import Deployment, Measurement, Registry, merge_capabilities
+from ..security import recorded_caller
 from ..store import Store
 from .admission import Admission, AdmissionRejected
 from .affinity import AffinityStore
 from .classifier import LocalClassifier
 from .decision import Decision
-from .eligibility import filter_deployments
+from .eligibility import filter_deployments, unsupported_remedy
 from .latency import LatencyTracker, ms_up
 from .requirements import Requirements, analyze_chat
 from .research import IMPORT_SOURCE, RESEARCH
-from .scoring import Candidate, rank
+from .scoring import Candidate, load_estimate_ms, rank
 from .tokens import estimate_chat_tokens
 
 log = logging.getLogger("modelsaar.router")
+
+
+# Remedies of the embeddings route, one text each, used both in the flat ``Decision.remedies`` and as the
+# per-deployment remedy of the blockers that route builds by hand (``Decision.exclusion_remedies``).
+EMBED_CONTRACT_REMEDY = "restore the contract's model or run an explicit re-indexing migration"
+EMBED_IDENTITY_REMEDY = (
+    "members of an embeddings alias must be one verified identity (shared digest or a declared "
+    "backends[].models[].identity); after changing the model, re-index and set embeddings[].identity"
+)
+
+
+class _AllLocalOverBudget(Exception):
+    """Raised by ``_load_select`` in local_first_burst when every eligible local candidate is B by a measured
+    estimate and the request may escalate (ADR-002); ``route_chat`` turns it into the cloud decision."""
 
 
 class NoEligibleDeployment(Exception):
@@ -46,6 +62,8 @@ class Router:
         self.registry = Registry()
         allowed = set(cfg.security.allowed_backend_hosts)
         for b in cfg.backends:
+            if b.locality == "cloud":
+                continue  # confined by the burst allow-list below, never by its own base_url
             parts = urlsplit(b.base_url)
             allowed.add(parts.netloc)
             if parts.hostname:
@@ -56,10 +74,13 @@ class Router:
             cls = ADAPTER_TYPES.get(b.type)
             if not cls:
                 raise ValueError(f"unknown backend type {b.type}")
-            self.adapters[b.id] = cls(b, allowed)
+            self.adapters[b.id] = cls(b, self._cloud_hosts(b) if b.locality == "cloud" else allowed)
         self.admission = Admission(cfg.admission, list(cfg.resource_pools), list(cfg.backends))
         self.admission.pool_members = lambda pool_id: [d for d in self.registry.all() if d.resource_pool == pool_id]
         self.affinity = AffinityStore(cfg.affinity)
+        # local_first_burst: the persisted spend and request ledger (WO 4.4). Without a state store the caps
+        # cannot be enforced, so no cloud candidate qualifies (fail closed).
+        self.burst_ledger = BurstLedger(store) if store is not None and cfg.burst is not None else None
         self.classifier = LocalClassifier(cfg.routing.classifier)
         self.catalogue = load_catalogue()
         self._refresh_lock = asyncio.Lock()
@@ -74,6 +95,15 @@ class Router:
         self.lifecycle = LifecycleManager(self)
         # Opt-in adaptive learning (inert unless learning.enabled).
         self.learning = Learning(store, cfg.learning)
+
+    def _cloud_hosts(self, b) -> set[str]:  # type: ignore[no-untyped-def]
+        """A `locality: cloud` backend may be contacted only at its own host, and only when that host is on its
+        burst provider's allow-list (ADR-002 section 2, WO 4.6); otherwise at no host at all. Load-time
+        validation refuses such a configuration first; this keeps the adapter confined if it is bypassed."""
+        if self.cfg.burst is None or self.cfg.burst.provider_for(b.base_url) is None:
+            return set()
+        parts = urlsplit(b.base_url)
+        return {parts.netloc}
 
     async def aclose(self) -> None:
         await self.lifecycle.pulls.aclose()
@@ -146,10 +176,151 @@ class Router:
         }
         self.admission.reconcile_residency(self.registry.all(), observed)
 
+    def _residency_of(self, d: Deployment) -> tuple[bool | str, str]:
+        """(resident, basis) for one deployment as the gateway knows it now: "unknown" when its runtime does
+        not report residency, never read as "not resident"."""
+        a = self.adapters.get(d.backend_id)
+        if a is None or not getattr(a, "reports_residency", False):
+            return "unknown", "not_reported"
+        ok = a.last_residency_observation_ok
+        if ok is False:
+            return bool(d.loaded), "carried_forward"
+        if ok is True:  # a successful listing: present means resident, absent means not resident
+            return bool(d.loaded), "observed"
+        return "unknown", "not_yet_observed"
+
+    def _memory_explanation(self, dep: Deployment, mv: dict[str, Any] | None) -> dict[str, Any]:
+        """WO 3.3: residency and the pool memory budget as they stood when ``dep`` was ranked. Read-only: it
+        applies no admission rule and changes nothing (the eviction plan is asked, never carried out; whether
+        an eviction really happened is ``Decision.evictions``). Ids, numbers and labels only. A figure the
+        gateway does not have is the string "unknown", never 0."""
+        resident, basis = self._residency_of(dep)
+        pool = dep.resource_pool
+        scope_deps = self.admission.pool_members(pool) if pool else self.registry.by_backend(dep.backend_id)
+        scope_deps = scope_deps or self.registry.by_backend(dep.backend_id)
+        resident_set: list[str] = []
+        not_reported: list[str] = []
+        for d in sorted(scope_deps, key=lambda x: x.id):
+            r, _ = self._residency_of(d)
+            if r == "unknown":
+                not_reported.append(d.id)
+            elif r:
+                resident_set.append(d.id)
+        out: dict[str, Any] = {
+            "resident": resident,
+            "residency_basis": basis,
+            "residency_observed_age_s": round(time.time() - dep.loaded_observed_at, 1) if dep.loaded_observed_at and resident != "unknown" else None,
+            "scope": f"pool {pool}" if pool else f"backend {dep.backend_id}",
+            # Every member's runtime is silent about residency: the resident set itself is unknown.
+            "resident_set": resident_set if (resident_set or not not_reported) else "unknown",
+            "residency_not_reported": not_reported,
+        }
+        if mv is None:
+            out["budget"] = None
+            out["would_evict"] = False
+            out["evict"] = []
+            out["evict_basis"] = "no_budget"
+            return out
+        unknown = [str(u) for u in mv["unknown"]]
+        own = mv["sources"].get(dep.id) or {}
+        own_gb = own.get("gb")
+        # Already counted without this choice: resident (observed or assumed) under this or another name.
+        alias_resident = any(
+            str(src.get("source") or "").startswith(f"same model on the same server as {dep.id} ") and did in mv["counted"]
+            for did, src in mv["sources"].items()
+        )
+        already = resident is True or dep.id in mv["assumed_resident"] or alias_resident or (self.admission.memory_holders(dep) > 0)
+        others_unknown = [u for u in unknown if u != dep.id]
+        # In use without this choice is unknown when an unknown figure is in it: another member's, or this
+        # candidate's own when it is already counted (resident, assumed resident after it answered, or held).
+        if others_unknown or (already and own_gb is None):
+            in_use: float | str = "unknown"
+        elif already:
+            in_use = mv["estimated_gb"]
+        else:
+            in_use = "unknown" if own_gb is None else round(mv["estimated_gb"] - own_gb, 2)
+        out["budget"] = {
+            "pool": mv["pool"], "kind": mv["kind"], "evidence": mv["evidence"],
+            "memory_gb": mv["memory_gb"], "margin_gb": mv["margin_gb"],
+            "in_use_gb": in_use,
+            "with_choice_gb": "unknown" if unknown else mv["estimated_gb"],
+            "this_model_gb": "unknown" if own_gb is None else own_gb,
+            "this_model_source": own.get("source") or "unknown",
+            "already_counted": already,
+            "unknown": unknown,
+            "unattributed": [f"{u['backend']}/{u['model']}" for u in mv["unattributed"]],
+            "fits": mv["fits"],
+            "policy_unknown": mv["policy_unknown"],
+            "observation_age_s": mv["observation_age_s"],
+        }  # fmt: skip
+        plan_fn = self.admission.eviction_plan
+        plan = plan_fn(dep) if (plan_fn is not None and not mv["fits"]) else None
+        if unknown:
+            out["would_evict"], out["evict_basis"] = "unknown", "memory_unknown"
+            out["evict"] = list(plan or [])
+        elif mv["fits"]:
+            out["would_evict"], out["evict"], out["evict_basis"] = False, [], "fits"
+        elif plan:
+            out["would_evict"], out["evict"], out["evict_basis"] = True, list(plan), "auto_evict_plan"
+        else:
+            out["would_evict"], out["evict"], out["evict_basis"] = False, [], "does_not_fit"
+        return out
+
+    def not_contacted(self, adapter: BaseAdapter) -> bool:
+        """Under local_only (and local_first_burst) a backend declared remote is never contacted: no discovery,
+        health or residency request, so neither metadata requests nor the backend's configured key leave the
+        host. A `locality: cloud` backend (burst mode only, ADR-002) is never contacted either: its deployments
+        come from its `models` declarations, and the only request it ever receives is an escalated dispatch."""
+        return adapter.cfg.locality == "cloud" or (self.cfg.security.local_only_routing and adapter.cfg.locality != "local")
+
+    # Formatted with the backend's declared locality and the locality mode in force (identical to the earlier
+    # fixed text under local_only for a remote backend).
+    NOT_CONTACTED = "not contacted: the backend is declared {locality} and security.locality_mode is {mode}"
+    NOT_CONTACTED_CLOUD = (
+        "declared cloud deployment, not contacted for discovery or health; reachable only through burst escalation"
+    )
+
+    def _configured_only(self, adapter: BaseAdapter) -> list[Deployment]:
+        """The deployments the configuration names for a backend that is not contacted (``backends[].models`` and
+        ``deployments[]``), registered unhealthy so that a request naming one is refused with its locality reason
+        instead of being reported as an unknown model. Overrides are applied by ``refresh`` as for any deployment."""
+        cfg = adapter.cfg
+        declared = {m.name: m for m in cfg.models}
+        names = list(dict.fromkeys([*declared, *(o.model for o in self.cfg.deployments if o.backend == cfg.id)]))
+        out: list[Deployment] = []
+        cloud = cfg.locality == "cloud"
+        note = self.NOT_CONTACTED_CLOUD if cloud else self.NOT_CONTACTED.format(locality=cfg.locality, mode=self.cfg.security.locality_mode)
+        for name in names:
+            dep = Deployment(
+                id=f"{cfg.id}/{name}", backend_id=cfg.id, backend_type=cfg.type, model=name, runtime=cfg.type,
+                endpoint=adapter.endpoint, resource_pool=cfg.resource_pool, discovered=False, available_on_disk=False,
+                # A declared cloud deployment counts as available (its circuit breaker still applies); it is
+                # never ranked with local deployments, so this only lets the escalation predicate consider it.
+                discovered_at=time.time(), healthy=cloud, locality=cfg.locality,
+                locality_evidence=f"operator declared backend locality={cfg.locality}; {note}",
+            )
+            dep.last_error = "" if cloud else note
+            d = declared.get(name)
+            if d:
+                dep.configured = True
+                dep.role = d.role
+                dep.context_length = d.context_length
+                dep.max_output_tokens = d.max_output_tokens
+                dep.tags = list(d.tags)
+                dep.enabled = d.enabled
+                dep.embedding_dimensions = d.embedding_dimensions
+                merge_capabilities(dep, {k: v for k, v in d.capabilities.model_dump().items() if v != "unknown"}, "operator", note="backends[].models declaration")
+            out.append(dep)
+        return out
+
     async def _discover_backend(self, bid: str, adapter: BaseAdapter) -> list[Deployment]:
+        if self.not_contacted(adapter):
+            return self._configured_only(adapter)
         return await adapter.discover()
 
     def _apply_overrides(self, d: Deployment) -> None:
+        backend = next((b for b in self.cfg.backends if b.id == d.backend_id), None)
+        d.keep_alive_s = backend.keep_alive_s if backend is not None else None
         for o in self.cfg.deployments:
             if o.backend != d.backend_id or o.model != d.model:
                 continue
@@ -180,6 +351,8 @@ class Router:
                 d.quality_prior_provenance = "operator"
             if o.intended_use_note:
                 d.intended_use_note = o.intended_use_note
+            if o.keep_alive_s is not None:
+                d.keep_alive_s = o.keep_alive_s
 
     def _apply_stored_evidence(self, d: Deployment) -> None:
         if not self.store:
@@ -307,6 +480,8 @@ class Router:
     async def refresh_residency(self) -> None:
         """Cheap update of loaded/healthy flags without full discovery."""
         for bid, a in self.adapters.items():
+            if self.not_contacted(a):
+                continue
             ok, msg = await a.health()
             loaded = await a.loaded_models() if ok else None
             for d in self.registry.by_backend(bid):
@@ -394,7 +569,7 @@ class Router:
         for d in self.registry.all():
             if not (d.enabled and d.healthy):
                 continue
-            if self.cfg.security.locality_mode == "local_only" and d.locality != "local":
+            if self.cfg.security.local_only_routing and d.locality != "local":
                 continue
             out.append(
                 {
@@ -453,7 +628,7 @@ class Router:
         estimates here — it neither moves the job nor names deployments it could spill to — and time
         budgets, which describe a caller waiting on a connection, are not applied (and are recorded as such)."""
         t0 = time.monotonic()
-        dec = Decision(config_hash=self.cfg.config_hash, registry_version=self.registry.version)
+        dec = Decision(config_hash=self.cfg.config_hash, registry_version=self.registry.version, caller=recorded_caller(caller_id))
         dec.requested_model = str(body.get("model", ""))
         dec.stream = bool(body.get("stream"))
         if dry:
@@ -468,13 +643,28 @@ class Router:
         alias = self.cfg.aliases.get(alias_name) if alias_name else None
         dec.alias = alias_name
         dec.explicit = explicit is not None
+        if explicit is not None and explicit.locality == "cloud":
+            # ADR-002 refinement 7: a cloud deployment is reachable only through escalation from an alias.
+            dec.outcome = "no_eligible"
+            dec.locality_mode = self.cfg.security.locality_mode
+            dec.reasons.append(f"{explicit.id} is a cloud deployment; a cloud deployment cannot be requested directly")
+            dec.remedies.append("request an alias: a cloud deployment is used only when no local deployment can serve the request")
+            dec.exclusions = {explicit.id: ["cloud deployments are reachable only through burst escalation from an alias"]}
+            dec.exclusion_remedies = {explicit.id: list(dec.remedies)}
+            dec.overhead_ms = (time.monotonic() - t0) * 1000
+            self._record(dec)
+            raise NoEligibleDeployment(dec)
         hint = body.get("modelsaar") if isinstance(body.get("modelsaar"), dict) else {}
         profile = hint.get("profile") if hint else None
         if profile not in ("quality", "balanced", "fast"):
             profile = alias.profile if alias else self.cfg.routing.default_profile
         dec.profile = profile
 
-        thinking_possible = any(d.cap("thinking") == "supported" for d in self.registry.all())
+        # Cloud deployments (local_first_burst only) are never ranked with local ones: ordinary routing sees
+        # only the others, and the escalation predicate alone may consider the cloud ones (ADR-002).
+        burst_on = self.cfg.security.locality_mode == "local_first_burst"
+        cloud_deps = [d for d in self.registry.all() if d.locality == "cloud"]
+        thinking_possible = any(d.cap("thinking") == "supported" for d in self.registry.all() if d.locality != "cloud")
         req = analyze_chat(body, self.cfg.routing.token_estimate, thinking_possible, detect_research=self.cfg.routing.research.detect)
         request_fields = active_fields(body)
         requested_choices = body.get("n") or 1
@@ -487,7 +677,7 @@ class Router:
 
 
         # --- hard filters, pass 1: estimates only. No request content leaves the gateway here. ---
-        deps = self.registry.all()
+        deps = [d for d in self.registry.all() if d.locality != "cloud"]
 
         labels: dict[str, str] = {}
 
@@ -534,6 +724,7 @@ class Router:
             res = _filter(exact)
         dec.exclusions = res.blockers_summary()
         dec.remedies = sorted({r for e in res.exclusions for r in e.remedies})
+        dec.exclusion_remedies = {e.deployment_id: list(e.remedies) for e in res.exclusions}
 
         # --- optional classifier (only refines the task label) ------------
         if dry and res.eligible and self.classifier.should_run(req):
@@ -574,7 +765,13 @@ class Router:
             dec.classifier = {"used": False, "status": "skipped", "note": "deterministic classification was not ambiguous"}
         dec.requirements = req.as_dict()
 
+        bstate = self._burst_state(req, alias, explicit, res, deps, headers, body, caller_id) if burst_on and not job else None
         if not res.eligible:
+            if bstate is not None:
+                if bstate["can_escalate"]:
+                    reason = "no_local_candidate" if not bstate["local"] else "all_local_hard_ineligible"
+                    return self._burst_escalate(dec, req, alias, explicit, cloud_deps, request_fields, feasible, bstate, reason, t0)
+                dec.burst = self._burst_record(bstate, False)
             only_admission = [
                 e for e in res.exclusions if e.reasons and all(r.startswith(("admission queue", "circuit open")) for r in e.reasons)
             ]
@@ -620,6 +817,10 @@ class Router:
             # qualifies is not used; a tool round trip must not be handed to another model.
             if req.is_tool_result_turn and dec.affinity.get("tool_round_trip"):
                 dec.outcome = "affinity_broken"
+                # The round trip stays pinned even though it cannot be served: nothing may hand it over.
+                dec.failover_allowed = False
+                dec.failover_note = "tool round trip in progress; cross-model handover refused"
+                dec.pin_reason = "tool_round_trip"
                 dec.reasons.append(
                     f"tool round trip was started on {affinity_dep}, which is no longer eligible; refusing cross-model handover"
                 )
@@ -670,6 +871,7 @@ class Router:
                 )
                 if c.deployment.id in mv["unknown"]:
                     c.notes.append("memory estimate unknown for this deployment (admitted under unknown_memory_policy=allow)")
+            c.memory = self._memory_explanation(c.deployment, mv)
         # --- slow and saturated deployments: estimates, an optional move, time budgets -------------
         ranked_first = cands[0]
         tool_bound = bool(req.is_tool_result_turn and dec.affinity.get("tool_round_trip"))
@@ -685,7 +887,20 @@ class Router:
         budget = (alias.budget if alias and alias.budget else BudgetConfig()).tightened_by(request_budget(body))
         if job:
             configured, budget = budget, BudgetConfig()
-        self._load_select(dec, cands, req, budget, fixed, t0)
+        if bstate is not None and fixed is not None:
+            bstate["can_escalate"] = False  # a pinned, continuity-bound, explicit or cascade request stays put
+        try:
+            self._load_select(dec, cands, req, budget, fixed, t0, bstate)
+        except _AllLocalOverBudget:
+            reason = "local_hard_and_over_budget" if any(v["class"] == "H" for v in bstate["local"].values()) else "all_local_over_budget"  # type: ignore[index]
+            return self._burst_escalate(dec, req, alias, explicit, cloud_deps, request_fields, feasible, bstate, reason, t0)  # type: ignore[arg-type]
+        if bstate is not None:
+            for c in cands:
+                bstate["local"].setdefault(c.deployment.id, {"class": "Q"})
+            dec.burst = self._burst_record(bstate, False)
+            # The dispatch loop (server) may still find a candidate B by its admission wait (ADR-002 rule 5).
+            dec._burst = {**bstate, "req": req, "alias": alias, "explicit": explicit, "cloud_deps": cloud_deps,  # type: ignore[attr-defined]
+                          "request_fields": request_fields, "feasible": feasible, "t0": t0, "budget": budget}
         if job and configured.active:
             dec.budget = {
                 "applied": False,
@@ -699,12 +914,15 @@ class Router:
         if req.is_tool_result_turn and dec.affinity.get("tool_round_trip"):
             dec.failover_allowed = False
             dec.failover_note = "tool round trip in progress; cross-model handover refused"
+            dec.pin_reason = "tool_round_trip"
         elif req.needs_continuation:
             dec.failover_allowed = False
             dec.failover_note = "reasoning continuation state present; cross-model handover refused"
+            dec.pin_reason = "continuation"
         elif affinity_dep and chosen.deployment.id == affinity_dep:
             dec.failover_allowed = False
             dec.failover_note = f"session pinned to {affinity_dep}; failover would break continuity"
+            dec.pin_reason = "session"
         dec.chosen = chosen.deployment.id
         dec.evidence = chosen.evidence.split(' (blend')[0]
         dec.reasons.extend(self._reasons(dec, ranked_first, len(res.eligible), len(res.exclusions)))
@@ -1003,6 +1221,11 @@ class Router:
         d = self.registry.get(f"{c.backend}/{c.model}")
         if d is None:
             return None, "configured classifier deployment not found"
+        if d.locality != "local" and not (c.allow_remote and self.cfg.security.locality_mode == "allow_remote"):
+            return None, (
+                f"classifier deployment {d.id} is not local ({d.locality_evidence[:60]}); message excerpts stay on the host"
+                " unless routing.classifier.allow_remote and security.locality_mode=allow_remote are both set"
+            )
         if not (d.healthy and d.enabled):
             return None, "configured classifier deployment is disabled or unhealthy"
         if c.mode == "decision" and d.role != "decision":
@@ -1014,14 +1237,9 @@ class Router:
                 f"classifier mode 'chat' needs a generative deployment; {d.id} has role {d.role}"
                 + (" (set routing.classifier.mode: decision for a decision model)" if d.role == "decision" else "")
             )
-        if d.locality != "local" and not (c.allow_remote and self.cfg.security.locality_mode == "allow_remote"):
-            return None, (
-                f"classifier deployment {d.id} is not local ({d.locality_evidence[:60]}); message excerpts stay on the host"
-                " unless routing.classifier.allow_remote and security.locality_mode=allow_remote are both set"
-            )
         return d, ""
 
-    def _load_select(self, dec: Decision, cands: list, req, budget: BudgetConfig, fixed: str | None, t0: float) -> None:  # type: ignore[no-untyped-def]
+    def _load_select(self, dec: Decision, cands: list, req, budget: BudgetConfig, fixed: str | None, t0: float, burst: dict | None = None) -> None:  # type: ignore[no-untyped-def]
         """Estimate the time to answer for every ranked candidate; in ``prefer`` mode move the request to a
         candidate of comparable quality that is estimated to answer sooner; apply a latency budget.
 
@@ -1038,6 +1256,8 @@ class Router:
         est = {c.deployment.id: self.latency.estimate(c.deployment, req.primary_task, dec.stream, self.admission) for c in cands}
         for c in cands:
             c.timing = est[c.deployment.id].as_dict()
+        if burst is not None and fixed is None and budget.max_latency_ms is not None and budget.on_miss == "reject":
+            self._burst_budget_pass(dec, cands, req, budget, t0, est, burst)
         top = cands[0]
 
         def eta(c) -> float:  # type: ignore[no-untyped-def]
@@ -1083,6 +1303,10 @@ class Router:
                 dec.remedies.append("raise modelsaar.budget.max_latency_ms, use on_miss: best_effort, or retry when the deployment is less busy; estimates are not guarantees")
                 dec.candidates = [c.as_dict() for c in cands]
                 dec.load = info
+                if burst is not None:
+                    for c in cands:
+                        burst["local"].setdefault(c.deployment.id, {"class": "Q"})
+                    dec.burst = self._burst_record(burst, False)
                 dec.overhead_ms = (time.monotonic() - t0) * 1000
                 self._record(dec)
                 raise NoEligibleDeployment(dec)
@@ -1111,6 +1335,307 @@ class Router:
             # candidates of comparable quality, soonest first. Never set for a request that must stay put.
             info["spill"] = [c.deployment.id for c in sorted(band, key=lambda c: (eta(c), cands.index(c))) if c is not cands[0]]
         dec.load = info
+
+    # ------------------------------------------------------------------ #
+    # local_first_burst: the escalation predicate (ADR-002 section 3, WO 4.3)
+    #
+    # The spend and request caps (WO 4.4: reserve before dispatch, reconcile after) and pre-dispatch redaction
+    # (WO 4.5) are implemented. Cloud dispatch uses the existing OpenAI-compatible adapter; host confinement to
+    # the burst allow-list, the credential read at dispatch and the response header are the WO 4.6 work. NOT
+    # production-usable until the WO 4.6 gates pass; exercised only against loopback fixtures.
+    # ------------------------------------------------------------------ #
+    def _burst_state(self, req: Requirements, alias, explicit: Deployment | None, res, deps: list[Deployment],  # type: ignore[no-untyped-def]
+                     headers: dict[str, str], body: dict[str, Any], caller_id: str) -> dict[str, Any]:
+        """The H/O classification of the local candidates the filter excluded, the members of L the
+        registry cannot show (each class O), and whether the request may escalate at all."""
+        local: dict[str, dict[str, Any]] = {}
+        for e in res.exclusions:
+            local[e.deployment_id] = {"class": e.burst_class, "blockers": list(e.reasons)}
+        if explicit is None:
+            registered = {d.id for d in deps}
+            backends = {b.id: b for b in self.cfg.backends}
+            if alias is not None and alias.deployments:
+                for did in alias.deployments:
+                    b = backends.get(did.split("/", 1)[0])
+                    if did not in registered and (b is None or b.locality != "cloud"):
+                        local[did] = {"class": "O", "blockers": ["alias member is not registered (unavailable)"]}
+            else:
+                for b in self.cfg.backends:
+                    if b.locality != "cloud" and not any(d.backend_id == b.id for d in deps):
+                        local[f"backend:{b.id}"] = {"class": "O", "blockers": ["no deployment registered for this backend (discovery or health failed)"]}
+        continuity = ""
+        if req.is_tool_result_turn:
+            continuity = "tool_round_trip"
+        elif req.needs_continuation:
+            continuity = "continuation"
+        elif self.cfg.affinity.mode == "session":
+            key, _, _ = self.affinity.extract_session(headers, body)
+            if key and self.affinity.get(caller_id, key):
+                continuity = "session"
+        has_o = any(v["class"] == "O" for v in local.values())
+        max_out = body.get("max_completion_tokens") or body.get("max_tokens")
+        max_out = max_out if type(max_out) is int and max_out >= 1 else None
+        return {"local": local, "continuity": continuity, "can_escalate": not continuity and not has_o, "max_out": max_out}
+
+    @staticmethod
+    def _burst_record(bstate: dict[str, Any], escalated: bool, reason: str = "", cloud: dict[str, Any] | None = None) -> dict[str, Any]:
+        local = bstate["local"]
+        if not reason:
+            reason = (
+                "pinned_continuity" if bstate["continuity"]
+                else "local_qualified" if any(v["class"] == "Q" for v in local.values())
+                else "local_otherwise_excluded"
+            )
+        out: dict[str, Any] = {"escalated_to_cloud": escalated, "escalation_reason": reason, "local_classification": dict(local)}
+        if bstate["continuity"]:
+            out["pin_reason"] = bstate["continuity"]
+        if cloud is not None:
+            out["cloud"] = cloud
+        return out
+
+    def _estimate_measured(self, dep: Deployment, e: Any, task: str) -> bool:
+        """ADR-002 rule 3: every part of the estimate rests on measurements."""
+        src = e.service_source
+        if not (src.startswith(("observed:", "observed-total:", "observed-hold:")) or src == "measured"):
+            return False
+        if e.wait_ms > 0 and not self.latency.hold(dep, task)[1].startswith("observed:"):
+            return False
+        return bool(dep.loaded or load_estimate_ms(dep)[1] == "measured")
+
+    def _burst_budget_pass(self, dec: Decision, cands: list, req, budget: BudgetConfig, t0: float, est: dict, burst: dict[str, Any]) -> None:  # type: ignore[no-untyped-def]
+        """Classify each eligible local candidate B (measured estimate beyond the remaining latency budget) or
+        Q, and re-evaluate in ranking order: the first Q that fits is served. All B: escalation, when allowed."""
+        limit = float(budget.max_latency_ms)  # type: ignore[arg-type]
+        spent = (time.monotonic() - t0) * 1000
+        remaining = limit - spent
+        for c in cands:
+            e = est[c.deployment.id]
+            entry: dict[str, Any] = {"class": "Q"}
+            if self._estimate_measured(c.deployment, e, req.primary_task):
+                if e.eta_ms > remaining:
+                    entry = {"class": "B", "budget": {
+                        "limit": "max_latency_ms", "limit_ms": limit, "spent_ms": round(spent, 1), "remaining_ms": round(remaining, 1),
+                        "estimate_ms": ms_up(e.eta_ms), "service_source": e.service_source, "kind": "measured_estimate"}}
+            elif e.eta_ms > remaining:
+                entry["note"] = f"estimate {ms_up(e.eta_ms)} ms ({e.service_source}) is not fully measured, so it is not B"
+            burst["local"][c.deployment.id] = entry
+        qs = [c for c in cands if burst["local"][c.deployment.id]["class"] == "Q"]
+        if not qs:
+            if burst["can_escalate"]:
+                dec.candidates = [c.as_dict() for c in cands]
+                raise _AllLocalOverBudget()
+            return
+        first = qs[0]
+        if first is not cands[0] and est[first.deployment.id].eta_ms <= remaining:
+            skipped = [c.deployment.id for c in cands[: cands.index(first)]]
+            cands.insert(0, cands.pop(cands.index(first)))
+            first.notes.append("burst re-evaluation: the best-ranked local candidate not over the remaining budget")
+            dec.reasons.append(
+                f"local re-evaluation (local_first_burst): {', '.join(skipped)} cannot answer within the remaining "
+                f"{remaining:.0f} ms by measured estimate; {first.deployment.id} can, so the request stays local"
+            )
+
+    def _burst_cloud_candidates(self, req: Requirements, alias, explicit: Deployment | None, cloud_deps: list[Deployment],  # type: ignore[no-untyped-def]
+                                request_fields: set[str], feasible, max_out: int | None = None,
+                                ) -> tuple[list[Candidate], dict[str, Any], dict[str, list[str]], dict[str, list[str]]]:  # type: ignore[no-untyped-def]
+        """The qualifying cloud members of the requested alias (ranked), the provenance per cloud candidate,
+        and the blockers and remedies of those that do not qualify. An explicit request has no cloud member.
+        A member that otherwise qualifies also needs cap headroom for its maximum cost (WO 4.4); this check
+        reserves nothing (``_burst_escalate`` reserves atomically)."""
+        burst = self.cfg.burst
+        if explicit is not None or burst is None:
+            return [], {}, {}, {}
+        members = [d for d in cloud_deps if not (alias and alias.deployments) or d.id in alias.deployments]
+        res = filter_deployments(
+            members, req, self.cfg.security.model_copy(update={"locality_mode": "allow_remote"}), alias=alias,
+            feasibility=feasible, backend_unsupported_fields=lambda d: self.adapters[d.backend_id].unsupported_fields(),
+            request_fields=request_fields,
+        )
+        blockers = {e.deployment_id: list(e.reasons) for e in res.exclusions}
+        remedies = {e.deployment_id: list(e.remedies) for e in res.exclusions}
+        prices = {(p.backend, p.model): p for p in burst.prices}
+        info: dict[str, Any] = {}
+        ok: list[Deployment] = []
+        for d in members:
+            b = self.adapters[d.backend_id].cfg
+            prov = burst.provider_for(b.base_url)
+            price = prices.get((d.backend_id, d.model))
+            extra: list[str] = []
+            if prov is None:
+                extra.append("cloud host is not on the burst allow-list")
+            if price is None:
+                extra.append("burst_price_missing: no burst.prices entry for this deployment")
+                remedies.setdefault(d.id, []).append(f"add a burst.prices entry for backend {d.backend_id!r}, model {d.model!r}")
+            if extra:
+                blockers.setdefault(d.id, []).extend(extra)
+            info[d.id] = {
+                "provider": prov.name if prov else None,
+                "host": urlsplit(b.base_url).netloc,
+                "price": {"input_per_million": price.input_per_million, "output_per_million": price.output_per_million} if price else None,
+                "blockers": blockers.get(d.id, []),
+            }
+            if d.id not in blockers and price is not None:
+                self._burst_cap_check(d, req, price, max_out, info[d.id], blockers, remedies)
+            if d.id not in blockers:
+                ok.append(d)
+        weights = getattr(self.cfg.routing.profiles, alias.profile if alias else self.cfg.routing.default_profile)
+        return rank(ok, req.primary_task, weights, self.cfg.routing, None, tasks=req.tasks), info, blockers, remedies
+
+    def _burst_cap_check(self, d: Deployment, req: Requirements, price, max_out: int | None, entry: dict[str, Any],  # type: ignore[no-untyped-def]
+                         blockers: dict[str, list[str]], remedies: dict[str, list[str]]) -> None:
+        """ADR-002 section 4: the maximum cost of this request on ``d`` (input estimate plus maximum output, at
+        the declared prices) and whether the caps leave room for it and one more request."""
+        input_tokens = req.tokens.input_estimate if req.tokens else 0
+        if max_out is not None:
+            out, source = max_out, "request"
+        elif d.max_output_tokens:
+            out, source = int(d.max_output_tokens), "deployment max_output_tokens"
+        elif d.context_length:
+            out, source = max(0, int(d.context_length) - input_tokens), "deployment context_length minus the input estimate"
+        else:
+            blockers.setdefault(d.id, []).append(
+                "burst_cost_unbounded: the request sets no max_tokens and the deployment declares neither max_output_tokens "
+                "nor context_length, so its maximum cost cannot be reserved"
+            )
+            remedies.setdefault(d.id, []).append("set max_tokens on the request, or declare max_output_tokens or context_length for the cloud model")
+            return
+        micros = cost_micros(price, input_tokens, out)
+        entry["reservation"] = {"input_tokens": input_tokens, "max_output_tokens": out, "output_source": source, "cost": units(micros)}
+        entry["_micros"] = micros
+        if self.burst_ledger is None:
+            blockers.setdefault(d.id, []).append(
+                "burst_ledger_unavailable: no state store, so the spend and request caps cannot be enforced"
+            )
+            remedies.setdefault(d.id, []).append("run the gateway with its state database (server.state_db)")
+            return
+        over, use = self.burst_ledger.check(self.cfg.burst, micros)  # type: ignore[arg-type]
+        entry["cap_use"] = use
+        if over:
+            self._burst_cap_blocked(d.id, over, use, entry, blockers, remedies)
+
+    @staticmethod
+    def _burst_cap_blocked(did: str, over: list[str], use: dict[str, dict[str, Any]], entry: dict[str, Any],
+                           blockers: dict[str, list[str]], remedies: dict[str, list[str]]) -> None:
+        for name in over:
+            u = use[name]
+            blockers.setdefault(did, []).append(
+                f"burst_cap_exhausted: {name} {u['limit']} would be exceeded (used {u['used']}, reserved {u['reserved']}, "
+                f"this request {u['requested']}); resets at {u['resets_at']}"
+            )
+        first = use[over[0]]
+        remedies.setdefault(did, []).extend([
+            f"wait for the {over[0]} reset at {first['resets_at']} (UTC)",
+            f"raise burst.{over[0]} in the configuration",
+        ])
+        entry["cap"] = {"name": over[0], **first, "exceeded": list(over)}
+
+    def _burst_escalate(self, dec: Decision, req: Requirements, alias, explicit: Deployment | None, cloud_deps: list[Deployment],  # type: ignore[no-untyped-def]
+                        request_fields: set[str], feasible, bstate: dict[str, Any], reason: str, t0: float) -> Decision:  # type: ignore[no-untyped-def]
+        """Every local candidate is H or B (or there is none): consider the alias's cloud members. Returns the
+        routed decision with the chosen member's cost reserved, or raises NoEligibleDeployment naming the local
+        and cloud blockers (``burst_cap_exhausted`` when a member qualified except for a cap)."""
+        ranked, info, blockers, remedies = self._burst_cloud_candidates(req, alias, explicit, cloud_deps, request_fields, feasible,
+                                                                        bstate.get("max_out"))
+        chosen = None
+        for c in ranked:
+            entry = info[c.deployment.id]
+            micros = entry.pop("_micros")
+            if dec.dry_run:
+                entry["reservation"]["state"] = "not made (dry run)"
+                chosen = c
+                break
+            res, over, use = self.burst_ledger.reserve(self.cfg.burst, c.deployment.id, micros)  # type: ignore[union-attr,arg-type]
+            entry["cap_use"] = use
+            if res is None:
+                # Another request took the headroom between the check and the reservation.
+                self._burst_cap_blocked(c.deployment.id, over, use, entry, blockers, remedies)
+                entry["blockers"] = blockers[c.deployment.id]
+                continue
+            res.detail["price"] = next(p for p in self.cfg.burst.prices if (p.backend, p.model) == (c.deployment.backend_id, c.deployment.model))  # type: ignore[union-attr]
+            entry["reservation"]["state"] = "reserved"
+            dec._burst_reservation = res  # type: ignore[attr-defined]
+            chosen = c
+            break
+        for e in info.values():
+            e.pop("_micros", None)
+        if chosen is not None:
+            ranked = [chosen, *(c for c in ranked if c is not chosen)]
+            dec.burst = self._burst_record(bstate, True, reason, info)
+            dec.candidates = [c.as_dict() for c in ranked]
+            dec.chosen = chosen.deployment.id
+            dec.evidence = chosen.evidence.split(" (blend")[0]
+            dec.failover_allowed = False
+            dec.failover_note = "cloud escalation: dispatched once; no failover to another deployment (ADR-002)"
+            classes = ", ".join(f"{k}={v['class']}" for k, v in bstate["local"].items()) or "none"
+            dec.reasons.append(
+                f"escalated to cloud deployment {chosen.deployment.id} ({reason}): no local candidate can serve the request "
+                f"(local classification: {classes})"
+            )
+            dec.outcome = "routed"
+            dec.overhead_ms = (time.monotonic() - t0) * 1000
+            return dec
+        capped = next((e["cap"] for e in info.values() if "cap" in e), None)
+        dec.burst = self._burst_record(bstate, False, "burst_cap_exhausted" if capped else "no_qualifying_cloud", info)
+        if capped:
+            dec.burst["cap_exhausted"] = {"deployment": next(k for k, e in info.items() if "cap" in e), **capped}
+        for did, why in blockers.items():
+            dec.exclusions[did] = why
+            dec.exclusion_remedies[did] = remedies.get(did, [])
+        for did, v in bstate["local"].items():
+            if v["class"] == "B":
+                dec.exclusions[did] = [f"cannot answer within the remaining budget: {v['budget']}"]
+        dec.remedies = sorted({*dec.remedies, *(r for rs in remedies.values() for r in rs)})
+        dec.outcome = "no_eligible"
+        if capped:
+            dec.outcome = "burst_cap_exhausted"
+            dec.reasons.append(
+                f"cloud was considered ({reason}) but the burst cap {capped['name']} ({capped['limit']}) leaves no room "
+                f"(used {capped['used']}, reserved {capped['reserved']}, this request {capped['requested']}); it resets at "
+                f"{capped['resets_at']}; nothing was dispatched"
+            )
+        else:
+            dec.reasons.append(
+                f"cloud was considered ({reason}) but no cloud member of the alias qualifies"
+                + ("" if info else " (the alias has no cloud deployment)")
+            )
+        dec.overhead_ms = (time.monotonic() - t0) * 1000
+        self._record(dec)
+        raise NoEligibleDeployment(dec)
+
+    def burst_after_wait(self, dec: Decision, dep_id: str, e: AdmissionRejected, over_budget: bool, wait_bound: str,
+                         waited_ms: float, tried: list[str]) -> tuple[str, str | None]:
+        """Called by the chat dispatch loop when admission to a local candidate failed before anything was sent.
+        ADR-002 rule 5: the candidate is B only when its wait actually reached the remaining budget; then the
+        remaining local candidates are tried in ranking order, and only when all of them are B (and L has no
+        O) is cloud considered. Returns ("local", id), ("cloud", id), ("refuse", None) or ("none", None) for
+        today's behaviour."""
+        ctx = getattr(dec, "_burst", None)
+        if ctx is None or not dec.failover_allowed:
+            return "none", None
+        timeout = e.status != 429 and "queue timeout" in e.message
+        if timeout and (over_budget or wait_bound == "queue_timeout_s"):
+            ctx["local"][dep_id] = {"class": "B", "budget": {"limit": "max_wait_ms" if over_budget else "queue_timeout_s",
+                                                              "waited_ms": round(waited_ms), "kind": "admission_wait"}}
+        else:
+            ctx["local"][dep_id] = {"class": "O", "blockers": [e.message]}
+            ctx["can_escalate"] = False
+            dec.burst = self._burst_record(ctx, False)
+            return "none", None
+        nxt = next((c["deployment"] for c in dec.candidates if c["deployment"] not in tried), None)
+        if nxt is not None:
+            dec.burst = self._burst_record(ctx, False)
+            dec.reasons.append(f"local re-evaluation (local_first_burst): {dep_id} is B (admission wait reached the budget); trying {nxt}")
+            return "local", nxt
+        if not ctx["can_escalate"]:
+            dec.burst = self._burst_record(ctx, False)
+            return "none", None
+        reason = "local_hard_and_over_budget" if any(v["class"] == "H" for v in ctx["local"].values()) else "all_local_over_budget"
+        try:
+            self._burst_escalate(dec, ctx["req"], ctx["alias"], ctx["explicit"], ctx["cloud_deps"], ctx["request_fields"],
+                                 ctx["feasible"], ctx, reason, ctx["t0"])
+        except NoEligibleDeployment:
+            return "refuse", None
+        return "cloud", dec.chosen
 
     def _reasons(self, dec: Decision, chosen, n_eligible: int, n_excluded: int) -> list[str]:
         r = []
@@ -1143,7 +1668,73 @@ class Router:
             r.append("evidence level: UNCALIBRATED prior - run `modelsaar eval` to measure this deployment")
         return r
 
+    @staticmethod
+    def _role_vision_remedies(d: Deployment) -> list[str]:
+        """Per-deployment remedy for an image blocker on a guardrail, OCR or decision route: the eligibility
+        filter's remedy for an unsupported capability. An unknown vision value gets none, deliberately: the
+        filter's "unknown" remedy points at ``modelsaar probe``, which probes only generative deployments."""
+        return [unsupported_remedy("vision")] if d.cap("vision") == "unsupported" else []
+
+    def annotate(self, dec: Decision) -> Decision:
+        """Add the policy context an explanation needs, metadata only: the locality mode, and for every
+        deployment the decision names (candidates and exclusions) its locality and the value and evidence
+        kind (``registry.capability_evidence``) of each capability the request required. Every excluded
+        deployment gets an entry in ``exclusion_remedies``, empty when its exclusion carried no remedy.
+        Nothing from the request's content is read. Idempotent; called before a decision is recorded and
+        for the dry runs that are explained without being recorded."""
+        from ..registry import capability_evidence
+        from .eligibility import required_capabilities
+
+        dec.locality_mode = self.cfg.security.locality_mode
+        needed = required_capabilities(dec.requirements)
+        ids = [c.get("deployment") for c in dec.candidates if isinstance(c, dict)] + list(dec.exclusions)
+        for dep_id in ids:
+            if not isinstance(dep_id, str) or dep_id in dec.deployment_facts:
+                continue
+            d = self.registry.get(dep_id)
+            if d is None:
+                dec.deployment_facts[dep_id] = {"locality": "not recorded", "capabilities": {}}
+                continue
+            caps = {}
+            for key in needed:
+                cv = d.capabilities.get(key)
+                caps[key] = {"value": cv.value, "evidence": capability_evidence(cv)} if cv else {"value": "unknown", "evidence": "unknown"}
+            dec.deployment_facts[dep_id] = {"locality": d.locality, "capabilities": caps}
+        for dep_id in dec.exclusions:
+            dec.exclusion_remedies.setdefault(dep_id, [])
+        return dec
+
+    # Burst ledger settlement (WO 4.4). The dispatch path calls burst_settle with the reported usage, or
+    # burst_release when provably nothing was sent; any other end leaves the reservation standing (_record).
+    def _burst_entry(self, dec: Decision, res: Reservation) -> dict[str, Any]:
+        return ((dec.burst.get("cloud") or {}).get(res.deployment) or {}).setdefault("reservation", {})
+
+    def burst_settle(self, dec: Decision, usage: Any) -> None:
+        res: Reservation | None = getattr(dec, "_burst_reservation", None)
+        if res is None or res.state != "reserved" or self.burst_ledger is None:
+            return
+        entry = self._burst_entry(dec, res)
+        tokens = usage_tokens(usage)
+        if tokens is None:
+            self.burst_ledger.stand(res)
+            entry.update(state="stood", note="usage missing; the reservation stands as spent")
+            return
+        actual = cost_micros(res.detail["price"], *tokens)
+        self.burst_ledger.reconcile(res, actual)
+        entry.update(state="reconciled", usage={"prompt_tokens": tokens[0], "completion_tokens": tokens[1]}, reconciled_cost=units(actual))
+
+    def burst_release(self, dec: Decision, why: str) -> None:
+        res: Reservation | None = getattr(dec, "_burst_reservation", None)
+        if res is None or res.state != "reserved" or self.burst_ledger is None:
+            return
+        self.burst_ledger.release(res)
+        self._burst_entry(dec, res).update(state="released", note=why)
+
     def _record(self, dec: Decision) -> None:
+        res: Reservation | None = getattr(dec, "_burst_reservation", None)
+        if res is not None and res.state == "reserved":
+            self.burst_settle(dec, None)
+        self.annotate(dec)
         if dec.dry_run:
             return  # a dry run leaves no record
         if self.store and self.cfg.observability.decision_log:
@@ -1164,7 +1755,7 @@ class Router:
     # ------------------------------------------------------------------ #
     async def route_embeddings(self, body: dict[str, Any], caller_id: str) -> Decision:
         t0 = time.monotonic()
-        dec = Decision(config_hash=self.cfg.config_hash, registry_version=self.registry.version, endpoint="embeddings")
+        dec = Decision(config_hash=self.cfg.config_hash, registry_version=self.registry.version, endpoint="embeddings", caller=recorded_caller(caller_id))
         dec.requested_model = str(body.get("model", ""))
         req = Requirements(role="embedding")
         contract = next((c for c in self.cfg.embeddings if c.alias == dec.requested_model), None)
@@ -1177,6 +1768,7 @@ class Router:
                     candidates.append(d)
                 else:
                     dec.exclusions[did] = ["deployment not discovered"]
+                    dec.exclusion_remedies[did] = [EMBED_CONTRACT_REMEDY]
         else:
             _, explicit = self.resolve_model(dec.requested_model)
             if explicit:
@@ -1188,7 +1780,7 @@ class Router:
                 f"embedding contract {contract.alias!r} references deployments that are not discovered; "
                 "fallback to a different model is refused"
             )
-            dec.remedies.append("restore the contract's model or run an explicit re-indexing migration")
+            dec.remedies.append(EMBED_CONTRACT_REMEDY)
             dec.overhead_ms = (time.monotonic() - t0) * 1000
             self._record(dec)
             raise NoEligibleDeployment(dec)
@@ -1200,6 +1792,7 @@ class Router:
             raise NoEligibleDeployment(dec)
         res = filter_deployments(candidates, req, self.cfg.security, feasibility=self.admission.feasibility)
         dec.exclusions.update(res.blockers_summary())
+        dec.exclusion_remedies.update({e.deployment_id: list(e.remedies) for e in res.exclusions})
         if contract and contract.dimensions:
             keep = []
             for d in res.eligible:
@@ -1207,6 +1800,7 @@ class Router:
                     dec.exclusions[d.id] = [
                         f"embedding dimensions {d.embedding_dimensions} differ from contract {contract.dimensions}"
                     ]
+                    dec.exclusion_remedies[d.id] = [EMBED_CONTRACT_REMEDY]
                 else:
                     keep.append(d)
             res.eligible = keep
@@ -1220,18 +1814,16 @@ class Router:
                 why = self._embedding_identity_blocker(contract, d, expected)
                 if why:
                     dec.exclusions[d.id] = [why]
+                    dec.exclusion_remedies[d.id] = [EMBED_IDENTITY_REMEDY]
                     if "re-index" not in " ".join(dec.remedies):
-                        dec.remedies.append(
-                            "members of an embeddings alias must be one verified identity (shared digest or a declared "
-                            "backends[].models[].identity); after changing the model, re-index and set embeddings[].identity"
-                        )
+                        dec.remedies.append(EMBED_IDENTITY_REMEDY)
                 else:
                     keep.append(d)
             res.eligible = keep
         if not res.eligible:
             dec.outcome = "no_eligible"
             dec.reasons.append("no deployment satisfies the embedding contract; fallback to an incompatible model is refused")
-            dec.remedies.append("restore the contract's model or run an explicit re-indexing migration")
+            dec.remedies.append(EMBED_CONTRACT_REMEDY)
             dec.overhead_ms = (time.monotonic() - t0) * 1000
             self._record(dec)
             raise NoEligibleDeployment(dec)
@@ -1248,14 +1840,14 @@ class Router:
         return dec
 
     # ------------------------------------------------------------------ #
-    def route_role(self, role: str, endpoint: str, requested: str, chat_body: dict[str, Any], needs_vision: bool, signal: str) -> Decision:
+    def route_role(self, role: str, endpoint: str, requested: str, chat_body: dict[str, Any], needs_vision: bool, signal: str, caller_id: str = "") -> Decision:
         """Choose a special-purpose deployment (``guardrail`` / ``ocr``) for a pipeline endpoint: an explicit
         deployment id with that role, or ``auto`` -> every deployment of the role that passes the hard
         filters (enabled, healthy, locality, memory feasibility, effective context for ``chat_body``, vision
         when images are sent), resident first, then by id. Chat aliases are not valid here and a chat
         deployment is never substituted: role mismatch is a hard exclusion."""
         t0 = time.monotonic()
-        dec = Decision(config_hash=self.cfg.config_hash, registry_version=self.registry.version, endpoint=endpoint)
+        dec = Decision(config_hash=self.cfg.config_hash, registry_version=self.registry.version, endpoint=endpoint, caller=recorded_caller(caller_id))
         dec.requested_model = requested
         req = Requirements(role=role, needs_vision=needs_vision)
         req.tokens = estimate_chat_tokens(chat_body, self.cfg.routing.token_estimate, False)
@@ -1298,8 +1890,10 @@ class Router:
                     keep.append(d)
                 else:
                     dec.exclusions[d.id] = [f"request carries an image; capability vision is {d.cap('vision')} for this deployment"]
+                    dec.exclusion_remedies[d.id] = self._role_vision_remedies(d)
             res.eligible = keep
         dec.exclusions.update(res.blockers_summary())
+        dec.exclusion_remedies.update({e.deployment_id: list(e.remedies) for e in res.exclusions})
         dec.remedies.extend(sorted({r for e in res.exclusions for r in e.remedies}))
         dec.requirements = req.as_dict()
         if not res.eligible:
@@ -1324,7 +1918,7 @@ class Router:
         resident ones first, then by id. No quality scoring applies: decision models are not measured by
         the evaluation harness, so the choice is deterministic and fully explained in the record."""
         t0 = time.monotonic()
-        dec = Decision(config_hash=self.cfg.config_hash, registry_version=self.registry.version, endpoint="decisions")
+        dec = Decision(config_hash=self.cfg.config_hash, registry_version=self.registry.version, endpoint="decisions", caller=recorded_caller(caller_id))
         dec.requested_model = str(body.get("model", ""))
         req = Requirements(role="decision", needs_vision=needs_vision)
         nq = len(body.get("questions") or {}) if isinstance(body.get("questions"), dict) else 0
@@ -1362,8 +1956,10 @@ class Router:
                     keep.append(d)
                 else:
                     dec.exclusions[d.id] = [f"request carries images; capability vision is {d.cap('vision')} for this decision model"]
+                    dec.exclusion_remedies[d.id] = self._role_vision_remedies(d)
             res.eligible = keep
         dec.exclusions.update(res.blockers_summary())
+        dec.exclusion_remedies.update({e.deployment_id: list(e.remedies) for e in res.exclusions})
         dec.remedies.extend(sorted({r for e in res.exclusions for r in e.remedies}))
         dec.requirements = req.as_dict()
         if not res.eligible:

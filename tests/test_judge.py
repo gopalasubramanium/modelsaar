@@ -80,13 +80,25 @@ def test_unreliable_or_self_judging_runs_say_so(jfake):
         g.gw.stop()
 
 
-def test_the_evaluation_harness_and_scorer_are_not_modified():
-    """The judge is an addition next to the reviewed evaluator, not a change to it: both files are
-    byte-identical to main 6e3c2ea1 (their sha256 at that commit)."""
+def test_the_judge_leaves_scoring_unchanged_and_the_harness_is_the_reviewed_wo_2_9_version():
+    """The judge is an addition next to the reviewed evaluator, not a change to it: scoring.py is
+    byte-identical to main 6e3c2ea1 (its sha256 at that commit), so the scoring rules are unchanged.
+    harness.py is pinned to its reviewed WO 2.9 version: the approved two-turn evaluation path for tool
+    follow-up tasks (WO 2.3), value-free scorer details for suite 2 vision (WO 2.4) and long_context tasks,
+    the long_context budget table in report conditions (WO 2.5), and value-free outcome details on every
+    evaluator path, including resumed records and withheld upstream error text (WO 2.5a), and the in-memory
+    ``abstained`` flag on research records, false on a resumed record that lacks a boolean one, with the aggregate
+    ``research_outcomes`` counts (WO 2.6), and the ``statistics`` block from ``stats.py`` beside the unchanged
+    existing numbers (WO 2.7), and the calibration-selected strongest single-model baseline with paired
+    comparisons, the no-test-tuning record and the simulated config SHA-256 (WO 2.8), and the ``--suite``
+    loader with per-file suite hashes and the Markdown/HTML report writers (WO 2.9), and the fixture routing
+    evidence of simulated runs (``evidence_latency_ms``, ``simulated_evidence_latency_ms``; the 1.3.0 release fix
+    for routes that drifted with measured wall-clock latency on a busy runner). Any other
+    change to either file must update this exact full-file hash under review."""
     root = Path(ev.__file__).parent
     want = {
         "scoring.py": "a06604e8236096899d6d45e164427592aa31d07737f51de8da7ae8d7ce000073",
-        "harness.py": "eca0a0f01a8807a4b55e9d2dc8a4a4be40624ab0b7c94a208c591f39a41b47d2",
+        "harness.py": "ed321fc1f6da378352198ed3b973fee8709e918a4dc29ef02cf84d473ad60637",
     }
     for name, sha in want.items():
         assert hashlib.sha256((root / name).read_bytes()).hexdigest() == sha, name

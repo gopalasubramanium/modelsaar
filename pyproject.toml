@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "modelsaar"
-version = "1.2.0"
+version = "1.3.0"
 description = "ModelSaar - intelligent routing for local AI models. One OpenAI-compatible endpoint that picks the most suitable local deployment per request."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -37,6 +37,10 @@ dependencies = [
 ocr-layout = ["pillow>=10"]
 layout-onnx = ["pillow>=10", "numpy>=1.24", "onnxruntime>=1.17", "onnx>=1.16"]
 video-frames = ["av>=14", "pillow>=10"]
+# Only for burst.pii_redaction: engine (redaction of text sent to a cloud deployment; ADR-002, WO 4.5).
+pii = ["presidio-analyzer>=2.2"]
+# Only for the optional tray companion `modelsaar-tray` (docs/tray.md, WO 5.5). Never imported by the core.
+tray = ["pystray>=0.19,<1", "pillow>=10"]
 dev = [
   "av>=14",
   "pillow>=10",
@@ -48,6 +52,7 @@ dev = [
 
 [project.scripts]
 modelsaar = "modelsaar.cli:main"
+modelsaar-tray = "modelsaar.tray:main"
 
 [project.urls]
 Homepage = "https://modelsaar.com"

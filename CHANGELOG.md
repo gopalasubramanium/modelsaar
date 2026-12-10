@@ -1,5 +1,48 @@
 # Changelog
 
+## 1.3.0
+
+Additions only; a 1.2 configuration runs unchanged and every new behaviour is off or opt-in unless stated.
+[Release notes](docs/releases/v1.3.0.md). Fixture tests cover every item (1,890 passed, 33 skipped, 0 failed on
+the release-preparation commit `f24a004`; 1,902 passed, 33 skipped, 0 failed on the final pull-request head after
+portability and reproducibility fixes).
+
+Live check of the release candidate (owner-reported): Before release, the Phase 1–5 candidate at commit `1121d39` (its version string still read 1.2.0) ran side by side with production on a GX10 with Ollama. Owner-reported results, with no raw record in this repository: text chat, streaming, the Responses and Anthropic Messages APIs, a tool round trip and embeddings worked, and arithmetic questions through Open WebUI and Odysseus were answered correctly. Not passed or not shown: Hermes did not complete provider selection; a web-research request from Odysseus timed out; video frame sampling returned no answer; the audio input was a generated tone, which does not test transcription; low output-token budgets left Responses answers incomplete or empty; a strict JSON-schema request was refused as unsupported. This was not a run of the exact `v1.3.0` tag or of the release-preparation commit `f24a004`, and live results for the other 1.3.0 features (audit export of real history, the tray, cloud burst, `keep_alive_s`, the cold-load penalty and the new client setups) are not recorded: NOT RUN.
+
+* **Audit export.** `modelsaar audit export --from DATE --to DATE` writes a date range of decision records as
+  JSON or CSV through a fixed allow-list projection (never prompt, completion, tool or reasoning content), with
+  a SHA-256 hash chain and a manifest; `modelsaar audit verify` detects edited, deleted, inserted, reordered or
+  truncated records. Also `GET /admin/audit/export` (admin key). [docs](docs/audit-export.md)
+* **Optional tray companion** (`pip install 'modelsaar[tray]'`, command `modelsaar-tray`): gateway health from
+  `/admin/status` on loopback, a "why this model answered" feed built from sanitised decision metadata
+  (`GET /admin/decisions/feed`), and client app setup with a masked preview, explicit confirmation, a backup
+  and undo. The core never imports the tray dependencies. Running it on a real desktop: NOT RUN. [docs](docs/tray.md)
+* **Opt-in local-first cloud burst** (`security.locality_mode: local_first_burst`). `local_only` stays the
+  default. An allow-listed cloud deployment is considered only when every local candidate is ineligible or
+  cannot meet the request's remaining budget; tool follow-ups, continuations and pinned sessions never
+  escalate. Hard daily and monthly spend caps and a daily request cap (exhaustion returns `422
+  burst_cap_exhausted` with blockers and remedies), optional pre-dispatch PII redaction (`builtin`, or the
+  `pii` extra), and `escalated_to_cloud` in decision records. Fixture-only: a real cloud provider and the
+  Presidio engine are NOT RUN. [ADR-002](docs/decisions/ADR-002-local-first-burst.md) · [privacy](docs/privacy.md)
+* **Model residency.** Per-backend Ollama `keep_alive_s` on managed backends (sent through the native API after
+  an answer; a client's own `keep_alive` is still refused), a tunable `routing.cold_load_penalty` recorded per
+  candidate, and residency and memory in explanations. Real Ollama runs: NOT RUN. [routing](docs/routing.md) ·
+  [Ollama](docs/clients/ollama.md)
+* **Client setup.** `modelsaar client-config` gains `claude-code` (Anthropic Messages), `cursor` and `cline`,
+  and an updated OpenCode target; each has protocol tests. Real client sessions: NOT RUN.
+* **`modelsaar serve --trust-loopback`**: keyless requests from exactly `127.0.0.1` for one run, refused unless
+  the gateway binds `127.0.0.1`, `allow_lan` is false and no container is detected; admin endpoints still need
+  the admin key. [installation](docs/installation.md)
+* **Evaluation suite 2**: 360 synthetic tasks in six strata with calibration and test splits, seeded bootstrap
+  intervals, latency percentiles, a paired comparison against the strongest single model, and reproducible
+  Markdown and HTML reports (`modelsaar eval --suite suite2`). Simulated runs save fixture latencies as
+  routing evidence, so the same seed gives the same routes on any machine. Simulated runs only; live runs NOT RUN.
+  [docs](docs/evaluation-suite2.md)
+* Every outbound path honours `local_only`; explanations name blockers, remedies, pin reasons and locality
+  exclusions; the site's claims are checked against an evidence registry at build time.
+* Rolling back to 1.2.0: remove the new configuration keys first (`burst`, `backends[].keep_alive_s`, `deployments[].keep_alive_s`, `routing.cold_load_penalty`, `security.trust_loopback`), because 1.2.0 refuses unknown keys. The state
+  database gains a `burst_ledger` table when 1.3.0 opens it. A rollback has not been tested (NOT RUN).
+
 ## 1.2.0
 
 * Clients that can upload an MP4 can select a configured `auto-video-as-stills` alias to sample it

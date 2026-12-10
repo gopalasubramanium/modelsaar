@@ -127,6 +127,9 @@ class Deployment:
     # Never obtained by loading a model: it exists only if the model was resident when the runtime was asked.
     memory_observation: dict[str, Any] = field(default_factory=dict)
     intended_use_note: str = ""
+    # Operator keep_alive for chat on an Ollama runtime (WO 3.1): deployments[].keep_alive_s, else
+    # backends[].keep_alive_s, else None (nothing is sent). Not a fingerprint input.
+    keep_alive_s: int | None = None
     enabled: bool = True
     # Observed state
     configured: bool = False
@@ -281,6 +284,20 @@ class Registry:
 
     def snapshot(self) -> list[dict[str, Any]]:
         return [d.summary() for d in self._deployments.values()]
+
+
+def capability_evidence(cv: CapValue) -> str:
+    """The kind of evidence behind one capability value, for explanations. ``probe``, ``operator``,
+    ``catalogue`` and ``unknown`` are the kinds most values have. Two more are named rather than folded into
+    one of those, so that nothing is mislabelled: ``runtime claim`` (the runtime's own metadata, such as the
+    capabilities Ollama's /api/show lists) and ``adapter`` (what the gateway's path to that runtime can or
+    cannot carry, whatever the model can do)."""
+    prov = cv.provenance
+    if prov in ("probe", "operator", "adapter"):
+        return prov
+    if prov == "source_claim":
+        return "catalogue" if cv.note.startswith("catalogue") else "runtime claim"
+    return "unknown"
 
 
 def merge_capabilities(dep: Deployment, caps: dict[str, Tri], provenance: str, note: str = "") -> None:

@@ -97,8 +97,10 @@ async def run_doctor(cfg: Config | None, cfg_error: str | None, path: Path) -> D
         )
     elif port == "unknown":
         rep.add("warn", "network", f"could not establish whether port {cfg.server.port} is free ({port_why})", "check what holds the port, or change server.port")
-    if cfg.security.log_prompts:
-        rep.add("warn", "privacy", "security.log_prompts is enabled: raw prompts/responses will be logged", "disable unless debugging")
+    if cfg.security.log_prompts and not cfg.hosted_tools.enabled:
+        # log_prompts only adds hosted-tool call arguments and results to the hosted-tool audit (WO 5.4); it never
+        # puts prompt or completion text into decision records, logs or exports.
+        rep.add("warn", "privacy", "security.log_prompts is enabled but has no effect while hosted tools are disabled: it only adds hosted tool arguments and results to the hosted-tool audit", "disable unless debugging a hosted tool")
     if cfg.security.locality_mode == "allow_remote":
         rep.add("warn", "privacy", "locality_mode=allow_remote: remote/cloud-forwarded deployments are eligible")
     ht = cfg.hosted_tools
@@ -116,10 +118,14 @@ async def run_doctor(cfg: Config | None, cfg_error: str | None, path: Path) -> D
         if any(t.method == "POST" for t in ht.http):
             rep.add("warn", "hosted tools", "POST tools change state on the model's request: " + ", ".join(t.name for t in ht.http if t.method == "POST"), "allow them only for keys that should be able to do that")
         if cfg.security.log_prompts:
-            rep.add("warn", "privacy", "hosted tool arguments and results are written to the audit (security.log_prompts)")
+            rep.add("warn", "privacy", "hosted tool arguments and results are written to the audit (security.log_prompts)", "disable unless debugging a hosted tool")
 
     # Backends
     for b in cfg.backends:
+        if b.locality == "cloud":
+            # A cloud backend (local_first_burst, ADR-002) is contacted only by an escalated dispatch, never by a check.
+            rep.add("ok", f"backend:{b.id}", f"cloud backend at {b.base_url}: not contacted (reachable only through burst escalation)")
+            continue
         parts = urlsplit(b.base_url)
         host = parts.hostname or ""
         if _in_container() and host in ("127.0.0.1", "localhost"):
@@ -181,16 +187,24 @@ async def run_doctor(cfg: Config | None, cfg_error: str | None, path: Path) -> D
         rep.add("fail", "discovery", "no deployments discovered", "pull a model into your runtime (e.g. `ollama pull <model>`) or declare models in config")
     gen = [d for d in deps if d.role == "generative" and d.healthy and d.enabled]
     local_gen = [d for d in gen if d.locality == "local"]
-    if gen and not local_gen and cfg.security.locality_mode == "local_only":
+    burst = cfg.security.locality_mode == "local_first_burst"
+    if gen and not local_gen and cfg.security.local_only_routing:
         rep.add(
             "fail",
             "locality",
-            "all generative deployments are remote/cloud-forwarded; none is eligible under local_only",
-            "pull a local model, or set security.locality_mode: allow_remote deliberately",
+            "all generative deployments are remote or cloud; none is eligible for ordinary routing under local_first_burst "
+            "(a cloud deployment is used only when burst escalation applies)"
+            if burst else f"all generative deployments are remote/cloud-forwarded; none is eligible under {cfg.security.locality_mode}",
+            "pull a local model" if burst else "pull a local model, or set security.locality_mode: allow_remote deliberately",
         )
     for d in deps:
-        if d.locality == "remote" and cfg.security.locality_mode == "local_only":
-            rep.add("warn", f"deployment:{d.id}", "cloud/remote alias discovered; excluded under local_only", "")
+        if d.locality == "remote" and cfg.security.local_only_routing:
+            rep.add(
+                "warn", f"deployment:{d.id}",
+                "remote deployment discovered; excluded under local_first_burst, and an alias that includes it never escalates to cloud"
+                if burst else f"cloud/remote alias discovered; excluded under {cfg.security.locality_mode}",
+                "",
+            )
         if d.role == "generative":
             unknown = [k for k in ("tools", "vision", "json_schema") if d.cap(k) == "unknown"]
             if unknown:
@@ -275,8 +289,8 @@ async def run_doctor(cfg: Config | None, cfg_error: str | None, path: Path) -> D
         cd = router.registry.get(f"{cl.backend}/{cl.model}")
         if not cd:
             rep.add("fail", "classifier", f"configured classifier {cl.backend}/{cl.model} not discovered", "fix routing.classifier or disable it")
-        elif cd.locality != "local" and cfg.security.locality_mode == "local_only":
-            rep.add("fail", "classifier", "classifier deployment is remote under local_only", "choose a local classifier model")
+        elif cd.locality != "local" and cfg.security.local_only_routing:
+            rep.add("fail", "classifier", f"classifier deployment is {cd.locality} under {cfg.security.locality_mode}", "choose a local classifier model")
         elif cl.mode == "decision" and cd.role != "decision":
             rep.add("fail", "classifier", f"classifier mode 'decision' but {cd.id} has role {cd.role}", "point routing.classifier.model at a decision model (e.g. Ollama nimble/clef/laya) or use mode: chat")
         elif cl.mode == "chat" and cd.role != "generative":

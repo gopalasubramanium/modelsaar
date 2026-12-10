@@ -16,7 +16,17 @@ from pathlib import Path
 from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    StrictFloat,
+    StrictInt,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 
 from . import CONFIG_VERSION
 
@@ -55,11 +65,48 @@ class ServerConfig(StrictModel):
         return v
 
 
+# Files a container runtime places in the container's root: Docker (/.dockerenv) and Podman (/run/.containerenv).
+CONTAINER_FILES: tuple[str, ...] = ("/.dockerenv", "/run/.containerenv")
+
+
+def container_signals() -> list[str]:
+    """The container markers present for this process, by name (no values). No single signal is reliable
+    everywhere, so any one of these counts:
+
+    * ``MODELSAAR_IN_CONTAINER=1`` — set by this project's Dockerfile
+    * ``/.dockerenv`` — created by Docker Engine
+    * ``/run/.containerenv`` — created by Podman and Buildah
+    * ``KUBERNETES_SERVICE_HOST`` — set by the kubelet in every Kubernetes pod (whose containers share loopback)
+    * a non-empty ``container`` variable — set by systemd-nspawn, LXC and Podman, when it is inherited
+
+    A runtime that sets none of these is not detected. A marker that is present without a container only
+    refuses ``security.trust_loopback``, with its remedy."""
+    found = []
+    if os.environ.get("MODELSAAR_IN_CONTAINER") == "1":
+        found.append("MODELSAAR_IN_CONTAINER=1")
+    found += [f for f in CONTAINER_FILES if Path(f).exists()]
+    if os.environ.get("KUBERNETES_SERVICE_HOST"):
+        found.append("KUBERNETES_SERVICE_HOST")
+    if os.environ.get("container"):
+        found.append("the container environment variable")
+    return found
+
+
 class SecurityConfig(StrictModel):
     # LAN exposure is opt-in and must be paired with a non-loopback bind.
     allow_lan: bool = False
+    # Opt-in for a single-user desktop: API requests from the TCP peer 127.0.0.1 that carry no credential are
+    # served as the one shared caller "loopback-trusted" (security.loopback_trusted); a wrong key is still
+    # refused. Refused unless server.host is exactly 127.0.0.1, allow_lan is false and no container marker is
+    # present (Config._check). The admin key is always required. `modelsaar serve --trust-loopback` sets it for
+    # one run without writing the file.
+    trust_loopback: bool = False
     # local_only: only deployments with locality=local are eligible.
-    locality_mode: Literal["local_only", "allow_remote"] = "local_only"
+    # local_first_burst (opt-in, ADR-002): ordinary routing exactly as under local_only (see local_only_routing);
+    # `locality: cloud` deployments are reached only through the escalation predicate (WO 4.3). The spend caps
+    # (WO 4.4) and redaction (WO 4.5) are implemented; host confinement and the dispatch credential are WO 4.6.
+    # Not production-usable until the WO 4.6 gates pass.
+    locality_mode: Literal["local_only", "allow_remote", "local_first_burst"] = "local_only"
     # Backends may only be contacted at these hosts (exact host or host:port).
     # Populated from backend base_urls at load time; extra entries allowed.
     allowed_backend_hosts: tuple[str, ...] = ()
@@ -68,6 +115,13 @@ class SecurityConfig(StrictModel):
     # Never log prompts/responses/tool args/reasoning by default.
     log_prompts: bool = False
     telemetry_opt_in: bool = False
+
+    @property
+    def local_only_routing(self) -> bool:
+        """True when ordinary routing, discovery and health checks may use only `locality: local` deployments:
+        under `local_only`, and under `local_first_burst`, whose remote deployments stay excluded as under
+        `local_only` and whose cloud deployments are never ranked with local ones (ADR-002 section 1)."""
+        return self.locality_mode in ("local_only", "local_first_burst")
 
 
 # --------------------------------------------------------------------------- #
@@ -104,6 +158,9 @@ class ResourcePool(StrictModel):
     memory_evidence: Literal["observed", "estimate"] = "observed"
 
 
+KEEP_ALIVE_MAX_S = 7 * 24 * 3600  # 604800: the largest keep_alive_s the gateway accepts (7 days)
+# WO 3.2: the largest routing.cold_load_penalty (ms), 10 minutes - the same ceiling as routing.load.min_gain_ms.
+COLD_LOAD_PENALTY_MAX_MS = 600_000
 _PULL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,180}:[A-Za-z0-9][A-Za-z0-9._-]{0,60}")
 
 
@@ -204,7 +261,9 @@ class BackendConfig(StrictModel):
     api_key: str | None = None
     # Declared execution locality. "local" is a trust declaration that is
     # cross-checked where the adapter has evidence (e.g. Ollama remote_model).
-    locality: Literal["local", "remote"] = "local"
+    # "cloud" (ADR-002) marks a third-party provider's backend; it is accepted only under
+    # security.locality_mode: local_first_burst, on a host of the burst allow-list.
+    locality: Literal["local", "remote", "cloud"] = "local"
     resource_pool: str | None = None
     discover: bool = True
     # Models to register when discovery is unavailable or incomplete.
@@ -233,6 +292,14 @@ class BackendConfig(StrictModel):
     # documented chat-style embeddings request (POST /v1/embeddings with `messages`); "auto" uses it when
     # the server is detected as vLLM; "none" refuses media items for this backend.
     multimodal_embeddings: Literal["auto", "vllm_chat", "none"] = "auto"
+    # Ollama with lifecycle.managed: true only (WO 3.1). Seconds the runtime keeps a generative model loaded
+    # after a chat call through the gateway, from 1 to 604800 (7 days). Applied by a prompt-less native
+    # POST /api/generate after the answer, because the OpenAI-compatible endpoint does not document keep_alive
+    # (docs/clients/ollama.md); that call can load a model, so it is a managed lifecycle operation, refreshed
+    # only for a model observed resident and within admission (skipped otherwise).
+    # Whole seconds only (a bool or a string such as "5m" is refused). Omitted: nothing is sent and the runtime's
+    # own default applies. deployments[].keep_alive_s overrides it.
+    keep_alive_s: StrictInt | None = Field(default=None, ge=1, le=KEEP_ALIVE_MAX_S)
 
     @field_validator("base_url")
     @classmethod
@@ -240,6 +307,17 @@ class BackendConfig(StrictModel):
         if not (v.startswith("http://") or v.startswith("https://")):
             raise ValueError("base_url must start with http:// or https://")
         return v.rstrip("/")
+
+    @model_validator(mode="after")
+    def _keep_alive_backend(self) -> BackendConfig:
+        if self.keep_alive_s is not None and self.type != "ollama":
+            raise ValueError(f"backend {self.id}: keep_alive_s is supported only on type: ollama backends, not {self.type}")
+        if self.keep_alive_s is not None and not self.lifecycle.managed:
+            raise ValueError(
+                f"backend {self.id}: keep_alive_s needs lifecycle.managed: true (the keep_alive call can load a model, "
+                "and the gateway loads models only on managed backends)"
+            )
+        return self
 
 
 class Capabilities(StrictModel):
@@ -291,6 +369,8 @@ class DeploymentOverride(StrictModel):
     memory_gb_estimate: float | None = None
     quality_prior: dict[str, float] | None = None  # task -> 0..1, labelled "operator"
     intended_use_note: str | None = None
+    # Managed Ollama backends only (WO 3.1): overrides backends[].keep_alive_s for this deployment, 1 to 604800 s.
+    keep_alive_s: StrictInt | None = Field(default=None, ge=1, le=KEEP_ALIVE_MAX_S)
 
 
 # --------------------------------------------------------------------------- #
@@ -431,6 +511,12 @@ class RoutingConfig(StrictModel):
     profiles: RoutingProfiles = RoutingProfiles()
     # Penalty subtracted from a non-resident deployment's score (hysteresis).
     switching_penalty: float = 0.08
+    # WO 3.2. Milliseconds added to a non-resident candidate's estimated model load before its residency cost
+    # is computed (resident candidates are unaffected). 0 (default) keeps ranking exactly as before; larger
+    # values favour models that are already loaded. 0 to 600000 (10 minutes); negative values, booleans and
+    # strings are refused. It changes ranking only: hard filters, pinned sessions, tool round trips and
+    # continuations are never moved by it, and the time-to-answer estimates stay estimates of time.
+    cold_load_penalty: StrictInt | StrictFloat = Field(default=0, ge=0, le=COLD_LOAD_PENALTY_MAX_MS)
     classifier: ClassifierConfig = ClassifierConfig()
     token_estimate: TokenEstimateConfig = TokenEstimateConfig()
     # Allow one bounded failover before response commitment on connection errors.
@@ -883,8 +969,10 @@ class McpTool(StrictModel):
 class ToolAccess(StrictModel):
     """Which catalogue tools one API key may use. ``caller`` is the key's full identity: the SHA-256 of
     the key, 64 hex characters (`modelsaar tools callers` prints it), so no key appears in the config.
-    Authorization compares the whole digest. The 12-character caller id shown in decision records and
-    in the audit is a display prefix of it and is never used to authorize anything."""
+    Authorization compares the whole digest. The 12-character audit id shown in the hosted-tool call audit is
+    a display prefix of it and is never used to authorize anything. Decision records carry no keyed caller id:
+    their only caller field is ``"loopback-trusted"``, on keyless requests served under
+    ``security.trust_loopback``."""
 
     caller: str
     tools: tuple[str, ...]
@@ -894,7 +982,7 @@ class ToolAccess(StrictModel):
         if not re.fullmatch(r"[0-9a-f]{64}", self.caller):
             raise ValueError(
                 "hosted_tools.access[].caller must be the full SHA-256 of the API key (64 lower-case hex characters; "
-                "`modelsaar tools callers` prints it). The 12-character caller id of decision records is a display prefix and is not accepted"
+                "`modelsaar tools callers` prints it). The 12-character audit id of the hosted-tool call audit is a display prefix and is not accepted"
             )
         return self
 
@@ -957,6 +1045,145 @@ class HostedToolsConfig(StrictModel):
         return frozenset((*self.default_tools, *own))
 
 
+# --------------------------------------------------------------------------- #
+# Opt-in cloud burst (ADR-002, WO 4.2): configuration and load-time validation only. Nothing here routes to
+# or contacts a cloud deployment; the escalation predicate, caps ledger, redaction and dispatch are WO 4.3-4.6.
+# --------------------------------------------------------------------------- #
+# Keys that would carry a secret inline. A burst credential is a reference (an environment-variable name or a
+# file path), read at dispatch; a value under one of these keys is refused, and the message never repeats it.
+_INLINE_SECRET_KEYS = frozenset({"api_key", "key", "secret", "token", "password", "authorization", "value"})
+_PROVIDER_NAME = re.compile(r"[a-z][a-z0-9_-]{0,39}")
+_BURST_HOST = re.compile(r"(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.-]+)(:[0-9]{1,5})?")
+
+
+def _refuse_inline_secret(where: str, data: Any) -> None:
+    if isinstance(data, dict):
+        found = sorted(str(k) for k in data if str(k).lower() in _INLINE_SECRET_KEYS)
+        if found:
+            raise ValueError(
+                f"{where}: blocker: an inline secret is not accepted (key {', '.join(found)}; the value is not shown); "
+                "remedy: remove it and give credential: {env: VARIABLE_NAME} or credential: {file: /path/to/key-file}, "
+                "read at dispatch"
+            )
+
+
+class BurstCredential(StrictModel):
+    """Where a provider's API key is read at dispatch: exactly one of an environment-variable name or a file
+    path. Never the key itself."""
+
+    env: str | None = None
+    file: str | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _no_inline(cls, data: Any) -> Any:
+        _refuse_inline_secret("burst.providers[].credential", data)
+        return data
+
+    @model_validator(mode="after")
+    def _one_reference(self) -> BurstCredential:
+        if (self.env is None) == (self.file is None):
+            raise ValueError(
+                "burst.providers[].credential: blocker: give exactly one of env or file; "
+                "remedy: credential: {env: VARIABLE_NAME} or credential: {file: /path/to/key-file}"
+            )
+        if self.env is not None and not _ENV_NAME.fullmatch(self.env):
+            raise ValueError(
+                "burst.providers[].credential.env: blocker: not an environment-variable name (letters, digits and _, "
+                "not starting with a digit; the value is not shown); remedy: name the variable that holds the key, "
+                "never the key itself"
+            )
+        if self.file is not None and (not self.file.strip() or "\n" in self.file):
+            raise ValueError("burst.providers[].credential.file: blocker: not a file path; remedy: give the path of the key file")
+        return self
+
+
+class BurstProvider(StrictModel):
+    """An allow-listed cloud provider: its name, the hosts a `locality: cloud` backend of it may use (exact host
+    or host:port), and its credential reference."""
+
+    name: str
+    hosts: tuple[str, ...] = Field(min_length=1)
+    credential: BurstCredential
+
+    @model_validator(mode="before")
+    @classmethod
+    def _no_inline(cls, data: Any) -> Any:
+        _refuse_inline_secret("burst.providers[]", data)
+        return data
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, v: str) -> str:
+        if not _PROVIDER_NAME.fullmatch(v):
+            raise ValueError("provider name must be a lower-case letter, then lower-case letters, digits, _ or -; at most 40")
+        return v
+
+    @field_validator("hosts")
+    @classmethod
+    def _hosts(cls, v: tuple[str, ...]) -> tuple[str, ...]:
+        out = []
+        for h in v:
+            if not _BURST_HOST.fullmatch(h):
+                raise ValueError(f"host {h!r} must be an exact host or host:port (no scheme, path, user or wildcard)")
+            out.append(h.lower())
+        return tuple(out)
+
+
+class BurstPrice(StrictModel):
+    """Declared price of one cloud deployment (backend + model), per million input and output tokens, in the one
+    currency unit the operator uses for every price and spend cap (no conversion)."""
+
+    backend: str
+    model: str
+    input_per_million: StrictFloat | StrictInt = Field(ge=0)
+    output_per_million: StrictFloat | StrictInt = Field(ge=0)
+
+
+class BurstConfig(StrictModel):
+    """The `burst:` section, used only with `security.locality_mode: local_first_burst` (ADR-002)."""
+
+    providers: tuple[BurstProvider, ...] = ()
+    prices: tuple[BurstPrice, ...] = ()
+    # Hard caps over all callers (UTC day and month), in the price table's currency unit; all three are
+    # required in burst mode. Enforced by WO 4.4.
+    daily_spend_cap: StrictFloat | StrictInt | None = Field(default=None, gt=0)
+    monthly_spend_cap: StrictFloat | StrictInt | None = Field(default=None, gt=0)
+    daily_request_cap: StrictInt | None = Field(default=None, gt=0)
+    # Redaction of text sent to a cloud deployment only (WO 4.5). `engine` needs the optional `pii` extra.
+    pii_redaction: Literal["off", "builtin", "engine"] = "off"
+    require_redaction: bool = False
+
+    @model_validator(mode="before")
+    @classmethod
+    def _no_inline(cls, data: Any) -> Any:
+        _refuse_inline_secret("burst", data)
+        return data
+
+    @model_validator(mode="after")
+    def _check(self) -> BurstConfig:
+        names = [p.name for p in self.providers]
+        if len(set(names)) != len(names):
+            raise ValueError("burst.providers: blocker: a provider name is listed more than once; remedy: give each provider once")
+        hosts = [h for p in self.providers for h in p.hosts]
+        if len(set(hosts)) != len(hosts):
+            raise ValueError("burst.providers: blocker: a host is listed more than once; remedy: list each host under one provider only")
+        keys = [(p.backend, p.model) for p in self.prices]
+        if len(set(keys)) != len(keys):
+            raise ValueError("burst.prices: blocker: a deployment has more than one price entry; remedy: keep one entry per backend and model")
+        return self
+
+    def provider_for(self, base_url: str) -> BurstProvider | None:
+        """The provider whose allow-listed hosts contain this URL's host (exact host, or host:port with the
+        scheme's default port made explicit), or None."""
+        host, hostport = _hostport(base_url)
+        for p in self.providers:
+            for h in p.hosts:
+                if h in (host, hostport, f"[{host}]"):
+                    return p
+        return None
+
+
 class Config(StrictModel):
     version: int = CONFIG_VERSION
     server: ServerConfig = ServerConfig()
@@ -983,6 +1210,9 @@ class Config(StrictModel):
     learning: LearningConfig = LearningConfig()
     protocols: ProtocolsConfig = ProtocolsConfig()
     hosted_tools: HostedToolsConfig = HostedToolsConfig()
+    # Opt-in cloud burst (ADR-002). Absent unless configured, and then left out of every dump, so a
+    # configuration without it serialises exactly as before WO 4.2.
+    burst: BurstConfig | None = None
 
     # Set by the loader; not part of the file.
     config_path: str | None = Field(default=None, exclude=True)
@@ -1010,18 +1240,132 @@ class Config(StrictModel):
         for b in self.backends:
             if b.resource_pool and b.resource_pool not in pools:
                 raise ValueError(f"backend {b.id} references unknown resource_pool {b.resource_pool}")
+        backend_cfgs = {b.id: b for b in self.backends}
+        for o in self.deployments:
+            if o.keep_alive_s is None:
+                continue
+            b = backend_cfgs.get(o.backend)
+            if b is None or b.type != "ollama":
+                raise ValueError(
+                    f"deployments[{o.backend}/{o.model}]: keep_alive_s needs a configured type: ollama backend "
+                    f"(backend {o.backend!r} is {b.type if b is not None else 'not configured'})"
+                )
+            if not b.lifecycle.managed:
+                raise ValueError(
+                    f"deployments[{o.backend}/{o.model}]: keep_alive_s needs lifecycle.managed: true on backend {o.backend!r} "
+                    "(the keep_alive call can load a model, and the gateway loads models only on managed backends)"
+                )
+        if self.security.trust_loopback:
+            # Checked before the LAN rule so that each refusal names trust_loopback as the blocker.
+            if self.server.host != "127.0.0.1":
+                raise ValueError(
+                    f"security.trust_loopback requires server.host to be exactly 127.0.0.1, not {self.server.host!r} "
+                    "(localhost and ::1 are refused too: only the IPv4 loopback peer 127.0.0.1 is trusted); "
+                    "set server.host: 127.0.0.1 or turn trust_loopback off"
+                )
+            if self.security.allow_lan:
+                raise ValueError(
+                    "security.trust_loopback cannot be combined with security.allow_lan: true; "
+                    "set security.allow_lan: false or turn trust_loopback off"
+                )
+            signals = container_signals()
+            if signals:
+                raise ValueError(
+                    f"security.trust_loopback is refused inside a container (found: {', '.join(signals)}): processes that "
+                    "share the container's network can reach it as 127.0.0.1; turn trust_loopback off and use the API key"
+                )
         if self.security.allow_lan is False and self.server.host not in ("127.0.0.1", "localhost", "::1"):
             raise ValueError(
                 "server.host is not loopback but security.allow_lan is false; "
                 "set security.allow_lan: true explicitly to expose the gateway on the LAN"
             )
+        if self.security.local_only_routing and self.hosted_tools.enabled:
+            import ipaddress
+
+            for t in self.hosted_tools.http:
+                host, hostport = _hostport(t.url)
+                try:
+                    local = ipaddress.ip_address(host).is_loopback
+                except ValueError:
+                    local = host == "localhost"
+                if not local:
+                    raise ValueError(
+                        f"hosted_tools.http[{t.name}]: {hostport} is not a loopback address; under security.locality_mode={self.security.locality_mode} "
+                        "tool calls stay on this host (set security.locality_mode: allow_remote only if remote tool calls are acceptable)"
+                    )
         for a in self.aliases:
             if not a.startswith("auto"):
                 raise ValueError(f"alias names must start with 'auto' (got {a!r})")
         cl = self.routing.classifier
         if cl.enabled and (not cl.backend or not cl.model):
             raise ValueError("routing.classifier.enabled requires backend and model")
+        self._check_burst()
         return self
+
+    def _check_burst(self) -> None:
+        """Load-time refusals for the opt-in cloud burst (ADR-002, WO 4.2). Each names its blocker and remedy."""
+        mode = self.security.locality_mode
+        cloud = [b for b in self.backends if b.locality == "cloud"]
+        if mode != "local_first_burst":
+            if cloud:
+                raise ValueError(
+                    f"backend {cloud[0].id}: blocker: locality: cloud is configured under security.locality_mode: {mode}, "
+                    "and a cloud backend may exist only in burst mode; remedy: remove the backend, or set "
+                    "security.locality_mode: local_first_burst with a burst: section (allow-list, credential "
+                    "reference and caps)"
+                )
+            if self.burst is not None:
+                raise ValueError(
+                    f"burst: blocker: a burst: section is configured under security.locality_mode: {mode}, where it "
+                    "would have no effect; remedy: remove it, or set security.locality_mode: local_first_burst"
+                )
+            return
+        b = self.burst
+        if b is None:
+            raise ValueError(
+                "security.locality_mode: local_first_burst: blocker: the burst: section is missing, so there are no "
+                "caps; remedy: add burst: with daily_spend_cap, monthly_spend_cap and daily_request_cap"
+            )
+        missing = [n for n in ("daily_spend_cap", "monthly_spend_cap", "daily_request_cap") if getattr(b, n) is None]
+        if missing:
+            raise ValueError(
+                f"burst: blocker: burst mode needs hard caps, and {', '.join(missing)} {'is' if len(missing) == 1 else 'are'} "
+                f"missing; remedy: set {', '.join(f'burst.{n}' for n in missing)} to a positive limit"
+            )
+        for c in cloud:
+            if c.api_key is not None:
+                raise ValueError(
+                    f"backend {c.id}: blocker: an inline secret (api_key) is not accepted on a cloud backend (the value "
+                    "is not shown); remedy: remove api_key and give the provider's credential in "
+                    "burst.providers[].credential as {env: VARIABLE_NAME} or {file: /path/to/key-file}"
+                )
+            if c.api_key_env is not None:
+                raise ValueError(
+                    f"backend {c.id}: blocker: a cloud backend takes its credential from its burst provider, not from "
+                    "api_key_env; remedy: remove api_key_env and set burst.providers[].credential: {env: "
+                    "VARIABLE_NAME}"
+                )
+            if b.provider_for(c.base_url) is None:
+                host, hostport = _hostport(c.base_url)
+                raise ValueError(
+                    f"backend {c.id}: blocker: cloud host {hostport} is not on the burst allow-list; remedy: add "
+                    f"{host} or {hostport} to the hosts of its provider in burst.providers, or remove the backend"
+                )
+        cloud_ids = {c.id for c in cloud}
+        for pr in b.prices:
+            if pr.backend not in cloud_ids:
+                raise ValueError(
+                    f"burst.prices[{pr.backend}/{pr.model}]: blocker: backend {pr.backend!r} is not a configured "
+                    "locality: cloud backend; remedy: price only deployments of cloud backends"
+                )
+
+    @model_serializer(mode="wrap")
+    def _omit_absent_burst(self, handler: SerializerFunctionWrapHandler) -> Any:
+        # A configuration without `burst:` dumps exactly as before WO 4.2 (golden test against the Phase 3 tip).
+        data = handler(self)
+        if self.burst is None and isinstance(data, dict):
+            data.pop("burst", None)
+        return data
 
     # Resolve a path relative to the config directory.
     def resolve(self, p: str) -> Path:
@@ -1056,6 +1400,33 @@ def load_config(path: Path | None = None) -> Config:
 
     h = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
     return cfg.model_copy(update={"config_path": str(path), "config_hash": h})
+
+
+def with_trust_loopback(cfg: Config) -> Config:
+    """``cfg`` with ``security.trust_loopback`` on, for one run (``modelsaar serve --trust-loopback``). The whole
+    configuration is validated again (``model_copy`` would skip the validators, and with them the refusals);
+    ``config_path`` and ``config_hash`` stay those of the file, which is not written."""
+    data = cfg.model_dump(mode="json", exclude={"config_path", "config_hash"})
+    data["security"]["trust_loopback"] = True
+    return Config.model_validate(data).model_copy(update={"config_path": cfg.config_path, "config_hash": cfg.config_hash})
+
+
+def validation_messages(e: Exception) -> list[str]:
+    """The messages of a pydantic configuration error, each prefixed by its location when it has one, without
+    the input pydantic's own text quotes beside them (which can be any part of the file, inline API keys
+    included). Anything else is returned as its own text."""
+    errors = getattr(e, "errors", None)
+    if callable(errors):
+        try:
+            out = []
+            for err in errors(include_input=False, include_url=False):
+                msg = str(err.get("msg", "")).removeprefix("Value error, ")
+                loc = ".".join(str(x) for x in err.get("loc", ()))
+                out.append(f"{loc}: {msg}" if loc else msg)
+            return out
+        except Exception:  # noqa: BLE001 - not a pydantic error after all
+            pass
+    return [str(e)]
 
 
 def config_to_yaml(cfg: Config) -> str:

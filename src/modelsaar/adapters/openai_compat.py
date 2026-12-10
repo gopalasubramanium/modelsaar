@@ -283,7 +283,9 @@ class OpenAICompatAdapter(BaseAdapter):
                 notes.append(f"client-compatibility field {k} consumed by the gateway; not forwarded")
         return out, notes
 
-    async def chat(self, dep: Deployment, body: dict[str, Any], stream: bool, timeout: float | None = None):
+    async def chat(self, dep: Deployment, body: dict[str, Any], stream: bool, timeout: float | None = None,
+                   headers: dict[str, str] | None = None):
+        """``headers``: extra headers for this request only (a cloud dispatch's credential, WO 4.6)."""
         fwd, _ = self.translate_chat_body(body)
         fwd["model"] = dep.model
         fwd["stream"] = stream
@@ -291,8 +293,8 @@ class OpenAICompatAdapter(BaseAdapter):
             so = dict(fwd.get("stream_options") or {})
             so.setdefault("include_usage", True)
             fwd["stream_options"] = so
-            return await self._post_stream("/chat/completions", fwd, timeout=timeout)
-        return await self._post_json("/chat/completions", fwd, timeout=timeout)
+            return await self._post_stream("/chat/completions", fwd, timeout=timeout, headers=headers)
+        return await self._post_json("/chat/completions", fwd, timeout=timeout, headers=headers)
 
     async def embeddings(self, dep: Deployment, body: dict[str, Any], timeout: float | None = None) -> UpstreamResponse:
         fwd = {k: v for k, v in body.items() if k in ("input", "encoding_format", "dimensions", "user")}

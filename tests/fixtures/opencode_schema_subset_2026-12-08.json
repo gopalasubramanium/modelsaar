@@ -1,0 +1,179 @@
+{
+  "_about": "A hand-checked subset of OpenCode's config schema, extracted from https://opencode.ai/config.json as fetched on 2026-12-08 (75825 bytes). Only the property names and required lists that ModelSaar's opencode and opencode-v2 targets depend on are kept. It is pinned: it is not refreshed automatically, and the tests never fetch the schema.",
+  "source": "https://opencode.ai/config.json",
+  "fetched": "2026-12-08",
+  "sha256": "6fd8a9c85642667353c4ad7237a8793a806235c0a3606de6f6aa48d79c9be9b9",
+  "top_level": {
+    "$id": "https://opencode.ai/config.json",
+    "additionalProperties": false,
+    "provider": {
+      "deprecated": true,
+      "description": "Custom provider configurations and model overrides"
+    },
+    "providers": {
+      "deprecated": false
+    },
+    "properties_used": {
+      "$schema": true,
+      "model": true,
+      "provider": true,
+      "providers": true
+    }
+  },
+  "v1": {
+    "provider": {
+      "properties": [
+        "api",
+        "blacklist",
+        "env",
+        "id",
+        "models",
+        "name",
+        "npm",
+        "options",
+        "whitelist"
+      ]
+    },
+    "options": {
+      "properties": [
+        "apiKey",
+        "baseURL",
+        "chunkTimeout",
+        "enterpriseUrl",
+        "headerTimeout",
+        "setCacheKey",
+        "timeout"
+      ]
+    },
+    "model": {
+      "properties": [
+        "attachment",
+        "cost",
+        "experimental",
+        "family",
+        "headers",
+        "id",
+        "interleaved",
+        "limit",
+        "modalities",
+        "name",
+        "options",
+        "provider",
+        "reasoning",
+        "release_date",
+        "status",
+        "temperature",
+        "tool_call",
+        "variants"
+      ]
+    },
+    "model.limit": {
+      "properties": [
+        "context",
+        "input",
+        "output"
+      ],
+      "required": [
+        "context",
+        "output"
+      ]
+    },
+    "model.cost": {
+      "properties": [
+        "cache_read",
+        "cache_write",
+        "context_over_200k",
+        "input",
+        "output"
+      ],
+      "required": [
+        "input",
+        "output"
+      ]
+    },
+    "model.modalities": {
+      "properties": [
+        "input",
+        "output"
+      ]
+    }
+  },
+  "v2": {
+    "provider": {
+      "properties": [
+        "body",
+        "canonical",
+        "compatibility",
+        "env",
+        "headers",
+        "models",
+        "name",
+        "package",
+        "settings"
+      ]
+    },
+    "compatibility": {
+      "properties": [
+        "cacheFormat",
+        "maxTokensField",
+        "mediaInput",
+        "reasoningField",
+        "requireAssistantAfterTool",
+        "requireFinishReason",
+        "requireReasoning",
+        "requireSignature",
+        "streamUsage",
+        "supportsPromptCacheKey"
+      ]
+    },
+    "model": {
+      "properties": [
+        "body",
+        "capabilities",
+        "compatibility",
+        "cost",
+        "disabled",
+        "family",
+        "headers",
+        "limit",
+        "modelID",
+        "name",
+        "package",
+        "releaseDate",
+        "settings",
+        "type",
+        "variants"
+      ]
+    },
+    "model.limit": {
+      "properties": [
+        "context",
+        "input",
+        "output"
+      ]
+    },
+    "model.capabilities": {
+      "properties": [
+        "freeform",
+        "input",
+        "output",
+        "reasoning",
+        "temperature",
+        "tools"
+      ]
+    },
+    "settings": {
+      "properties": [
+        "cache",
+        "chunkTimeout",
+        "compaction",
+        "encoding",
+        "headerTimeout",
+        "timeout",
+        "tls",
+        "transport"
+      ],
+      "closed": false
+    }
+  }
+}

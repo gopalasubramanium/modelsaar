@@ -1,0 +1,36 @@
+{
+  "allow_remote_with_remote_backend_dump_sha256": "47311ecd9235dd00e2b4938559cc27144c81be83303fe14dcb0bb12f58d29410",
+  "default_yaml_sha256": "b08e37fc22084c1327c9655135d208adfbed419ca9c4a5907fcc2a4455e9f6fe",
+  "defaults_dump_sha256": "8236de7f3bf657d01209a5319755518b1b1de724cc4d5c0e077d808f6d1a8164",
+  "defaults_top_level_keys": [
+    "admission",
+    "affinity",
+    "aliases",
+    "backends",
+    "deployments",
+    "embeddings",
+    "hosted_tools",
+    "learning",
+    "observability",
+    "pipelines",
+    "protocols",
+    "resource_pools",
+    "routing",
+    "security",
+    "server",
+    "version"
+  ],
+  "example_config_yaml_sha256": "ef5fdfa09907129fa38861f54d90369e537f4147b91b8c441238d4cc9e58c284",
+  "examples_config_example_yaml_config_hash": "6cf151ea32b4b25d",
+  "local_only_with_remote_backend_dump_sha256": "0c816f1229b456a0b64f034ebf587fa1e6edfa517ef3ceaba70b778015b1a763",
+  "security_defaults": {
+    "allow_lan": false,
+    "allowed_backend_hosts": [],
+    "fetch_remote_media": false,
+    "locality_mode": "local_only",
+    "log_prompts": false,
+    "telemetry_opt_in": false,
+    "trust_loopback": false
+  },
+  "source": "Phase 3 tip eb6d69f: SHA-256 of canonical JSON (sorted keys, compact) of Config(...).model_dump(mode='json'), computed by that tree's own config.py"
+}

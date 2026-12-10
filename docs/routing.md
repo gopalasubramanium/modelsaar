@@ -59,6 +59,48 @@ probing continuation does not change the context limit.
 
 Explicit deployment selection goes through the same checks.
 
+### Cloud escalation (`local_first_burst`, opt-in)
+
+`local_only` is the default, and under it (and under `allow_remote`) nothing in this section applies: a backend
+declared `locality: cloud` is refused when the configuration loads. Burst mode is opt-in:
+`security.locality_mode: local_first_burst` plus a `burst:` section with allow-listed provider hosts, a
+credential reference, prices and three required hard caps ([privacy](privacy.md#local-first-cloud-burst-opt-in)).
+<!-- claim: CB01 -->
+
+In burst mode local deployments are filtered and ranked exactly as above, and cloud deployments are never ranked
+with them. A request is considered for the cloud only through the escalation check of
+[ADR-002](decisions/ADR-002-local-first-burst.md) section 3. Each local candidate of the requested alias (or the
+explicitly requested local deployment) is classed as one of:
+
+* **H**, hard-ineligible: a required capability is `unsupported` or `unknown`, or the context is too small;
+* **B**, over budget: a measured estimate, or an admission wait that actually reached it, exceeds the request's
+  remaining time budget (an unknown or unmeasured estimate is not B);
+* **O**, otherwise excluded: for example unhealthy, circuit open, memory admission, disabled, or a non-cloud
+  `remote` deployment;
+* **Q**, qualifies.
+
+Cloud is considered only when every local candidate is H or B, or when the alias names no local or `remote`
+member (`no_local_candidate`). Any Q or O keeps the request local. Only the alias's own `cloud` members are
+considered, each needing every required capability `supported`, an allow-listed host and a price entry; a
+cloud deployment id requested directly is refused with `422 no_eligible_deployment`. Tool follow-ups,
+continuations and pinned sessions never escalate, and a request already dispatched locally never escalates
+after it fails. An escalated request is dispatched once: a refused redirect is not retried elsewhere.
+A cloud backend is never contacted for discovery or health checks. <!-- claim: CB02 -->
+
+A cloud dispatch first reserves its maximum cost and one request against the hard caps; when a cap would be
+exceeded and nothing else qualifies, the answer is `422 burst_cap_exhausted` with the cap, its use and its reset
+time. <!-- claim: CB03 -->
+
+In burst mode the decision record adds `escalated_to_cloud`, `escalation_reason`, `local_classification` (each
+local candidate's class with its blockers or budget numbers), `cloud` (each cloud candidate's provider, host,
+price, blockers and cap use) and `redaction` (mode and counts only), with no prompt or completion text; every chat
+answer carries `X-ModelSaar-Escalated-To-Cloud: true` or `false`. `modelsaar decisions`, `modelsaar status` and
+the admin console show the escalation, its reason, the redaction counts and cap use against each limit; a request
+row shows the cap use recorded when its cap was reserved or checked, not current use. <!-- claim: CB06 -->
+
+All of this is fixture-tested against a fake backend declared `locality: cloud` on loopback; use with a real
+cloud provider is NOT RUN. <!-- claim: CB07 -->
+
 ## C. Classification
 
 Deterministic signals handle clear cases at ~0.3–0.6 ms overhead. The optional local classifier
@@ -89,7 +131,7 @@ For each eligible deployment:
 | `quality` | measured success for the task (eval/probe, keyed by fingerprint) → else catalogue/operator prior → else uncalibrated prior (0.5 + small size heuristic, capped 0.75) | `measured:<n>`, `prior:<provenance>`, `uncalibrated[:size-heuristic]` |
 | `uncertainty` | `1/sqrt(n)` for measured; 0.25 prior; 0.35 uncalibrated | |
 | `latency_cost` | measured p50 for the task → else parameter-size heuristic, normalised among candidates | `latency:measured` / `size-heuristic` |
-| `residency_cost` | 0 if loaded, else normalised load-time estimate (measured or memory heuristic) | |
+| `residency_cost` | 0 if loaded, else (load-time estimate + `routing.cold_load_penalty`) / the largest load-time estimate among candidates; the estimate is measured `load_ms` when one exists, else the memory heuristic, else a default | `load:measured` / `memory-heuristic` / `unknown-default`; `cold_load` per candidate |
 | `overhead_cost` | normalised memory estimate | |
 | `affinity_adjust` | ± `routing.switching_penalty` for the session's current deployment (hysteresis) | |
 
@@ -102,6 +144,43 @@ measurements, `auto` prefers the cheaper of effectively-tied models. Run `models
 --save-measurements` to replace priors with measurements on your hardware.
 
 For ambiguous requests quality is blended across the candidate task labels weighted by confidence.
+
+### Cold-load penalty (`routing.cold_load_penalty`)
+
+```yaml
+routing:
+  cold_load_penalty: 20000   # ms added to a non-resident candidate's load estimate; default 0
+```
+
+* **What it does.** For a candidate whose model is not resident, the penalty is added to its estimated load
+  time before `residency_cost` is computed: `(load estimate + penalty) / largest load estimate`. The divisor is
+  the largest *unpenalised* estimate, so the penalty always counts, even when only one candidate is cold.
+  Resident candidates keep `residency_cost` 0. A higher penalty makes `auto` prefer a model that is already
+  loaded, even at slightly lower estimated quality; how much quality it outweighs depends on the profile's
+  `residency` weight. <!-- claim: VC02 -->
+* **Units and range.** Milliseconds, a number from 0 to 600000 (10 minutes, the same ceiling as
+  `routing.load.min_gain_ms`). It is in milliseconds, not a multiplier, so that it adds to the load
+  estimate in that estimate's own units, and it still has an effect when the load estimate is a default.
+  Negative values would reward cold models and are refused, as are booleans and strings. The 600000 ms
+  ceiling matches `routing.load.min_gain_ms`, and bounds what an operator can configure.
+* **Default 0.** With 0 the formula is exactly the earlier one, and every existing choice is unchanged.
+* **What it never changes.** Hard filters run before ranking, so an ineligible resident model is never
+  chosen over the only eligible cold one. A pinned session, a tool round trip (`failover_allowed=false`) and
+  a reasoning continuation stay on their deployment whatever the penalty. The time-to-answer estimates
+  (`timing.load_ms`, `eta_ms`; [below](#slow-and-saturated-deployments-routingload-time-budgets)) are
+  estimates of time and do not include it.
+* **Where it shows.** Every candidate in a decision record carries `cold_load`: whether the model was
+  resident, the load estimate in whole milliseconds, its source (`measured`, `memory-heuristic`,
+  `unknown-default`), its provenance (`measured` or `estimate`), and `penalty_ms` (0 for a resident
+  candidate). A penalised candidate also gets the note `cold-load penalty: +N ms on the measured|estimate
+  load`, and the admin console's explanation of `residency_cost` names the penalty. These are numbers and
+  fixed labels only. Fixture evidence: `tests/test_cold_load_penalty.py`; a live run with a penalty is NOT RUN.
+
+```json
+{"deployment": "ollama/cold:8b", "residency_cost": 1.35, "notes": ["latency:size-heuristic", "load:memory-heuristic",
+ "cold-load penalty: +20000 ms on the estimate load"], "cold_load": {"resident": false, "load_estimate_ms": 1600,
+ "load_source": "memory-heuristic", "load_provenance": "estimate", "penalty_ms": 20000}}
+```
 
 Ranking's `latency_cost` is a property of the deployment (a probe measurement or a size heuristic). How
 long a deployment has actually been taking on your traffic, and whether its slot is busy right now, are
@@ -340,6 +419,48 @@ refuses admission whenever *any* counted member — the candidate, a resident or
 unknown estimate, because one unknown model makes the budget unverifiable. The check runs atomically
 with the pool slot; `/admin/status` shows `memory_reserved_gb`, the holders and
 `memory_assumed_resident`.
+
+### Residency and the memory budget in each explanation (WO 3.3)
+
+Every eligible candidate in a decision record carries `memory`: what the gateway knew about residency and
+the pool's memory budget when it ranked that candidate. `modelsaar explain` prints it for the chosen
+deployment as one `memory:` line, and the admin console's explanation shows it under "Memory and residency at
+decision time" (and for each alternative). It is read-only: it applies no admission rule and changes nothing.
+<!-- claim: VC03 -->
+
+* **Resident set.** The deployments resident in the candidate's pool (or its backend when it has no pool) as
+  the runtime last listed them. `resident` is `true`/`false` from a successful listing, the last good listing
+  when the latest one failed (`carried_forward`), or `"unknown"` when the runtime does not report residency
+  (`not_reported`, for example a vLLM server) or has not been listed yet. A runtime that does not report
+  residency is never read as "not resident"; such deployments are listed in `residency_not_reported`, and when
+  no member reports, the resident set is `"unknown"`.
+* **Budget and use.** `budget` is `null` without a `memory_gb` for the pool ("not configured" in the
+  explanation). Otherwise it has the pool's `memory_gb` and `margin_gb`, `in_use_gb` (what was counted
+  without this choice), `with_choice_gb` (with it; equal to `in_use_gb` when the model is already counted),
+  `this_model_gb` and its source, and `fits`. The figures are the [counted figures above](#which-figure-is-counted-for-a-model-memory_evidence).
+  **Unknown memory is `"unknown"`, never 0.** Admission under `unknown_memory_policy: allow` still counts an
+  unknown figure as 0; the explanation does not show that 0. Any unknown member makes `with_choice_gb`
+  unknown, and `in_use_gb` is unknown when an unknown figure is already in use: another member's, or the
+  candidate's own once it is counted (for example assumed resident after it answered on a runtime that reports
+  no memory).
+* **Estimated load cost.** 0 ms for a resident model; otherwise the candidate's `cold_load` estimate and its
+  provenance ([cold-load penalty](#cold-load-penalty-routingcold_load_penalty)). When residency is unknown,
+  the estimate applies only if the model is not resident.
+* **Would it evict.** `would_evict` is `false` when there is no budget or the choice fits; `true`, with the
+  ids in `evict`, when it does not fit and opt-in `lifecycle.auto_evict` has a plan that frees enough
+  ([lifecycle](lifecycle.md)); `"unknown"` when a counted figure is unknown. The plan is asked, never
+  carried out at decision time: what was really unloaded is the record's `evictions`.
+* **No prompt text.** Ids, numbers and fixed labels only.
+
+Explanation excerpt (fixture: `hot:8b` resident at 6 GB by `/api/ps`, `cold:14b` declared 9 GB, pool budget
+24 GB with a 1 GB margin, then 12 GB with `auto_evict`; `tests/test_admin_console.py -k "memory or resident"`):
+
+```text
+memory: ollama/cold:14b: resident no (the runtime's own list of resident models); resident in pool pool: ollama/hot:8b; memory budget 24.0 GB (margin 1.0 GB): in use 6.0 GB, 15.0 GB with this model (9.0 GB, operator override); estimated load 7200 ms (estimate, from memory-heuristic); would evict: no.
+memory: ollama/cold:14b: resident no (the runtime's own list of resident models); resident in pool pool: ollama/hot:8b; memory budget 12.0 GB (margin 1.0 GB): in use 6.0 GB, 15.0 GB with this model (9.0 GB, operator override); estimated load 7200 ms (estimate, from memory-heuristic); would evict: yes (ollama/hot:8b).
+```
+
+Fixture evidence only; a live run on real hardware is NOT RUN.
 
 ## Slow and saturated deployments (`routing.load`, time budgets)
 

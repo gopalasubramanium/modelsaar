@@ -105,15 +105,17 @@ class Reservation:
         # Deployments the lifecycle manager unloaded to make room for this reservation (opt-in auto_evict).
         self.evicted: list[str] = []
 
-    async def release(self, *, submitted: bool = True) -> None:
+    async def release(self, *, submitted: bool = True, record_use: bool = True) -> None:
         """Free the slot. ``submitted=False`` means no work ever reached the runtime (the connection
         was refused before the request was sent), so nothing could have loaded: the weights are not
         assumed resident. Any outcome where loading or computation may have started keeps the
-        conservative assumption."""
+        conservative assumption. ``record_use=False`` (the WO 3.1 keep_alive refresh) leaves the
+        least-recently-used time alone, so a refresh never changes which model eviction picks."""
         if self._released:
             return
         self._released = True
-        self._adm.last_used[self.dep_id] = time.monotonic()
+        if record_use:
+            self._adm.last_used[self.dep_id] = time.monotonic()
         for s in self._slots:
             async with s.cond:
                 s.active = max(0, s.active - 1)
@@ -370,6 +372,11 @@ class Admission:
             "fits": total + s.memory_margin_gb <= s.memory_gb and not (unknown and s.unknown_memory_policy == "reject"),
         }
 
+    def memory_holders(self, dep: Deployment) -> int:
+        """Active or uncertain reservations of ``dep`` in its pool's memory count (0 without a pool)."""
+        s = self._pools.get(dep.resource_pool) if dep.resource_pool else None
+        return s.holders.get(dep.id, 0) if s is not None else 0
+
     def memory_blocker(self, dep: Deployment) -> str | None:
         v = self.memory_view(dep)
         if v is None:
@@ -471,6 +478,27 @@ class Admission:
         res = Reservation(self, acquired, dep.id)
         res.evicted = evicted
         return res
+
+    def try_acquire(self, dep: Deployment) -> tuple[Reservation | None, str]:
+        """A reservation now or not at all (WO 3.1 keep_alive refresh). Synchronous: no ``await``, so the
+        checks and the hold are one atomic step. Never queues (a slot that is full, or that has requests
+        waiting, refuses: a refresh never overtakes a queued request), never evicts (``make_room`` is not
+        called) and never passes the pool memory budget. Returns ``(reservation, "")`` or ``(None, reason)``
+        with a fixed, value-free reason code."""
+        if dep.id in self.draining:
+            return None, "draining"
+        c = self._circuits.get(dep.backend_id)
+        if c and c.is_open():
+            return None, "circuit_open"
+        slots = self._slots_for(dep)
+        if any(s.used >= s.limit or s.waiting for s in slots):
+            return None, "no_free_slot"
+        if self.memory_blocker(dep):
+            return None, "memory_budget"
+        for s in slots:
+            s.active += 1
+            s.hold(dep.id)
+        return Reservation(self, slots, dep.id), ""
 
     async def _acquire_one(self, s: _Slot, timeout: float, by_deadline: bool = False) -> None:
         """``by_deadline``: the bound in ``timeout`` is the caller's deadline, not the slot's queue timeout.

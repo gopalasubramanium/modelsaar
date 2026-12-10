@@ -46,7 +46,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
 from . import __version__
-from .config import Config, RoutingConfig
+from .config import Config, RoutingConfig, with_trust_loopback
 from .protocol.openai import ProtocolError, error_body
 from .routing.scoring import research_evidence
 
@@ -252,6 +252,160 @@ def _num(v: Any) -> float | None:
     return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
 
 
+# --------------------------------------------------------------------------- #
+# local_first_burst (ADR-002 section 6, WO 4.7): what the record says about cloud escalation. Metadata only:
+# classes, codes, ids, hosts, numbers and counts; never prompt or completion text.
+# --------------------------------------------------------------------------- #
+ESCALATION_REASONS = {
+    "all_local_hard_ineligible": "every local candidate was ruled out by a hard requirement",
+    "all_local_over_budget": "every local candidate would have missed the latency budget (a measured estimate, or an admission wait that used it up)",
+    "local_hard_and_over_budget": "each local candidate was either ruled out by a hard requirement or would have missed the latency budget",
+    "no_local_candidate": "the alias names no local deployment",
+    "local_qualified": "a local deployment qualified, so cloud was not considered",
+    "local_otherwise_excluded": "a local candidate was unavailable for another reason (class O), so cloud was not considered",
+    "pinned_continuity": "the request is tied to one deployment (tool follow-up, continuation or session), so it never escalates",
+    "no_qualifying_cloud": "cloud was considered, but no cloud member of the alias qualified",
+    "burst_cap_exhausted": "cloud was considered, but a hard cap left no room",
+}
+CAP_NAMES = ("monthly_spend_cap", "daily_spend_cap", "daily_request_cap")
+
+
+def _counts(v: Any) -> dict[str, int]:
+    return {str(k): int(n) for k, n in v.items() if isinstance(n, int) and not isinstance(n, bool)} if isinstance(v, dict) else {}
+
+
+def burst_summary(rec: dict[str, Any]) -> dict[str, Any] | None:
+    """The burst columns of a requests-list row; None for a record written outside burst mode (or before it)."""
+    if "escalated_to_cloud" not in rec:
+        return None
+    red = rec.get("redaction") if isinstance(rec.get("redaction"), dict) else None
+    cap = rec.get("cap_exhausted") if isinstance(rec.get("cap_exhausted"), dict) else None
+    return {
+        "escalated_to_cloud": rec.get("escalated_to_cloud") is True,
+        "escalation_reason": str(rec.get("escalation_reason") or "") or None,
+        "redaction": None if red is None else {"mode": red.get("mode"), "counts": _counts(red.get("counts")), "refused": bool(red.get("refused"))},
+        "cap_exhausted": str(cap.get("name")) if cap and cap.get("name") else None,
+        "cap_use": recorded_cap_use(rec),
+    }
+
+
+# The recorded cap use is the ledger as it stood when this request's cost was reserved (an escalation) or
+# checked (a cap refusal): a snapshot of that moment, never the current use. Current use is on the dashboard
+# and in `modelsaar status`.
+CAP_SNAPSHOT_BASIS = {
+    "reserved": "cap use recorded when this request's cost was reserved (a snapshot of that moment, not current use)",
+    "refused": "cap use recorded when this request's cap was checked and refused it (a snapshot of that moment, not current use)",
+}
+
+
+def _cap_target(rec: dict[str, Any]) -> tuple[str | None, str | None]:
+    """The cloud deployment whose recorded cap use belongs to this request, and how it was read: the chosen
+    deployment of an escalation ("reserved"), or the deployment a cap refused ("refused"); else (None, None)."""
+    cloud = rec.get("cloud") if isinstance(rec.get("cloud"), dict) else {}
+    if rec.get("escalated_to_cloud") is True and rec.get("chosen") in cloud:
+        return str(rec["chosen"]), "reserved"
+    cap = rec.get("cap_exhausted") if isinstance(rec.get("cap_exhausted"), dict) else None
+    if cap and cap.get("deployment") in cloud:
+        return str(cap["deployment"]), "refused"
+    return None, None
+
+
+def recorded_cap_use(rec: dict[str, Any]) -> dict[str, Any] | None:
+    """Cap use against each limit for the relevant cloud deployment, as recorded with this request; None when the
+    record names no such deployment or carries no cap use."""
+    target, how = _cap_target(rec)
+    if target is None or how is None:
+        return None
+    entry = rec["cloud"].get(target)
+    caps = _cap_lines(entry.get("cap_use")) if isinstance(entry, dict) else []
+    if not caps:
+        return None
+    return {"deployment": target, "when": how, "basis": CAP_SNAPSHOT_BASIS[how], "caps": caps}
+
+
+def _cap_lines(use: Any) -> list[dict[str, Any]]:
+    """Cap use against each limit, in the cap order, from a recorded or a current ``cap_use``."""
+    if not isinstance(use, dict):
+        return []
+    out = []
+    for name in CAP_NAMES:
+        u = use.get(name)
+        if isinstance(u, dict):
+            out.append({"cap": name, **{k: u.get(k) for k in ("limit", "used", "reserved", "requested", "resets_at") if k in u}})
+    return out
+
+
+def burst_explanation(rec: dict[str, Any]) -> dict[str, Any] | str | None:
+    """The cloud-escalation part of an explanation, from the record only. None for a record from another mode
+    (there is no burst section to show); "not recorded" for a burst-mode record written before these fields."""
+    if "escalated_to_cloud" not in rec:
+        return NOT_RECORDED if rec.get("locality_mode") == "local_first_burst" else None
+    escalated = rec.get("escalated_to_cloud") is True
+    reason = str(rec.get("escalation_reason") or "")
+    cloud = rec.get("cloud") if isinstance(rec.get("cloud"), dict) else {}
+    chosen = rec.get("chosen")
+    target = _cap_target(rec)[0] or (next(iter(cloud), None) if cloud else None)
+    entry = cloud.get(target) if isinstance(cloud.get(target), dict) else {}
+    local = rec.get("local_classification") if isinstance(rec.get("local_classification"), dict) else {}
+    red = rec.get("redaction") if isinstance(rec.get("redaction"), dict) else None
+    dispatch = rec.get("dispatch") if isinstance(rec.get("dispatch"), dict) else None
+    sentences = [
+        (f"Escalated to the cloud deployment {chosen}: " if escalated else "Not escalated to cloud: ")
+        + ESCALATION_REASONS.get(reason, f"recorded reason {reason or NOT_RECORDED}") + "."
+    ]
+    if red is not None:
+        if red.get("refused"):
+            sentences.append(f"Redaction ({red.get('mode')}) was required but could not be applied: {red.get('refused')}. Nothing was sent.")
+        else:
+            counts = _counts(red.get("counts"))
+            what = ", ".join(f"{n} {k}" for k, n in sorted(counts.items())) or "nothing matched"
+            sentences.append(f"Text sent to the cloud was redacted in {red.get('mode')} mode: {what} (counts only; the matched text is not recorded).")
+    res = entry.get("reservation") if isinstance(entry.get("reservation"), dict) else None
+    if res is not None and res.get("state"):
+        sentences.append(f"The spend reservation for this request was {res.get('state')}" + (f" ({res['note']})" if res.get("note") else "") + ".")
+    cap = rec.get("cap_exhausted") if isinstance(rec.get("cap_exhausted"), dict) else None
+    if cap:
+        sentences.append(f"Refused by the hard cap {cap.get('name')} (limit {cap.get('limit')}); it resets at {cap.get('resets_at')}.")
+    return {
+        "escalated_to_cloud": escalated,
+        "escalation_reason": reason or NOT_RECORDED,
+        "reason_words": ESCALATION_REASONS.get(reason, NOT_RECORDED),
+        "sentences": sentences,
+        "local_classification": {str(k): {"class": v.get("class"), "blockers": [str(x) for x in v.get("blockers") or []], "budget": v.get("budget")}
+                                 for k, v in local.items() if isinstance(v, dict)},
+        "cloud_deployment": target,
+        "redaction": NOT_RECORDED if red is None else {"mode": red.get("mode"), "counts": _counts(red.get("counts")),
+                                                      "applied": red.get("applied"), "refused": red.get("refused")},
+        "cap_use": _cap_lines(entry.get("cap_use")) or NOT_RECORDED,
+        "cap_use_basis": CAP_SNAPSHOT_BASIS.get(_cap_target(rec)[1] or "", "cap use recorded when this request's cost was checked (a snapshot of that moment, not current use)"),
+        "reservation": res if res is not None else NOT_RECORDED,
+        "dispatch": dispatch if dispatch is not None else NOT_RECORDED,
+        "redirect_refused": rec.get("redirect_refused") if isinstance(rec.get("redirect_refused"), dict) else None,
+        "cap_exhausted": cap,
+    }  # fmt: skip
+
+
+def burst_status(cfg: Config, router) -> dict[str, Any] | None:  # type: ignore[no-untyped-def]
+    """Current cap use against each limit, read from the ledger without reserving anything; None outside burst
+    mode. Shown on the dashboard and in ``modelsaar status``. There is no control here to change a cap."""
+    if cfg.security.locality_mode != "local_first_burst" or cfg.burst is None:
+        return None
+    b = cfg.burst
+    out: dict[str, Any] = {
+        "mode": "local_first_burst", "pii_redaction": b.pii_redaction, "require_redaction": b.require_redaction,
+        "providers": [{"name": p.name, "hosts": list(p.hosts)} for p in b.providers],
+        "basis": "the persisted burst ledger (UTC day and month); settled use plus outstanding reservations, against the configured hard caps",
+    }  # fmt: skip
+    ledger = getattr(router, "burst_ledger", None)
+    if ledger is None:
+        out["caps"] = [{"cap": n, "limit": getattr(b, n)} for n in CAP_NAMES]
+        out["note"] = "no state store: cap use cannot be read or enforced, so no cloud deployment qualifies"
+        return out
+    _, use = ledger.check(b, 0)
+    out["caps"] = [{k: v for k, v in line.items() if k != "requested"} for line in _cap_lines(use)]
+    return out
+
+
 def summarize(rec: dict[str, Any]) -> dict[str, Any]:
     """One row for the requests list. Tolerates records from every version: a missing field is None."""
     req = rec.get("requirements") if isinstance(rec.get("requirements"), dict) else {}
@@ -273,6 +427,9 @@ def summarize(rec: dict[str, Any]) -> dict[str, Any]:
         flags.append("research")
     if (rec.get("cascade") or {}).get("trace"):
         flags.append("cascade")
+    burst = burst_summary(rec)
+    if burst and burst["escalated_to_cloud"]:
+        flags.append("escalated to cloud")
     return {
         "request_id": rec.get("request_id"),
         "created_at": _num(rec.get("created_at")),
@@ -289,6 +446,7 @@ def summarize(rec: dict[str, Any]) -> dict[str, Any]:
         "first_byte_ms": _num(timing.get("ttft_ms")),
         "routing_ms": _num(rec.get("overhead_ms")),
         "flags": flags,
+        "burst": burst,
     }
 
 
@@ -365,14 +523,139 @@ def list_requests(store, cfg: Config, params: dict[str, str]) -> dict[str, Any]:
 # --------------------------------------------------------------------------- #
 # Explaining one decision
 # --------------------------------------------------------------------------- #
-def _cand_view(c: dict[str, Any], rank: int) -> dict[str, Any]:
+NOT_RECORDED = "not recorded"
+
+# The evidence kinds a recorded capability value can rest on (``registry.capability_evidence``). The first
+# four are the kinds most values have; "runtime claim" and "adapter" are kept apart from "catalogue" and
+# "operator" so that the runtime's own metadata, or a limit of the gateway's path to it, is not presented
+# as a model card or an operator's declaration.
+CAPABILITY_EVIDENCE = {
+    "probe": "tested on this installation by a stored probe for the deployment's current fingerprint",
+    "operator": "declared by the operator in config (backends[].models or deployments[])",
+    "catalogue": "from the catalogue's model card; a claim, not a test",
+    "unknown": "nothing known; an unknown capability never qualifies a deployment",
+    "runtime claim": "reported by the runtime's own metadata (for example Ollama /api/show); a claim, not a test",
+    "adapter": "what the gateway's adapter for this runtime can carry, whatever the model can do",
+}
+
+
+def _facts(rec: dict[str, Any], dep_id: Any) -> dict[str, Any]:
+    """Locality and required-capability evidence for one deployment, as the record holds them (recorded
+    since WO 1.6); "not recorded" for older records or a deployment the record has no entry for."""
+    facts = rec.get("deployment_facts")
+    f = facts.get(dep_id) if isinstance(facts, dict) and isinstance(dep_id, str) else None
+    if not isinstance(f, dict):
+        return {"locality": NOT_RECORDED, "capabilities": NOT_RECORDED}
+    caps = f.get("capabilities")
+    return {"locality": str(f.get("locality") or NOT_RECORDED), "capabilities": caps if isinstance(caps, dict) else NOT_RECORDED}
+
+
+def _cold_penalty_words(c: dict[str, Any]) -> str:
+    """WO 3.2: name the configured cold-load penalty when it was added to this candidate's load estimate."""
+    cl = c.get("cold_load")
+    pen = cl.get("penalty_ms") if isinstance(cl, dict) else None
+    return f", plus a configured cold-load penalty of {pen} ms" if isinstance(pen, (int, float)) and not isinstance(pen, bool) and pen > 0 else ""
+
+
+_RESIDENCY_BASIS = {
+    "observed": "the runtime's own list of resident models",
+    "not_yet_observed": "the runtime reports residency, but no listing has been read from it yet",
+    "carried_forward": "the last successful residency listing (the latest listing failed, so it was kept)",
+    "not_reported": "not reported by this runtime",
+}
+_EVICT_BASIS = {
+    "no_budget": "the pool has no memory budget, and the gateway unloads models only to fit one",
+    "fits": "it fits the pool's memory budget as counted",
+    "auto_evict_plan": "it does not fit as counted; opt-in lifecycle.auto_evict would unload these idle models first",
+    "does_not_fit": "it does not fit as counted and no eviction plan frees enough; admission decides at dispatch",
+    "memory_unknown": "a figure in the pool's count is unknown, so whether loading it needs room cannot be told",
+}
+
+
+def _gb(v: Any) -> Any:
+    """A recorded GB figure as shown: a number, or "unknown". Never 0 for a figure that is not known."""
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else "unknown"
+
+
+def _yes_no(v: Any) -> str:
+    return "yes" if v is True else "no" if v is False else "unknown"
+
+
+def memory_explanation(c: dict[str, Any]) -> dict[str, Any] | str:
+    """WO 3.3: residency and the pool memory budget for one recorded candidate, in plain terms. Built only
+    from ``candidates[].memory`` (recorded since WO 3.3; older records say "not recorded") and ``cold_load``.
+    Unknown memory is "unknown", never 0. Ids, numbers and labels only."""
+    m = c.get("memory")
+    if not isinstance(m, dict) or not m:
+        return NOT_RECORDED
+    resident = _yes_no(m.get("resident"))
+    rs = m.get("resident_set")
+    resident_set = [str(x) for x in rs] if isinstance(rs, list) else "unknown"
+    cl = c.get("cold_load") if isinstance(c.get("cold_load"), dict) else {}
+    est, src, prov = cl.get("load_estimate_ms"), cl.get("load_source"), cl.get("load_provenance")
+    if resident == "yes":
+        load: dict[str, Any] = {"ms": 0, "basis": "resident: nothing to load"}
+    elif isinstance(est, (int, float)) and not isinstance(est, bool):
+        load = {"ms": est, "basis": f"{prov or 'estimate'}, from {src or 'a source not recorded'}" + (", only if it is not resident (the runtime does not report residency)" if resident == "unknown" else "")}
+    else:
+        load = {"ms": "unknown", "basis": NOT_RECORDED}
+    b = m.get("budget") if isinstance(m.get("budget"), dict) else None
+    budget: dict[str, Any] | str
+    if b is None:
+        budget = "not configured"
+    else:
+        budget = {
+            "pool": b.get("pool"), "kind": b.get("kind"), "evidence": b.get("evidence"),
+            "memory_gb": _gb(b.get("memory_gb")), "margin_gb": _gb(b.get("margin_gb")),
+            "in_use_gb": _gb(b.get("in_use_gb")), "with_choice_gb": _gb(b.get("with_choice_gb")),
+            "this_model_gb": _gb(b.get("this_model_gb")), "this_model_source": str(b.get("this_model_source") or "unknown"),
+            "already_counted": bool(b.get("already_counted")), "fits": _yes_no(b.get("fits")),
+            "unknown": [str(x) for x in b.get("unknown") or []], "unattributed": [str(x) for x in b.get("unattributed") or []],
+            "observation_age_s": _num(b.get("observation_age_s")),
+        }  # fmt: skip
+    ev = m.get("evict") if isinstance(m.get("evict"), list) else []
+    out: dict[str, Any] = {
+        "resident": resident,
+        "residency_basis": _RESIDENCY_BASIS.get(str(m.get("residency_basis")), NOT_RECORDED),
+        "residency_observed_age_s": _num(m.get("residency_observed_age_s")),
+        "scope": str(m.get("scope") or ""),
+        "resident_set": resident_set,
+        "residency_not_reported": [str(x) for x in m.get("residency_not_reported") or []],
+        "budget": budget,
+        "load_estimate": load,
+        "would_evict": _yes_no(m.get("would_evict")),
+        "evict": [str(x) for x in ev],
+        "evict_basis": _EVICT_BASIS.get(str(m.get("evict_basis")), NOT_RECORDED),
+    }
+    out["summary"] = _memory_sentence(c.get("deployment"), out)
+    return out
+
+
+def _memory_sentence(dep: Any, m: dict[str, Any]) -> str:
+    rs = m["resident_set"]
+    parts = [
+        f"{dep}: resident {m['resident']} ({m['residency_basis']})",
+        f"resident in {m['scope']}: " + (("none" if not rs else ", ".join(rs)) if isinstance(rs, list) else "unknown"),
+    ]
+    b = m["budget"]
+    if isinstance(b, dict):
+        parts.append(f"memory budget {b['memory_gb']} GB (margin {b['margin_gb']} GB): in use {b['in_use_gb']} GB, {b['with_choice_gb']} GB with this model ({b['this_model_gb']} GB, {b['this_model_source']})")
+    else:
+        parts.append("memory budget not configured")
+    ld = m["load_estimate"]
+    parts.append(f"estimated load {ld['ms']} ms ({ld['basis']})")
+    parts.append(f"would evict: {m['would_evict']}" + (f" ({', '.join(m['evict'])})" if m["evict"] else ""))
+    return "; ".join(parts) + "."
+
+
+def _cand_view(c: dict[str, Any], rank: int, rec: dict[str, Any] | None = None) -> dict[str, Any]:
     kind, words = evidence_kind(c.get("evidence"))
     notes = [str(n) for n in c.get("notes") or []]
     src = lambda prefix: next((n.split(":", 1)[1] for n in notes if n.startswith(prefix + ":")), None)  # noqa: E731
     lat_src, load_src = src("latency"), src("load")
     estimates = {
         "latency_cost": {"value": _num(c.get("latency_cost")), "basis": {"measured": "measured by a probe", "measured-other-task": "a probe of another task", "size-heuristic": "a parameter-count heuristic", "unknown-default": "a default (nothing known)"}.get(lat_src or "", "not recorded")},
-        "residency_cost": {"value": _num(c.get("residency_cost")), "basis": "0 when the model is resident; otherwise the cost of loading it (" + ({"measured": "measured", "memory-heuristic": "estimated from its memory size", "unknown-default": "a default"}.get(load_src or "", "basis not recorded")) + ")"},
+        "residency_cost": {"value": _num(c.get("residency_cost")), "basis": "0 when the model is resident; otherwise the cost of loading it (" + ({"measured": "measured", "memory-heuristic": "estimated from its memory size", "unknown-default": "a default"}.get(load_src or "", "basis not recorded")) + ")" + _cold_penalty_words(c)},
         "overhead_cost": {"value": _num(c.get("overhead_cost")), "basis": "memory footprint relative to the largest candidate"},
         "affinity_adjust": {"value": _num(c.get("affinity_adjust")), "basis": "switching bonus for the session's current deployment, penalty for the others"},
     }  # fmt: skip
@@ -381,6 +664,8 @@ def _cand_view(c: dict[str, Any], rank: int) -> dict[str, Any]:
         "quality": {"value": _num(c.get("quality")), "uncertainty": _num(c.get("uncertainty")), "kind": kind, "basis": words, "evidence": c.get("evidence")},
         "estimates": estimates,
         "notes": [n for n in notes if not n.startswith(("latency:", "load:"))],
+        **(_facts(rec, c.get("deployment")) if rec is not None else {}),
+        "memory": memory_explanation(c),
     }  # fmt: skip
     t = c.get("timing")
     if isinstance(t, dict) and t:
@@ -481,7 +766,7 @@ def explain(rec: dict[str, Any]) -> dict[str, Any]:
     explanation says so."""
     req = rec.get("requirements") if isinstance(rec.get("requirements"), dict) else {}
     cands = [c for c in rec.get("candidates") or [] if isinstance(c, dict)]
-    views = [_cand_view(c, i + 1) for i, c in enumerate(cands)]
+    views = [_cand_view(c, i + 1, rec) for i, c in enumerate(cands)]
     chosen_id = rec.get("chosen")
     chosen = next((v for v in views if v["deployment"] == chosen_id), None)
     aff = rec.get("affinity") if isinstance(rec.get("affinity"), dict) else {}
@@ -524,6 +809,8 @@ def explain(rec: dict[str, Any]) -> dict[str, Any]:
         why.append(f"The session was pinned to {aff.get('pinned')}; for this research turn the pin was a preference, not a rule, because a usable research measurement existed elsewhere.")
     if aff.get("status") == "pinned_ineligible_rerouted":
         why.append("The session's pinned deployment no longer qualified, so the request was ranked afresh.")
+    if rec.get("escalated_to_cloud") is True:
+        why.append(f"Cloud escalation: {ESCALATION_REASONS.get(str(rec.get('escalation_reason')), 'reason not recorded')}; the alias's cloud member was used.")
     if (rec.get("scheduling") or {}).get("replicas"):
         why.append("Replica scheduling: among verified replicas of the same model, the least occupied one is used.")
     if chosen is not None:
@@ -572,12 +859,41 @@ def explain(rec: dict[str, Any]) -> dict[str, Any]:
         "response": _response_sentences(rec),
         "budget": rec.get("budget") or {},
     }  # fmt: skip
-    excluded = [{"deployment": d, "reasons": [str(x) for x in (rs if isinstance(rs, list) else [rs])]} for d, rs in sorted((rec.get("exclusions") or {}).items())]
+    per_remedies = rec.get("exclusion_remedies") if isinstance(rec.get("exclusion_remedies"), dict) else None
+    excluded = [
+        {
+            "deployment": d, "reasons": [str(x) for x in (rs if isinstance(rs, list) else [rs])],
+            # verbatim, as the eligibility filter gave them; the flat "remedies" below is the 422 body's list
+            "remedies": [str(x) for x in per_remedies.get(d) or []] if per_remedies is not None else NOT_RECORDED,
+            **_facts(rec, d),
+        }
+        for d, rs in sorted((rec.get("exclusions") or {}).items())
+    ]  # fmt: skip
+    # --- pinning and locality (recorded since WO 1.6; older records say so rather than guess) ---
+    fa = rec.get("failover_allowed")
+    pinning = {
+        "failover_allowed": fa if isinstance(fa, bool) else NOT_RECORDED,
+        "failover_note": str(rec.get("failover_note") or "") if "failover_note" in rec else NOT_RECORDED,
+        "pin_reason": (str(rec.get("pin_reason")) or "none") if "pin_reason" in rec else NOT_RECORDED,
+        "pinned_deployment": aff.get("tool_round_trip") or (aff.get("pinned") if aff.get("status") == "found" else None),
+        "reasons": {
+            "tool_round_trip": "a tool round trip: the turn carries results of tool calls this deployment issued",
+            "continuation": "reasoning continuation state that only the deployment that produced it can use",
+            "session": "the session is pinned to this deployment and it still qualifies",
+            "none": "nothing tied this request to one deployment",
+        },
+    }  # fmt: skip
+    locality = {"mode": str(rec.get("locality_mode") or NOT_RECORDED)}
     return {
         "request_id": rec.get("request_id"), "created_at": _num(rec.get("created_at")),
         "headline": f"{rec.get('requested_model') or '?'} → {chosen_id or 'no deployment'} · {CLASS_LABELS[oc].lower()}",
         "asked": asked, "chosen": chosen, "why": why, "alternatives": alternatives,
         "excluded": excluded, "remedies": [str(x) for x in rec.get("remedies") or []],
+        "pinning": pinning, "locality": locality,
+        # WO 3.3: residency and the memory budget for the chosen deployment at decision time
+        "memory": chosen["memory"] if chosen is not None else NOT_RECORDED,
+        # WO 4.7: cloud escalation, redaction counts and cap use (burst mode only)
+        "burst": burst_explanation(rec),
         "continuity": continuity, "happened": happened,
         "recorded_reasons": [str(x) for x in rec.get("reasons") or []],
         "config_hash": rec.get("config_hash"), "registry_version": rec.get("registry_version"),
@@ -589,6 +905,7 @@ def explain(rec: dict[str, Any]) -> dict[str, Any]:
             "heuristic": "nothing known: a default, adjusted by model size",
             "estimate": "an operational estimate (latency, load, memory) made before dispatch",
         },
+        "capability_evidence": CAPABILITY_EVIDENCE,
         "privacy": "Routing metadata only. Prompts, answers, tool arguments and tool results are not in this record.",
         **({"dry_run": {"note": DRY_RUN_NOTE, "differences": [str(x) for x in (rec["dry_run"].get("skipped") or [])]}} if isinstance(rec.get("dry_run"), dict) and rec.get("dry_run") else {}),
         "record": rec,
@@ -626,7 +943,7 @@ async def _dry_route(router, body: dict[str, Any]):  # type: ignore[no-untyped-d
         dec.outcome = "explain_only"
     except NoEligibleDeployment as e:
         dec = e.decision
-    return dec
+    return router.annotate(dec)
 
 
 async def explain_endpoint(request: Request) -> Response:
@@ -669,6 +986,9 @@ def traffic_summary(store, cfg: Config, window: str) -> dict[str, Any]:  # type:
         "by_class": {}, "by_outcome": {}, "by_task": {}, "by_deployment": {}, "failures": 0, "counted": 0, "failure_rate": None, "latency": {},
         "notes": [],
     }  # fmt: skip
+    burst_mode = cfg.security.locality_mode == "local_first_burst"
+    if burst_mode:
+        out["burst"] = {"records": 0, "escalated": 0, "not_escalated": 0, "by_reason": {}, "redaction_counts": {}, "redaction_refused": 0, "cap_refused": 0}
     if store is None:
         out["notes"].append("No state database: nothing is recorded.")
         return out
@@ -690,6 +1010,16 @@ def traffic_summary(store, cfg: Config, window: str) -> dict[str, Any]:  # type:
         out["oldest_record"] = created
         row = summarize(rec)
         cls = row["outcome_class"]
+        if burst_mode and row["burst"] is not None:
+            bs, b = out["burst"], row["burst"]
+            bs["records"] += 1
+            bs["escalated" if b["escalated_to_cloud"] else "not_escalated"] += 1
+            if b["escalation_reason"]:
+                bs["by_reason"][b["escalation_reason"]] = bs["by_reason"].get(b["escalation_reason"], 0) + 1
+            for k, n in ((b["redaction"] or {}).get("counts") or {}).items():
+                bs["redaction_counts"][k] = bs["redaction_counts"].get(k, 0) + n
+            bs["redaction_refused"] += bool((b["redaction"] or {}).get("refused"))
+            bs["cap_refused"] += b["cap_exhausted"] is not None
         out["by_class"][cls] = out["by_class"].get(cls, 0) + 1
         out["by_outcome"][str(row["outcome"])] = out["by_outcome"].get(str(row["outcome"]), 0) + 1
         if cls in ("dry_run", "in_progress"):
@@ -887,6 +1217,8 @@ async def dashboard(request: Request) -> Response:
         "aliases": {a: r.alias_contract(a) for a in cfg.aliases},
         "latency_mode": cfg.routing.load.mode,
         "classes": CLASS_LABELS,
+        # WO 4.7: burst mode only; current cap use against each limit (read-only, nothing reserved)
+        **({"burst": await asyncio.to_thread(burst_status, cfg, r)} if cfg.security.locality_mode == "local_first_burst" else {}),
     })  # fmt: skip
 
 
@@ -1131,6 +1463,10 @@ def _patched(text: str, plan: list[dict[str, Any]], cfg: Config) -> tuple[str, C
     for c in plan:
         _set(data, c["path"], c["to"])
     new_cfg = Config.model_validate(data)  # the whole configuration, not just the changed keys
+    if cfg.security.trust_loopback and not new_cfg.security.trust_loopback:
+        # Set for this run by `serve --trust-loopback`: kept for the running gateway, never written to the file
+        # (and not an editable setting). Validated again, so its refusals still apply.
+        new_cfg = with_trust_loopback(new_cfg)
     if new_cfg.model_dump(mode="json", exclude=_UNSAVED) != proposed_config(cfg, plan).model_dump(mode="json", exclude=_UNSAVED):
         raise _SettingsProblem("writing this change to config.yaml would alter other settings as well (the file leaves a default unstated above the changed key); make this change in config.yaml by hand")
     return yaml.safe_dump(data, sort_keys=False, allow_unicode=True), new_cfg

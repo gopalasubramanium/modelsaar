@@ -19,11 +19,20 @@ import yaml
 from conftest import Gateway
 
 from modelsaar import admin_console as ac
+from modelsaar import cli
 from modelsaar.config import (
+    AliasConfig,
     BackendConfig,
+    BurstConfig,
+    BurstCredential,
+    BurstPrice,
+    BurstProvider,
+    Capabilities,
     Config,
+    DeclaredModel,
     DeploymentOverride,
     ResourcePool,
+    SecurityConfig,
     generate_key,
     load_config,
     write_config_atomic,
@@ -296,10 +305,257 @@ def test_records_from_older_versions_are_listed_and_explained_with_what_they_hav
     assert x["happened"]["class_label"] == "Other" and "no description for" in x["happened"]["meaning"] and x["happened"]["measured"] == {}
     assert "No timing was recorded" in x["happened"]["timing_note"] and x["happened"]["response"] == [], "no claim about tool calls for a record that has none"
     assert x["chosen"]["quality"]["kind"] == "heuristic" and "time_estimate" not in x["chosen"] and "research" not in x["chosen"]
-    assert x["asked"]["needs"] == ["tool support"] and x["excluded"] == [{"deployment": "ollama/tiny:1b", "reasons": ["context too small"]}]
+    nr = "not recorded"  # WO 1.6 fields the 0.1-era record predates: said so, never guessed
+    assert x["asked"]["needs"] == ["tool support"] and x["excluded"] == [{"deployment": "ollama/tiny:1b", "reasons": ["context too small"], "remedies": nr, "locality": nr, "capabilities": nr}]
+    assert x["pinning"]["failover_allowed"] == nr and x["pinning"]["pin_reason"] == nr and x["pinning"]["failover_note"] == nr and x["locality"] == {"mode": nr}
+    assert x["chosen"]["locality"] == nr and x["chosen"]["capabilities"] == nr
     assert get(g, "/admin/console/requests/req_garbled")["why"] == ["No deployment was chosen."]
     t = get(g, "/admin/console/dashboard")["traffic"]
     assert t["by_class"]["other"] == 2 and t["by_outcome"]["completed_legacy"] == 1
+
+
+# --------------------------------------------------------------------------- #
+# WO 1.6: blockers, remedies, pinning, locality and capability evidence, from the record alone
+# --------------------------------------------------------------------------- #
+CANARY = "canary-WO16-must-never-surface-7f3a"
+KINDS = set(ac.CAPABILITY_EVIDENCE)
+
+
+def _tool_follow_up(g, *, canary: str = "", first_body: dict | None = None):
+    """Start a tool round trip on the deployment ``auto`` picks, then send its follow-up. ``canary`` is put
+    in every content field the follow-up has (system, user, tool arguments, tool result) and in no
+    identifier or tool name. Returns the first answer's tool calls and the follow-up's body."""
+    body = first_body or {"model": "auto", "messages": [{"role": "user", "content": f"look this up {canary}"}], "tools": TOOLS}
+    r1 = g.client.post("/v1/chat/completions", json=body)
+    assert r1.status_code == 200, r1.text
+    calls = r1.json()["choices"][0]["message"]["tool_calls"]
+    sent = [{**c, "function": {**c["function"], "arguments": json.dumps({"q": f"search for {canary}"})}} for c in calls]
+    msgs = [
+        {"role": "system", "content": f"you are helpful {canary}"},
+        {"role": "user", "content": f"look this up {canary}"},
+        {"role": "assistant", "content": None, "tool_calls": sent},
+        {"role": "tool", "tool_call_id": calls[0]["id"], "content": f"result: {canary}"},
+    ]
+    return calls, {"model": "auto", "messages": msgs, "tools": TOOLS}
+
+
+def test_a_tool_follow_up_explains_its_pin_failover_locality_and_capability_evidence(g):
+    _, follow = _tool_follow_up(g)
+    r = g.client.post("/v1/chat/completions", json=follow)
+    assert r.status_code == 200 and r.headers["x-modelsaar-deployment"] == CODER
+    rid = r.headers["x-modelsaar-request-id"]
+    rec = g.decision(rid)
+    # The invariant, on the stored record: a tool follow-up is pinned and may not fail over.
+    assert rec["failover_allowed"] is False and rec["pin_reason"] == "tool_round_trip" and rec["affinity"]["tool_round_trip"] == CODER
+    x = get(g, f"/admin/console/requests/{rid}")
+    p = x["pinning"]
+    assert p["failover_allowed"] is False and p["pin_reason"] == "tool_round_trip" and p["pinned_deployment"] == CODER
+    assert p["failover_note"] == rec["failover_note"] == "tool round trip in progress; cross-model handover refused"
+    assert "tool round trip" in p["reasons"]["tool_round_trip"]
+    assert x["locality"] == {"mode": "local_only"} and x["chosen"]["locality"] == "local"
+    assert x["chosen"]["capabilities"] == rec["deployment_facts"][CODER]["capabilities"]
+    tools = x["chosen"]["capabilities"]["tools"]
+    assert tools["value"] == "supported" and tools["evidence"] == "runtime claim", "Ollama's /api/show list is the runtime's claim, not a catalogue card or a probe"
+    assert set(x["capability_evidence"]) == KINDS >= {"probe", "operator", "catalogue", "unknown"}
+    for v in [x["chosen"], *x["alternatives"]]:
+        assert v["locality"] in ("local", "remote", "unknown") and all(c["evidence"] in KINDS for c in v["capabilities"].values())
+
+
+def test_a_refusal_explains_every_blocker_and_remedy_and_the_422_body_is_unchanged(g):
+    img = [{"type": "text", "text": "what is this"}, {"type": "image_url", "image_url": {"url": "data:image/png;base64,AAAA"}}]
+    r = g.client.post("/v1/chat/completions", json={"model": "auto", "messages": [{"role": "user", "content": img}]})
+    assert r.status_code == 422
+    err = r.json()["error"]["modelsaar"]
+    rec = g.decision(err["request_id"])
+    # The client contract: blockers are the record's exclusions, remedies its de-duplicated list.
+    assert err["blockers"] == rec["exclusions"] and err["remedies"] == rec["remedies"] and isinstance(err["remedies"], list)
+    assert "exclusion_remedies" not in err and "deployment_facts" not in err
+    x = get(g, f"/admin/console/requests/{err['request_id']}")
+    assert {e["deployment"] for e in x["excluded"]} == set(err["blockers"]) >= {CODER, SCOUT}
+    for e in x["excluded"]:
+        assert e["reasons"] == err["blockers"][e["deployment"]], "blockers verbatim"
+        assert e["remedies"] == rec["exclusion_remedies"][e["deployment"]] and set(e["remedies"]) <= set(err["remedies"]), "remedies verbatim, per deployment"
+    assert sorted({m for e in x["excluded"] for m in e["remedies"]}) == err["remedies"] == x["remedies"]
+    by = {e["deployment"]: e for e in x["excluded"]}
+    assert any("vision" in m for m in by[CODER]["reasons"]) and by[CODER]["remedies"], "an exclusion with a remedy shows it"
+    vis = by[CODER]["capabilities"]["vision"]
+    assert vis["value"] != "supported" and vis["evidence"] in KINDS and by[CODER]["locality"] == "local"
+    assert x["locality"] == {"mode": "local_only"} and x["pinning"]["failover_allowed"] is True and x["pinning"]["pin_reason"] == "none"
+
+
+def test_a_locality_exclusion_names_the_mode_the_deployment_and_the_remedy():
+    f = FakeBackend([
+        FakeModel("coder:32b", ["completion", "tools"], 32768, parameter_size="32B", loaded=True),
+        FakeModel("relay:120b", ["completion", "tools"], 131072, parameter_size="120B", remote=True),
+    ])  # fmt: skip
+    f.start()
+    g = start(f)
+    try:
+        rid = ask(g, "hello there")
+        rec = g.decision(rid)
+        remote = next(d for d in rec["exclusions"] if d.endswith("relay:120b"))
+        assert rec["locality_mode"] == "local_only" and rec["chosen"] == CODER
+        x = get(g, f"/admin/console/requests/{rid}")
+        e = next(e for e in x["excluded"] if e["deployment"] == remote)
+        assert e["locality"] == "remote" and any("local" in m for m in e["reasons"]), e
+        assert e["remedies"] == rec["exclusion_remedies"][remote] and e["remedies"] and any("allow_remote" in m or "local" in m for m in e["remedies"])
+        assert x["locality"] == {"mode": "local_only"} and x["chosen"]["locality"] == "local"
+        assert not any(c["deployment"] == remote for c in rec["candidates"]), "nothing remote is ranked under local_only"
+    finally:
+        g.gw.stop()
+        f.stop()
+
+
+def test_a_broken_tool_round_trip_is_recorded_pinned_with_failover_refused(g):
+    """Regression: the follow-up whose deployment no longer qualifies is refused, and its record must not
+    claim that failover was allowed (it used to keep the default ``failover_allowed=True``)."""
+    _, follow = _tool_follow_up(g)
+    dep = g.router.registry.get(CODER)
+    dep.enabled = False
+    try:
+        r = g.client.post("/v1/chat/completions", json=follow)
+    finally:
+        dep.enabled = True
+    assert r.status_code == 422 and "cross-model handover" in r.json()["error"]["message"]
+    rid = r.json()["error"]["modelsaar"]["request_id"]
+    rec = g.decision(rid)
+    assert rec["outcome"] == "affinity_broken" and rec["affinity"]["tool_round_trip"] == CODER
+    assert rec["failover_allowed"] is False and rec["pin_reason"] == "tool_round_trip" and "handover refused" in rec["failover_note"]
+    p = get(g, f"/admin/console/requests/{rid}")["pinning"]
+    assert p["failover_allowed"] is False and p["pin_reason"] == "tool_round_trip" and p["pinned_deployment"] == CODER
+
+
+def test_a_canary_in_every_content_field_reaches_no_explanation_route(g):
+    """The canary is in system, user, tool-argument and tool-result content, never in a model name, a
+    tool name or an identifier. It must not appear in any console or raw admin response, for a request
+    that was answered and one that was refused (422), stored or dry-run."""
+    _, follow = _tool_follow_up(g, canary=CANARY)
+    ok = g.client.post("/v1/chat/completions", json=follow)
+    assert ok.status_code == 200
+    img = [{"type": "text", "text": f"what is this {CANARY}"}, {"type": "image_url", "image_url": {"url": "data:image/png;base64,AAAA"}}]
+    refused_body = {"model": "auto", "messages": [{"role": "system", "content": f"be brief {CANARY}"}, {"role": "user", "content": img}]}
+    bad = g.client.post("/v1/chat/completions", json=refused_body)
+    assert bad.status_code == 422 and CANARY not in bad.text
+    rids = [ok.headers["x-modelsaar-request-id"], bad.json()["error"]["modelsaar"]["request_id"]]
+    texts = [g.admin.get("/admin/console/requests").text, g.admin.get("/admin/decisions").text]
+    for rid in rids:
+        texts += [g.admin.get(f"/admin/console/requests/{rid}").text, g.admin.get(f"/admin/decisions/{rid}").text]
+    for body in (follow, refused_body):
+        texts += [g.admin.post("/admin/console/explain", json=body).text, g.admin.post("/admin/explain", json=body).text]
+    assert len(texts) == 10 and all(CANARY not in t for t in texts)
+    assert all(json.loads(t) for t in texts), "every route answered with JSON"
+    # The routes do carry the new metadata, so the absence of the canary is not the absence of an answer.
+    raw = json.loads(texts[-1])  # raw /admin/explain of the refused body
+    assert raw["locality_mode"] == "local_only" and set(raw["exclusion_remedies"]) == set(raw["exclusions"]) and raw["deployment_facts"]
+    stored = json.loads(texts[3])  # /admin/decisions/{id} of the answered follow-up
+    assert stored["pin_reason"] == "tool_round_trip" and stored["failover_allowed"] is False and CODER in stored["deployment_facts"]
+    dry = json.loads(texts[-4])  # /admin/console/explain of the follow-up (dry run)
+    assert dry["locality"] == {"mode": "local_only"} and dry["chosen"]["capabilities"]["tools"]["evidence"] in KINDS
+
+
+def test_hand_built_embedding_blockers_carry_their_remedy_per_deployment(backend):
+    """The embeddings route builds three blockers itself, outside the eligibility filter: a contract member
+    that is not discovered, a dimension mismatch, and an identity mismatch. Each excluded deployment's
+    remedy is recorded verbatim; the flat list (and so the 422 body) is what it was."""
+    from modelsaar.config import EmbeddingContract
+    from modelsaar.routing.router import EMBED_CONTRACT_REMEDY, EMBED_IDENTITY_REMEDY
+
+    emb, missing = "ollama/embed:0.6b", "ollama/not-here:1b"
+    g = start(backend, embeddings=(EmbeddingContract(alias="docs", deployments=(emb, missing), dimensions=16),))
+    try:
+        r = g.client.post("/v1/embeddings", json={"model": "docs", "input": ["a"]})
+        assert r.status_code == 422, r.text
+        err = r.json()["error"]["modelsaar"]
+        rec = g.decision(err["request_id"])
+        assert rec["exclusions"] == {missing: ["deployment not discovered"], emb: ["embedding dimensions 8 differ from contract 16"]}
+        assert rec["exclusion_remedies"] == {missing: [EMBED_CONTRACT_REMEDY], emb: [EMBED_CONTRACT_REMEDY]}
+        assert err["remedies"] == rec["remedies"] == [EMBED_CONTRACT_REMEDY] and err["blockers"] == rec["exclusions"], "flat list and 422 body unchanged"
+        x = get(g, f"/admin/console/requests/{err['request_id']}")
+        assert {e["deployment"]: e["remedies"] for e in x["excluded"]} == rec["exclusion_remedies"]
+        assert {e["deployment"]: e["locality"] for e in x["excluded"]} == {missing: "not recorded", emb: "local"}, "an undiscovered member has no registry facts"
+    finally:
+        g.gw.stop()
+    f = FakeBackend([
+        FakeModel("embed:0.6b", ["embedding"], 2048, parameter_size="0.6B", embedding_dimensions=8, loaded=False, store_digest="sha256:" + "a" * 64),
+        FakeModel("embed-twin:0.6b", ["embedding"], 2048, parameter_size="0.6B", embedding_dimensions=8, loaded=True, store_digest="sha256:" + "b" * 64),
+    ])  # fmt: skip
+    f.start()
+    twin = "ollama/embed-twin:0.6b"
+    g = start(f, embeddings=(EmbeddingContract(alias="docs", deployments=(emb, twin), dimensions=8),))
+    try:
+        r = g.client.post("/v1/embeddings", json={"model": "docs", "input": ["a"]})
+        assert r.status_code == 200 and r.headers["x-modelsaar-deployment"] == emb, r.text
+        rec = g.decision(r.headers["x-modelsaar-request-id"])
+        assert "identity" in " ".join(rec["exclusions"][twin]) and rec["exclusion_remedies"] == {twin: [EMBED_IDENTITY_REMEDY]}
+        assert EMBED_IDENTITY_REMEDY in rec["remedies"]
+        e = next(e for e in get(g, f"/admin/console/requests/{rec['request_id']}")["excluded"] if e["deployment"] == twin)
+        assert e["remedies"] == [EMBED_IDENTITY_REMEDY] and e["reasons"] == rec["exclusions"][twin]
+    finally:
+        g.gw.stop()
+        f.stop()
+
+
+def test_role_route_image_blockers_carry_the_vision_remedy_only_where_it_applies():
+    """OCR (``route_role``) and decision models (``route_decisions``) build their image blocker by hand.
+    Unsupported vision gets the eligibility filter's remedy verbatim, and the flat list keeps its old text.
+    Unknown vision gets an empty list: no deployment-specific remedy, since ``modelsaar probe`` probes only
+    generative deployments."""
+    import base64
+
+    from modelsaar.routing.eligibility import unsupported_remedy
+
+    f = FakeBackend([
+        FakeModel("coder:32b", ["completion", "tools"], 32768, parameter_size="32B", loaded=True),
+        FakeModel("ocr:3b", ["completion"], 8192, parameter_size="3B", loaded=True),
+        FakeModel("dec:9b", ["decision"], 8192, parameter_size="9B", loaded=True, decides="bug"),
+    ])  # fmt: skip
+    f.start()
+    ocr, dm = "ollama/ocr:3b", "ollama/dec:9b"
+    g = start(f, deployments=(DeploymentOverride(backend="ollama", model="ocr:3b", role="ocr"),))
+    png = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"\x00" * 64).decode()
+    decide = {"model": "auto", "state": "Checkout returns 500.", "questions": {"label": {"type": "choice", "instructions": "Which label fits?", "criteria": {"bug": "Errors", "billing": "Payments"}}}, "images": [png]}
+    try:
+        for path, body, dep in (("/v1/ocr", {"model": "auto", "image": "data:image/png;base64," + png}, ocr), ("/v1/decisions", decide, dm)):
+            for value in ("unsupported", "unknown"):
+                d = g.router.registry.get(dep)
+                if value == "unknown":
+                    d.capabilities.pop("vision", None)
+                assert d.cap("vision") == value
+                r = g.client.post(path, json=body)
+                assert r.status_code == 422, (path, r.text)
+                err = r.json()["error"]["modelsaar"]
+                rec = g.decision(err["request_id"])
+                assert rec["exclusions"][dep][0].startswith(("request carries an image;", "request carries images;")) and f"vision is {value}" in rec["exclusions"][dep][0]
+                want = [unsupported_remedy("vision")] if value == "unsupported" else []
+                assert rec["exclusion_remedies"][dep] == want, (path, value)
+                assert unsupported_remedy("vision") not in rec["remedies"] and err["remedies"] == rec["remedies"], "the flat list and 422 body are unchanged"
+                e = next(e for e in get(g, f"/admin/console/requests/{err['request_id']}")["excluded"] if e["deployment"] == dep)
+                assert e["remedies"] == want and e["capabilities"] == {"vision": {"value": value, "evidence": "runtime claim" if value == "unsupported" else "unknown"}}
+    finally:
+        g.gw.stop()
+        f.stop()
+
+
+def test_every_excluded_deployment_has_a_remedy_entry_even_without_a_remedy():
+    """``exclusion_remedies`` has a key for every excluded deployment; an empty list means the exclusion
+    carries no deployment-specific remedy (never that it was not recorded)."""
+    from modelsaar.routing.decision import Decision
+
+    class _Reg:
+        def get(self, _):
+            return None
+
+    class _Sec:
+        locality_mode = "local_only"
+
+    r = type("R", (), {"registry": _Reg(), "cfg": type("C", (), {"security": _Sec()})()})()
+    from modelsaar.routing.router import Router
+
+    dec = Decision(exclusions={"a": ["x"], "b": ["y"]}, exclusion_remedies={"a": ["fix a"]})
+    Router.annotate(r, dec)
+    assert dec.exclusion_remedies == {"a": ["fix a"], "b": []} and dec.locality_mode == "local_only"
+    x = ac.explain(dec.as_dict())
+    assert [e["remedies"] for e in x["excluded"]] == [["fix a"], []]
 
 
 @pytest.mark.parametrize(
@@ -967,3 +1223,431 @@ def test_validation_messages_do_not_echo_configuration_values():
     assert ac._validation_text(y.value).startswith("the configuration could not be processed (") and "SECRET" not in ac._validation_text(y.value)
     assert ac._validation_text(ac._SettingsProblem("would alter other settings")) == "would alter other settings"
     assert "SECRET" not in ac._validation_text(ValueError("url http://u:SECRETPW@h/ is bad"))
+
+
+# --------------------------------------------------------------------------- #
+# WO 3.3: residency and the memory budget in each explanation
+# --------------------------------------------------------------------------- #
+GB = 1_000_000_000
+HOT8, COLD14 = "ollama/hot:8b", "ollama/cold:14b"
+MEM_CANARY = "WO33-CANARY-res1dent-7f3c9a"
+MEMORY_KEYS = {"resident", "residency_basis", "residency_observed_age_s", "scope", "resident_set", "residency_not_reported", "budget", "load_estimate", "would_evict", "evict", "evict_basis", "summary"}
+
+
+@pytest.fixture
+def vram_backend():
+    f = FakeBackend([
+        FakeModel("hot:8b", ["completion", "tools"], 8192, parameter_size="8B", loaded=True, ps_size_bytes=6 * GB),
+        FakeModel("cold:14b", ["completion", "tools"], 8192, parameter_size="14B", size_bytes=9 * GB),
+    ])  # fmt: skip
+    f.start()
+    yield f
+    f.stop()
+
+
+def _vram_gateway(fake, memory_gb: float | None = 24.0, **lifecycle) -> Gateway:
+    from modelsaar.config import LifecycleConfig
+
+    return start(fake, **{
+        "resource_pools": (ResourcePool(id="pool", max_concurrent=2, max_queue=4, queue_timeout_s=5.0, memory_gb=memory_gb, memory_margin_gb=1.0),),
+        "backends": (BackendConfig(id="ollama", type="ollama", base_url=f"http://127.0.0.1:{fake.port}", resource_pool="pool", lifecycle=LifecycleConfig(**lifecycle)),),
+        "deployments": (
+            DeploymentOverride(backend="ollama", model="hot:8b", quality_prior={"general": 0.60}),
+            DeploymentOverride(backend="ollama", model="cold:14b", quality_prior={"general": 0.90}, memory_gb_estimate=9.0),
+        ),
+    })  # fmt: skip
+
+
+def _dry(g, model: str, content: str = "hello") -> dict:
+    r = g.admin.post("/admin/console/explain", json={"model": model, "messages": [{"role": "user", "content": content}]})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_a_resident_choice_explains_its_resident_set_budget_use_and_no_eviction(vram_backend):
+    g = _vram_gateway(vram_backend)
+    try:
+        x = _dry(g, HOT8, MEM_CANARY)
+        m = x["memory"]
+        assert x["chosen"]["deployment"] == HOT8 and m == x["chosen"]["memory"] and set(m) == MEMORY_KEYS
+        assert m["resident"] == "yes" and m["residency_basis"] == "the runtime's own list of resident models"
+        assert m["scope"] == "pool pool" and m["resident_set"] == [HOT8] and m["residency_not_reported"] == []
+        b = m["budget"]
+        assert b["memory_gb"] == 24.0 and b["margin_gb"] == 1.0 and b["kind"] == "unified" and b["fits"] == "yes"
+        assert b["this_model_gb"] == 6.0 and b["this_model_source"].startswith("observed") and b["already_counted"] is True
+        assert b["in_use_gb"] == 6.0 and b["with_choice_gb"] == 6.0, "a resident model adds nothing to the count"
+        assert m["load_estimate"] == {"ms": 0, "basis": "resident: nothing to load"}
+        assert m["would_evict"] == "no" and m["evict"] == [] and "fits" in m["evict_basis"]
+        assert m["summary"] == (
+            f"{HOT8}: resident yes (the runtime's own list of resident models); resident in pool pool: {HOT8}; "
+            f"memory budget 24.0 GB (margin 1.0 GB): in use 6.0 GB, 6.0 GB with this model (6.0 GB, {b['this_model_source']}); "
+            "estimated load 0 ms (resident: nothing to load); would evict: no."
+        )
+        rec = x["record"]["candidates"][0]["memory"]
+        assert rec["resident"] is True and rec["would_evict"] is False and rec["budget"]["in_use_gb"] == 6.0
+        assert MEM_CANARY not in json.dumps(x)
+    finally:
+        g.gw.stop()
+
+
+def test_a_cold_choice_explains_the_memory_it_adds_and_its_estimated_load_cost(vram_backend):
+    g = _vram_gateway(vram_backend)
+    try:
+        x = _dry(g, COLD14, MEM_CANARY)
+        m = x["memory"]
+        assert x["chosen"]["deployment"] == COLD14 and set(m) == MEMORY_KEYS
+        assert m["resident"] == "no" and m["resident_set"] == [HOT8], "the resident set is what is loaded at decision time, not the choice"
+        assert m["residency_basis"] == "the runtime's own list of resident models", "absent from a successful listing is observed, not unknown"
+        b = m["budget"]
+        assert b["in_use_gb"] == 6.0 and b["this_model_gb"] == 9.0 and b["with_choice_gb"] == 15.0 and b["already_counted"] is False
+        assert b["this_model_source"].startswith("operator") and b["fits"] == "yes" and b["unknown"] == []
+        cl = x["record"]["candidates"][0]["cold_load"]
+        assert m["load_estimate"]["ms"] == cl["load_estimate_ms"] > 0 and m["load_estimate"]["basis"] == f"estimate, from {cl['load_source']}"
+        assert m["would_evict"] == "no" and m["evict"] == []
+        assert "resident no" in m["summary"] and "in use 6.0 GB, 15.0 GB with this model" in m["summary"] and f"estimated load {cl['load_estimate_ms']} ms" in m["summary"]
+        assert MEM_CANARY not in json.dumps(x)
+    finally:
+        g.gw.stop()
+
+
+def test_a_cold_choice_that_needs_room_names_the_resident_model_it_would_evict_without_evicting(vram_backend):
+    g = _vram_gateway(vram_backend, memory_gb=12.0, managed=True, auto_evict=True)  # 6 resident + 9 + 1 margin > 12
+    try:
+        x = _dry(g, COLD14)
+        m = x["memory"]
+        assert m["budget"]["fits"] == "no" and m["budget"]["with_choice_gb"] == 15.0
+        assert m["would_evict"] == "yes" and m["evict"] == [HOT8] and "auto_evict" in m["evict_basis"]
+        assert f"would evict: yes ({HOT8})" in m["summary"]
+        # A dry run asks the plan; it never carries it out.
+        assert vram_backend.lifecycle_requests == [] and vram_backend.models["hot:8b"].loaded
+        assert "evictions" not in x["record"] or x["record"]["evictions"] == []
+    finally:
+        g.gw.stop()
+
+
+def test_unknown_residency_and_memory_are_shown_as_unknown_never_zero():
+    fake = FakeBackend([FakeModel("vl:7b", ["completion", "tools"], 8192, parameter_size="7B")], flavor="vllm")
+    fake.start()
+    try:
+        for memory_gb in (24.0, None):
+            g = start(fake, **{
+                "resource_pools": (ResourcePool(id="pool", max_concurrent=2, max_queue=4, queue_timeout_s=5.0, memory_gb=memory_gb),),
+                "backends": (BackendConfig(id="oai", type="openai_compatible", base_url=f"http://127.0.0.1:{fake.port}", resource_pool="pool"),),
+                "deployments": (),
+            })  # fmt: skip
+            try:
+                x = _dry(g, "auto", MEM_CANARY)
+                m = x["memory"]
+                assert x["chosen"]["deployment"] == "oai/vl:7b"
+                assert m["resident"] == "unknown" and m["residency_basis"] == "not reported by this runtime"
+                assert m["resident_set"] == "unknown" and m["residency_not_reported"] == ["oai/vl:7b"] and m["residency_observed_age_s"] is None
+                assert "only if it is not resident" in m["load_estimate"]["basis"]
+                if memory_gb is None:
+                    assert m["budget"] == "not configured" and m["would_evict"] == "no" and "no memory budget" in m["evict_basis"]
+                    assert "memory budget not configured" in m["summary"]
+                else:
+                    b = m["budget"]
+                    assert b["this_model_gb"] == "unknown" and b["in_use_gb"] == "unknown" and b["with_choice_gb"] == "unknown" and b["unknown"] == ["oai/vl:7b"]
+                    assert m["would_evict"] == "unknown" and "unknown" in m["evict_basis"]
+                    assert "in use unknown GB, unknown GB with this model (unknown GB, unknown)" in m["summary"]
+                    rec = x["record"]["candidates"][0]["memory"]["budget"]
+                    assert rec["this_model_gb"] == "unknown" and rec["in_use_gb"] == "unknown" and rec["with_choice_gb"] == "unknown"
+                assert "resident unknown" in m["summary"] and "resident in pool pool: unknown" in m["summary"]
+                assert MEM_CANARY not in json.dumps(x)
+            finally:
+                g.gw.stop()
+    finally:
+        fake.stop()
+
+
+def test_memory_figures_from_a_record_are_unknown_when_missing_and_older_records_say_not_recorded():
+    assert ac.memory_explanation({"deployment": "a/b"}) == "not recorded"
+    m = ac.memory_explanation({"deployment": "a/b", "memory": {"resident": "unknown", "residency_basis": "not_reported", "scope": "pool p", "resident_set": "unknown",
+                                                               "budget": {"memory_gb": 24.0, "margin_gb": 0.0, "in_use_gb": None, "with_choice_gb": None, "this_model_gb": None, "fits": True},
+                                                               "would_evict": "unknown", "evict": [], "evict_basis": "memory_unknown"}})  # fmt: skip
+    assert m["budget"]["in_use_gb"] == "unknown" and m["budget"]["with_choice_gb"] == "unknown" and m["budget"]["this_model_gb"] == "unknown"
+    assert m["load_estimate"] == {"ms": "unknown", "basis": "not recorded"} and m["would_evict"] == "unknown"
+    # An older record (before WO 3.3) is explained with what it has.
+    x = ac.explain({"request_id": "req_old", "chosen": "a/b", "candidates": [{"deployment": "a/b", "score": 0.5, "quality": 0.5}], "outcome": "ok"})
+    assert x["memory"] == "not recorded" and x["chosen"]["memory"] == "not recorded"
+
+
+def test_modelsaar_explain_prints_the_resident_set_and_memory_budget_without_the_prompt(vram_backend):
+    import os
+    import subprocess
+    import sys
+
+    g = _vram_gateway(vram_backend)
+    try:
+        env = {**os.environ, "MODELSAAR_CONFIG": str(g.tmp / "config.yaml"), "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src")}
+        r = subprocess.run([sys.executable, "-m", "modelsaar.cli", "explain", "--model", HOT8, "--message", MEM_CANARY], capture_output=True, text=True, env=env, timeout=120)
+        assert r.returncode == 0, r.stderr
+        line = next(ln for ln in r.stdout.splitlines() if ln.startswith("memory: "))
+        assert line.startswith(f"memory: {HOT8}: resident yes") and f"resident in pool pool: {HOT8}" in line and "memory budget 24.0 GB" in line and "would evict: no." in line
+        assert MEM_CANARY not in r.stdout and MEM_CANARY not in r.stderr
+    finally:
+        g.gw.stop()
+
+
+def test_an_unknown_resident_neighbour_makes_the_pool_use_unknown_not_zero(vram_backend):
+    """The candidate's own figure is known (9 GB), but a model on a runtime that reports neither residency nor
+    memory is assumed resident after it answered: the pool's use is then unknown, not counted as 0."""
+    from modelsaar.config import LifecycleConfig
+
+    other = FakeBackend([FakeModel("vl:7b", ["completion", "tools"], 8192, parameter_size="7B")], flavor="vllm")
+    other.start()
+    g = start(vram_backend, **{
+        "resource_pools": (ResourcePool(id="pool", max_concurrent=2, max_queue=4, queue_timeout_s=5.0, memory_gb=24.0),),
+        "backends": (
+            BackendConfig(id="ollama", type="ollama", base_url=f"http://127.0.0.1:{vram_backend.port}", resource_pool="pool", lifecycle=LifecycleConfig()),
+            BackendConfig(id="oai", type="openai_compatible", base_url=f"http://127.0.0.1:{other.port}", resource_pool="pool"),
+        ),
+        "deployments": (DeploymentOverride(backend="ollama", model="cold:14b", quality_prior={"general": 0.90}, memory_gb_estimate=9.0),),
+    })  # fmt: skip
+    try:
+        before = _dry(g, COLD14)["memory"]
+        assert before["budget"]["in_use_gb"] == 6.0 and before["residency_not_reported"] == ["oai/vl:7b"], "not counted before it ever answered"
+        r = g.client.post("/v1/chat/completions", json={"model": "oai/vl:7b", "messages": [{"role": "user", "content": "hi"}]})
+        assert r.status_code == 200, r.text
+        m = _dry(g, COLD14, MEM_CANARY)["memory"]
+        b = m["budget"]
+        assert b["this_model_gb"] == 9.0 and "oai/vl:7b" in b["unknown"]
+        assert b["in_use_gb"] == "unknown" and b["with_choice_gb"] == "unknown" and m["would_evict"] == "unknown"
+        assert m["resident_set"] == [HOT8], "the reporting runtime's resident set stays known"
+    finally:
+        g.gw.stop()
+        other.stop()
+
+
+def test_an_unknown_memory_candidate_already_counted_after_it_answered_makes_its_use_unknown_not_a_number():
+    """Review follow-up: a runtime that reports neither residency nor memory answers once, so admission assumes
+    its model resident and counts it (at an unknown size). The next explanation of that same model must not show
+    the pool's use as a number that silently leaves out the unknown size."""
+    fake = FakeBackend([FakeModel("vl:7b", ["completion", "tools"], 8192, parameter_size="7B")], flavor="vllm")
+    fake.start()
+    g = start(fake, **{
+        "resource_pools": (ResourcePool(id="pool", max_concurrent=2, max_queue=4, queue_timeout_s=5.0, memory_gb=24.0),),
+        "backends": (BackendConfig(id="oai", type="openai_compatible", base_url=f"http://127.0.0.1:{fake.port}", resource_pool="pool"),),
+        "deployments": (),
+    })  # fmt: skip
+    try:
+        r = g.client.post("/v1/chat/completions", json={"model": "oai/vl:7b", "messages": [{"role": "user", "content": "hi"}]})
+        assert r.status_code == 200, r.text
+        x = _dry(g, "oai/vl:7b", MEM_CANARY)
+        m, rec = x["memory"], x["record"]["candidates"][0]["memory"]
+        assert rec["budget"]["already_counted"] is True, "assumed resident after it answered"
+        assert rec["budget"]["unknown"] == ["oai/vl:7b"]
+        b = m["budget"]
+        assert b["this_model_gb"] == "unknown" and b["in_use_gb"] == "unknown" and b["with_choice_gb"] == "unknown"
+        assert rec["budget"]["in_use_gb"] == "unknown" and rec["budget"]["with_choice_gb"] == "unknown"
+        assert m["would_evict"] == "unknown" and m["resident"] == "unknown"
+        assert "in use unknown GB, unknown GB with this model" in m["summary"]
+        assert MEM_CANARY not in json.dumps(x)
+    finally:
+        g.gw.stop()
+        fake.stop()
+
+
+
+# --------------------------------------------------------------------------- #
+# local_first_burst (WO 4.7): escalation, redaction counts and cap use on every operator surface
+#
+# Loopback fixtures only: the "cloud" is a FakeBackend declared `locality: cloud`; its credential is a synthetic
+# value set by monkeypatch.setenv. No provider is contacted. Browser rendering of these views is NOT RUN here
+# (tests/test_admin_console_browser.py needs Playwright).
+# --------------------------------------------------------------------------- #
+CLOUD = "cloud/cloud-large"
+BURST_ENV = "MODELSAAR_TEST_CONSOLE_CLOUD_KEY"
+EMAIL_CANARY = "console.canary@example.org"
+BURST_PROMPT = f"Please summarise: {PRIVATE}. Reply to {EMAIL_CANARY}."
+
+
+@pytest.fixture
+def burst_g(backend, monkeypatch):
+    monkeypatch.setenv(BURST_ENV, "fixture-synthetic-console-credential")
+    cloud = FakeBackend([FakeModel("cloud-large", ["completion", "tools"], 128_000, loaded=True)], flavor="vllm")
+    cloud.start()
+    g = start(backend, **{
+        "security": SecurityConfig(locality_mode="local_first_burst"),
+        "backends": (
+            BackendConfig(id="ollama", type="ollama", base_url=f"http://127.0.0.1:{backend.port}", resource_pool="pool", api_key=SECRET),
+            BackendConfig(id="cloud", type="openai_compatible", base_url=f"http://127.0.0.1:{cloud.port}/v1", locality="cloud", discover=False,
+                          models=(DeclaredModel(name="cloud-large", context_length=128_000, capabilities=Capabilities(tools="supported")),)),
+        ),
+        "aliases": {"auto": AliasConfig(), "auto-cloud": AliasConfig(deployments=(CLOUD,))},
+        "burst": BurstConfig(
+            providers=(BurstProvider(name="fixture-cloud", hosts=(f"127.0.0.1:{cloud.port}",), credential=BurstCredential(env=BURST_ENV)),),
+            prices=(BurstPrice(backend="cloud", model="cloud-large", input_per_million=1, output_per_million=2),),
+            daily_spend_cap=1.0, monthly_spend_cap=10.0, daily_request_cap=2, pii_redaction="builtin",
+        ),
+    })  # fmt: skip
+    g.cloud = cloud  # type: ignore[attr-defined]
+    yield g
+    g.gw.stop()
+    cloud.stop()
+
+
+def _burst_ask(g, model: str, content: str = BURST_PROMPT, status: int = 200) -> str:
+    r = g.client.post("/v1/chat/completions", json={"model": model, "messages": [{"role": "user", "content": content}], "max_tokens": 50})
+    assert r.status_code == status, r.text
+    return r.headers["x-modelsaar-request-id"]
+
+
+def _row(g, rid: str) -> dict:
+    return next(r for r in get(g, "/admin/console/requests")["requests"] if r["request_id"] == rid)
+
+
+def _cli(g, capsys, *argv: str) -> str:
+    cli.main(["--config", str(g.tmp / "config.yaml"), *argv])
+    return capsys.readouterr().out
+
+
+def test_burst_request_list_shows_escalation_reason_and_redaction_counts(burst_g):
+    up = _burst_ask(burst_g, "auto-cloud")
+    down = _burst_ask(burst_g, "auto", "hello there")
+    cloud_row, local_row = _row(burst_g, up), _row(burst_g, down)
+    assert cloud_row["chosen"] == CLOUD and "escalated to cloud" in cloud_row["flags"]
+    cap_use = cloud_row["burst"]["cap_use"]
+    assert cloud_row["burst"] == {"escalated_to_cloud": True, "escalation_reason": "no_local_candidate",
+                                  "redaction": {"mode": "builtin", "counts": {"email": 1}, "refused": False}, "cap_exhausted": None,
+                                  "cap_use": cap_use}
+    assert local_row["burst"]["escalated_to_cloud"] is False and local_row["burst"]["escalation_reason"] == "local_qualified"
+    assert local_row["burst"]["redaction"] is None and "escalated to cloud" not in local_row["flags"]
+    assert local_row["burst"]["cap_use"] is None, "no cloud deployment was reserved or checked for a local answer"
+
+
+def test_burst_request_list_shows_cap_use_against_the_limit_for_an_escalated_row(burst_g):
+    rid = _burst_ask(burst_g, "auto-cloud")
+    cu = _row(burst_g, rid)["burst"]["cap_use"]
+    assert cu["deployment"] == CLOUD and cu["when"] == "reserved"
+    assert cu["basis"] == ac.CAP_SNAPSHOT_BASIS["reserved"] and "snapshot" in cu["basis"] and "not current use" in cu["basis"]
+    caps = {c["cap"]: c for c in cu["caps"]}
+    assert list(caps) == ["monthly_spend_cap", "daily_spend_cap", "daily_request_cap"]
+    assert {k: caps["daily_request_cap"][k] for k in ("limit", "used", "reserved", "requested")} == {"limit": 2, "used": 0, "reserved": 0, "requested": 1}
+    assert caps["daily_spend_cap"]["limit"] == 1.0 and caps["daily_spend_cap"]["requested"] > 0 and caps["daily_spend_cap"]["resets_at"]
+    assert caps["monthly_spend_cap"]["limit"] == 10.0 and caps["monthly_spend_cap"]["resets_at"]
+    # The snapshot is the reservation-time figure: a later request does not change this row, while current use moves.
+    _burst_ask(burst_g, "auto-cloud")
+    assert _row(burst_g, rid)["burst"]["cap_use"] == cu
+    assert {c["cap"]: c for c in get(burst_g, "/admin/console/dashboard")["burst"]["caps"]}["daily_request_cap"]["used"] == 2
+
+
+def test_burst_request_list_shows_cap_use_against_the_limit_for_a_cap_refused_row(burst_g):
+    _burst_ask(burst_g, "auto-cloud")
+    _burst_ask(burst_g, "auto-cloud")
+    refused = _burst_ask(burst_g, "auto-cloud", status=422)
+    b = _row(burst_g, refused)["burst"]
+    assert b["escalated_to_cloud"] is False and b["escalation_reason"] == "burst_cap_exhausted" and b["cap_exhausted"] == "daily_request_cap"
+    cu = b["cap_use"]
+    assert cu["deployment"] == CLOUD and cu["when"] == "refused"
+    assert cu["basis"] == ac.CAP_SNAPSHOT_BASIS["refused"] and "snapshot" in cu["basis"] and "not current use" in cu["basis"]
+    req = {c["cap"]: c for c in cu["caps"]}["daily_request_cap"]
+    assert {k: req[k] for k in ("limit", "used", "reserved", "requested")} == {"limit": 2, "used": 2, "reserved": 0, "requested": 1}
+    assert req["resets_at"]
+    x = get(burst_g, f"/admin/console/requests/{refused}")["burst"]
+    assert x["cap_use"] == cu["caps"] and x["cap_use_basis"] == ac.CAP_SNAPSHOT_BASIS["refused"] and x["cloud_deployment"] == CLOUD
+
+
+def test_burst_explanation_states_reason_redaction_and_cap_use_against_the_limit(burst_g):
+    rid = _burst_ask(burst_g, "auto-cloud")
+    x = get(burst_g, f"/admin/console/requests/{rid}")
+    b = x["burst"]
+    assert b["escalated_to_cloud"] is True and b["escalation_reason"] == "no_local_candidate"
+    assert b["reason_words"] == ac.ESCALATION_REASONS["no_local_candidate"] and b["cloud_deployment"] == CLOUD
+    assert b["redaction"] == {"mode": "builtin", "counts": {"email": 1}, "applied": True, "refused": None}
+    caps = {c["cap"]: c for c in b["cap_use"]}
+    assert list(caps) == ["monthly_spend_cap", "daily_spend_cap", "daily_request_cap"]
+    assert caps["daily_request_cap"]["limit"] == 2 and caps["daily_request_cap"]["used"] == 0 and caps["daily_request_cap"]["requested"] == 1
+    assert caps["daily_spend_cap"]["limit"] == 1.0 and caps["daily_spend_cap"]["resets_at"]
+    assert b["reservation"]["state"] == "reconciled"
+    assert b["dispatch"] == {"provider": "fixture-cloud", "credential_reference": "env", "host": f"127.0.0.1:{burst_g.cloud.port}"}
+    assert any(s.startswith("Escalated to the cloud deployment") for s in b["sentences"])
+    assert any("1 email" in s and "counts only" in s for s in b["sentences"])
+    assert any(w.startswith("Cloud escalation:") for w in x["why"])
+    local = get(burst_g, f"/admin/console/requests/{_burst_ask(burst_g, 'auto', 'hello there')}")["burst"]
+    assert local["escalated_to_cloud"] is False and local["escalation_reason"] == "local_qualified" and local["redaction"] == "not recorded"
+
+
+def test_burst_dashboard_shows_cap_use_against_the_limit_and_window_counts(burst_g):
+    _burst_ask(burst_g, "auto-cloud")
+    _burst_ask(burst_g, "auto", "hello there")
+    d = get(burst_g, "/admin/console/dashboard")
+    caps = {c["cap"]: c for c in d["burst"]["caps"]}
+    assert caps["daily_request_cap"] == {"cap": "daily_request_cap", "limit": 2, "used": 1, "reserved": 0, "resets_at": caps["daily_request_cap"]["resets_at"]}
+    assert caps["daily_spend_cap"]["used"] > 0 and caps["daily_spend_cap"]["limit"] == 1.0 and "requested" not in caps["daily_spend_cap"]
+    assert d["burst"]["pii_redaction"] == "builtin" and d["burst"]["providers"] == [{"name": "fixture-cloud", "hosts": [f"127.0.0.1:{burst_g.cloud.port}"]}]
+    t = d["traffic"]["burst"]
+    assert (t["records"], t["escalated"], t["not_escalated"]) == (2, 1, 1)
+    assert t["by_reason"] == {"no_local_candidate": 1, "local_qualified": 1} and t["redaction_counts"] == {"email": 1}
+    # The cap is reached: the next cloud request is refused, and every surface says so.
+    _burst_ask(burst_g, "auto-cloud")
+    refused = _burst_ask(burst_g, "auto-cloud", status=422)
+    d = get(burst_g, "/admin/console/dashboard")
+    assert {c["cap"]: c for c in d["burst"]["caps"]}["daily_request_cap"]["used"] == 2
+    assert d["traffic"]["burst"]["cap_refused"] == 1
+    assert _row(burst_g, refused)["burst"]["cap_exhausted"] == "daily_request_cap"
+    x = get(burst_g, f"/admin/console/requests/{refused}")["burst"]
+    assert x["cap_exhausted"]["name"] == "daily_request_cap" and any("hard cap daily_request_cap" in s for s in x["sentences"])
+    assert burst_g.cloud.requests and len(burst_g.cloud.requests) == 2, "the refused request reached no cloud"
+
+
+def test_burst_modelsaar_status_and_decisions_show_cap_use_and_escalation(burst_g, capsys):
+    rid = _burst_ask(burst_g, "auto-cloud")
+    out = _cli(burst_g, capsys, "status")
+    assert "cloud burst (security.locality_mode=local_first_burst; redaction=builtin):" in out
+    assert "daily_request_cap  used 1 + reserved 0 of limit 2  (resets " in out
+    assert "monthly_spend_cap" in out and "daily_spend_cap" in out
+    js = json.loads(_cli(burst_g, capsys, "status", "--json"))
+    assert {c["cap"]: c for c in js["burst"]["caps"]}["daily_request_cap"]["used"] == 1
+    lines = [ln for ln in _cli(burst_g, capsys, "decisions").splitlines() if ln.startswith(rid)]
+    assert len(lines) == 1 and lines[0].endswith("cloud=yes:no_local_candidate")
+
+
+def test_burst_canary_prompt_text_reaches_no_console_or_cli_surface(burst_g, capsys):
+    rid = _burst_ask(burst_g, "auto-cloud")
+    local = _burst_ask(burst_g, "auto", BURST_PROMPT)
+    blobs = [burst_g.admin.get(p).text for p in (
+        "/admin/console/requests", f"/admin/console/requests/{rid}", f"/admin/console/requests/{local}", "/admin/console/dashboard",
+        "/admin/status", "/admin/decisions", f"/admin/decisions/{rid}",
+    )]  # fmt: skip
+    blobs += [_cli(burst_g, capsys, "status"), _cli(burst_g, capsys, "status", "--json"), _cli(burst_g, capsys, "decisions"),
+              _cli(burst_g, capsys, "decisions", rid)]
+    for b in blobs:
+        for canary in (PRIVATE, EMAIL_CANARY, "console.canary", "fixture-synthetic-console-credential"):
+            assert canary not in b, canary
+    assert json.loads(blobs[1])["burst"]["redaction"]["counts"] == {"email": 1}, "the counts are there; the text is not"
+
+
+def test_burst_surfaces_are_absent_outside_burst_mode(g, capsys):
+    rid = ask(g)
+    assert _row(g, rid)["burst"] is None
+    x = get(g, f"/admin/console/requests/{rid}")
+    assert x["burst"] is None, "a record from another locality mode has no cloud-escalation section"
+    assert not any("Cloud escalation" in w for w in x["why"])
+    for blob in (json.dumps(_row(g, rid)), json.dumps(x), json.dumps(get(g, "/admin/console/dashboard"))):
+        for word in ("escalat", "cap_use", "redaction_counts", "Cloud burst", "not in burst mode"):
+            assert word not in blob, word
+    assert "burst" not in get(g, "/admin/console/dashboard") and "burst" not in get(g, "/admin/console/dashboard")["traffic"]
+    assert "burst" not in get(g, "/admin/status")
+    assert "cloud burst" not in _cli(g, capsys, "status")
+    assert "cloud=" not in _cli(g, capsys, "decisions")
+
+
+def test_burst_records_written_before_these_fields_are_explained_as_not_recorded():
+    assert ac.burst_explanation({"locality_mode": "local_first_burst"}) == "not recorded"
+    assert ac.burst_summary({"locality_mode": "local_first_burst"}) is None
+    assert ac.burst_explanation({"locality_mode": "local_only"}) is None and ac.burst_explanation({}) is None
+    assert ac.recorded_cap_use({"escalated_to_cloud": True, "chosen": CLOUD, "cloud": {CLOUD: {}}}) is None
+    x = ac.burst_explanation({"escalated_to_cloud": True, "escalation_reason": "a_future_reason", "chosen": CLOUD})
+    assert x["reason_words"] == "not recorded" and x["cap_use"] == "not recorded" and x["redaction"] == "not recorded"
+    assert x["sentences"][0].startswith("Escalated to the cloud deployment") and "recorded reason a_future_reason" in x["sentences"][0]
+
+
+def test_burst_caps_have_no_console_control():
+    """Non-goal of WO 4.7: caps are read-only on every surface; only the configuration file changes them."""
+    assert not any(item["key"].startswith("burst") for item in ac.EDITABLE)
+    js = (Path(ac.__file__).parent / "static" / "console.js").read_text(encoding="utf-8")
+    assert "Cloud burst" in js and "there is no control for them here" in js
+    assert "(snapshot, not current)" in js and "capSnapshot(r.burst.cap_use)" in js, "the row labels recorded cap use as a snapshot"
+    assert "not in burst mode" not in js and "typeof bu === 'string'" in js, "only a burst-mode record without these fields gets a fallback line"
+    assert "burst" not in js.split("async function previewSettings")[1], "the settings flow never touches burst caps"

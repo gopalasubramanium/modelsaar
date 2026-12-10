@@ -12,7 +12,9 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import hashlib
+import io
 import json
 import logging
 import math
@@ -23,12 +25,15 @@ from typing import Any
 
 import httpx
 from starlette.applications import Starlette
+from starlette.middleware import Middleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-from . import __version__, admin_console, ensemble_text
+from . import __version__, admin_console, decision_feed, ensemble_text
 from .adapters.base import AdapterError, UpstreamResponse, UpstreamStream
+from .burst_dispatch import DispatchRefused, redirect_target_host, scoped, scrub, scrub_obj
+from .burst_dispatch import prepare as prepare_cloud_dispatch
 from .clock import expired, time_left
 from .cluster_jobs import ClusterJobs, Job
 from .config import Config
@@ -36,6 +41,7 @@ from .conversations import REPLAYABLE, ConversationError, ConversationStore
 from .hosted_tools import HostedTools, Plan, ToolFailure
 from .learning import LearningError, feedback_binding
 from .lifecycle import LifecycleError
+from .pii import RedactionRefused, redact_chat_body
 from .pipelines import (
     crop_regions,
     guardrail_chat_body,
@@ -87,7 +93,15 @@ from .routing.admission import AdmissionRejected
 from .routing.cascade import acceptance_problem
 from .routing.decision import Decision
 from .routing.router import NoEligibleDeployment, Router
-from .security import Auth, redact
+from .security import (
+    LOOPBACK_CALLER,
+    AuditCallerScope,
+    Auth,
+    bind_audit_caller,
+    loopback_trusted,
+    recorded_caller,
+    redact,
+)
 from .store import Store
 from .video_frames import sample_request
 
@@ -168,7 +182,58 @@ def _no_eligible_response(dec: Decision) -> JSONResponse:
     elif status == 503:
         headers["Retry-After"] = "2"
         body["error"]["code"] = "admission_rejected"
+    elif dec.outcome == "burst_cap_exhausted":
+        # ADR-002 section 7: a cloud member qualified except for a hard cap. The cap, its use and its reset
+        # time; the local and cloud blockers stay in ``blockers``. Nothing was dispatched.
+        body["error"]["code"] = "burst_cap_exhausted"
+        body["error"]["modelsaar"]["cap"] = dec.burst.get("cap_exhausted")
     return _json(status, body, headers)
+
+
+def _redaction_refused_response(dec: Decision, dep_id: str, e: RedactionRefused) -> JSONResponse:
+    """ADR-002 section 7: ``require_redaction`` is set and the body cannot be sent to the cloud deployment
+    redacted. 422 with the mode and cause, the local blockers and the remedies; nothing was dispatched."""
+    blockers = dict(dec.exclusions)
+    for did, v in (dec.burst.get("local_classification") or {}).items():
+        if did not in blockers:
+            blockers[did] = list(v.get("blockers") or []) or [f"cannot answer within the remaining budget: {v.get('budget')}"]
+    blockers[dep_id] = [f"redaction_unavailable: {e.cause}"]
+    body = error_body(
+        f"the request was escalated to {dep_id}, but require_redaction is set and it cannot be sent redacted: {e.cause}; nothing was dispatched",
+        code="redaction_unavailable",
+        param="model",
+        modelsaar={
+            "request_id": dec.request_id,
+            "redaction": {"mode": e.mode, "cause": e.cause},
+            "blockers": blockers,
+            "remedies": e.remedies,
+            "requirements": dec.requirements,
+        },
+    )
+    return _json(422, body, {"X-ModelSaar-Request-Id": dec.request_id})
+
+
+def _dispatch_refused_response(dec: Decision, dep_id: str, e: DispatchRefused) -> JSONResponse:
+    """ADR-002 section 2 (WO 4.6): the request was escalated to ``dep_id`` but the dispatch cannot be made (a
+    host off the burst allow-list, a missing or unusable credential, a backend type other than
+    openai_compatible). 422 with the cause, the local blockers and the remedies; nothing was dispatched. The
+    cause names the reference, never the credential value."""
+    blockers = dict(dec.exclusions)
+    for did, v in (dec.burst.get("local_classification") or {}).items():
+        if did not in blockers:
+            blockers[did] = list(v.get("blockers") or []) or [f"cannot answer within the remaining budget: {v.get('budget')}"]
+    blockers[dep_id] = [f"{e.code}: {e.cause}"]
+    body = error_body(
+        f"the request was escalated to {dep_id}, but it cannot be dispatched: {e.cause}; nothing was dispatched",
+        code=e.code,
+        param="model",
+        modelsaar={"request_id": dec.request_id, "blockers": blockers, "remedies": e.remedies, "requirements": dec.requirements},
+    )
+    return _json(422, body, {"X-ModelSaar-Request-Id": dec.request_id})
+
+
+def _header(headers: dict[str, str], name: str) -> str | None:
+    return next((v for k, v in headers.items() if k.lower() == name), None)
 
 
 async def _read_json(request: Request, limit: int) -> dict[str, Any]:
@@ -197,10 +262,16 @@ async def _read_json(request: Request, limit: int) -> dict[str, Any]:
 
 
 def _require_caller(state: GatewayState, request: Request) -> str:
-    caller = state.auth.caller(dict(request.headers))
-    if not caller:
-        raise ProtocolError("missing or invalid API key", status=401, code="authentication_error")
-    return caller
+    headers = dict(request.headers)
+    digest = state.auth.caller(headers, full=True)
+    bind_audit_caller(digest)  # the audit pseudonym of this request's decisions; cleared for every other caller
+    if digest:
+        return digest[:12]
+    # security.trust_loopback: a keyless request from the TCP peer 127.0.0.1 (request.client is the connection's
+    # own address; uvicorn's proxy-header rewriting is off while the setting is on). Admin routes never get here.
+    if loopback_trusted(state.cfg, headers, request.client.host if request.client else None):
+        return LOOPBACK_CALLER
+    raise ProtocolError("missing or invalid API key", status=401, code="authentication_error")
 
 
 def _require_admin(state: GatewayState, request: Request) -> None:
@@ -239,6 +310,7 @@ async def cluster_job_endpoint(request: Request) -> Response:
     try:
         headers = dict(request.headers)
         owner = state.auth.caller(headers, full=True)
+        bind_audit_caller(owner)
         if not owner:
             raise ProtocolError("missing or invalid API key", status=401, code="authentication_error")
         caller = owner[:12]  # existing router identity for affinity and the decision log
@@ -314,7 +386,19 @@ async def cluster_job_endpoint(request: Request) -> Response:
         return _json(exc.status, exc.body(), job_headers)
 
 
-async def _chat_core(
+async def _chat_core(state: GatewayState, router: Router, *args: Any, **kw: Any) -> Response:
+    """``_chat_core_impl`` plus, in burst mode only, the ``X-ModelSaar-Escalated-To-Cloud`` response header
+    (ADR-002 section 6, WO 4.6): ``true`` when the request's decision escalated it to a cloud deployment,
+    ``false`` otherwise. Every chat outcome carries it in burst mode; no response carries it in any other mode."""
+    seen: list[Decision] = []
+    resp = await _chat_core_impl(state, router, *args, _seen=seen, **kw)
+    if state.cfg.security.locality_mode == "local_first_burst":
+        escalated = bool(seen) and bool((seen[-1].burst or {}).get("escalated_to_cloud"))
+        resp.headers["X-ModelSaar-Escalated-To-Cloud"] = "true" if escalated else "false"
+    return resp
+
+
+async def _chat_core_impl(
     state: GatewayState,
     router: Router,
     caller: str,
@@ -326,6 +410,7 @@ async def _chat_core(
     frame_count: int = 0,
     cluster_job: Job | None = None,
     deadline: float | None = None,
+    _seen: list[Decision] | None = None,
 ) -> Response:
     """Route and dispatch one validated chat-completions body. Shared by ``/v1/chat/completions`` and by
     the protocol translations (``/v1/responses``, ``/v1/messages``), which hand in an already translated
@@ -340,12 +425,16 @@ async def _chat_core(
 
     def _late(dec: Decision | None, code: str, why: str, headers: dict[str, str] | None = None) -> Response:
         if dec is None:
-            dec = Decision(config_hash=state.cfg.config_hash, registry_version=router.registry.version, requested_model=str(body.get("model", "")), endpoint=protocol)
+            dec = Decision(config_hash=state.cfg.config_hash, registry_version=router.registry.version, requested_model=str(body.get("model", "")), endpoint=protocol, caller=recorded_caller(caller))
+        if code == "deadline":
+            router.burst_release(dec, "the deadline passed before dispatch; nothing was sent")
         dec.outcome, dec.outcome_detail = "deadline", why
         router.record(dec)
         return _json(504, error_body(why, code=code, modelsaar={"request_id": dec.request_id}), {"X-ModelSaar-Request-Id": dec.request_id, **(headers or {})})
 
     def _mark(dec: Decision) -> None:
+        if _seen is not None:
+            _seen.append(dec)
         if frame_count:
             dec.compat["video_frames"] = str(frame_count)
         if protocol != "chat":
@@ -388,6 +477,7 @@ async def _chat_core(
         est_ms, queue = router.admission.expected_wait_ms(dep, hold_ms)
         retry = str(max(1, min(60, math.ceil(est_ms / 1000.0)))) if est_ms else "2"
         state.requests_failed += 1
+        router.burst_release(dec, "admission refused before dispatch; nothing was sent")
         dec.timing["admission_wait_ms"] = round(waited * 1000)
         if over_budget:
             dec.outcome = "wait_budget_exceeded"
@@ -407,6 +497,28 @@ async def _chat_core(
             status,
             error_body(message, code=code, modelsaar={"request_id": dec.request_id, "deployment": dep_id, "estimated_wait_ms": round(est_ms), "queue": queue, "tried": list(tried)}),
             {**base_headers, "Retry-After": retry},
+        )
+
+    def _redirect_refused(dep_id: str, status: int, location: str | None, headers: dict[str, str]) -> Response:
+        """ADR-002 section 2 (WO 4.6): a cloud deployment answered with a redirect. It is never followed (the
+        adapter does not follow redirects) and is refused as a 502 with no failover. Only the target's host is
+        recorded, never its path or query. The request reached the provider, so the cap reservation stands."""
+        state.requests_failed += 1
+        target = redirect_target_host(location, router.adapters[router.registry.get(dep_id).backend_id].base_url)
+        dec.burst["redirect_refused"] = {"status": status, "target_host": target}
+        dec.outcome = "upstream_redirect_refused"
+        dec.outcome_detail = f"upstream {status} redirect to host {target or 'not given'} refused"
+        router.record(dec)
+        return _json(
+            502,
+            error_body(
+                f"{dep_id} answered with a redirect ({status}) to host {target or 'not given'}; a cloud dispatch never follows a "
+                "redirect, and this request is not retried on another deployment",
+                code="upstream_redirect_refused",
+                modelsaar={"request_id": dec.request_id, "deployment": dep_id, "redirect": {"status": status, "target_host": target},
+                           "failover_allowed": False},
+            ),
+            headers,
         )
 
     candidate_ids = [c["deployment"] for c in dec.candidates]
@@ -438,6 +550,7 @@ async def _chat_core(
             dec.compat["cache_prompt"] = f"{dep_id}: {note}"
             if not accepted:
                 state.requests_failed += 1
+                router.burst_release(dec, "refused before dispatch (cache_prompt); nothing was sent")
                 dec.outcome = "unsupported_capability"
                 dec.outcome_detail = note
                 router.record(dec)
@@ -446,6 +559,39 @@ async def _chat_core(
                     error_body(note, code="unsupported_capability", param="cache_prompt", modelsaar={"request_id": dec.request_id, "deployment": dep_id}),
                     base_headers,
                 )
+        # local_first_burst (WO 4.5): text sent to a cloud deployment is redacted when burst.pii_redaction says
+        # so. Local deployments always receive the body unchanged. This runs before this attempt's admission
+        # acquire on purpose: a refusal returns while the request holds no admission slot (an earlier attempt's
+        # slot was released before the loop moved on), so only the burst cap reservation has to be given back.
+        send_body = body
+        if dep.locality == "cloud" and state.cfg.burst is not None:
+            try:
+                send_body, dec.burst["redaction"] = redact_chat_body(body, state.cfg.burst.pii_redaction, state.cfg.burst.require_redaction)
+            except RedactionRefused as e:
+                state.requests_failed += 1
+                router.burst_release(dec, "redaction refused before dispatch; nothing was sent")
+                dec.burst["redaction"] = {"mode": e.mode, "require_redaction": True, "refused": e.cause}
+                dec.outcome, dec.outcome_detail = "redaction_unavailable", e.cause
+                router.record(dec)
+                return _redaction_refused_response(dec, dep_id, e)
+        # local_first_burst (WO 4.6): a cloud dispatch is confined to a host on its burst provider's allow-list and
+        # carries the credential read from its reference now, for this request only. Like redaction, this runs
+        # before the admission acquire, so a refusal holds no slot and only the cap reservation is given back.
+        cloud: Any = None
+        chat_kw: dict[str, Any] = {}
+        if dep.locality == "cloud" and state.cfg.burst is not None:
+            try:
+                cloud = prepare_cloud_dispatch(state.cfg, adapter.base_url, adapter.cfg.type, dep.backend_id)
+            except DispatchRefused as e:
+                state.requests_failed += 1
+                router.burst_release(dec, f"{e.code}: refused before dispatch; nothing was sent")
+                dec.burst["dispatch"] = {"refused": e.code}
+                dec.outcome, dec.outcome_detail = e.code, e.cause
+                router.record(dec)
+                return _dispatch_refused_response(dec, dep_id, e)
+            dec.burst["dispatch"] = {"provider": cloud.provider, "credential_reference": cloud.reference, "host": adapter.host}
+            chat_kw = {"headers": cloud.headers()}
+        secret = cloud.secret if cloud is not None else None
         # Attribution follows the deployment actually dispatched to (per attempt, not once).
         response_model = dec.requested_model if state.cfg.server.response_model_field == "requested" else dep_id
         try:
@@ -488,6 +634,18 @@ async def _chat_core(
                     other = None
                 if other:
                     continue
+            # local_first_burst (ADR-002, WO 4.3): a wait that reached the remaining budget makes this candidate
+            # B; the remaining local candidates are tried first, and cloud only when every one of them is H or B.
+            if not cluster_job:
+                kind, nxt = router.burst_after_wait(
+                    dec, dep_id, e, bool(over_budget), "max_wait_ms" if wait_until is not None else "queue_timeout_s", waited * 1000, tried
+                )
+                if kind in ("local", "cloud"):
+                    dec.chosen = nxt  # type: ignore[assignment]
+                    continue
+                if kind == "refuse":
+                    state.requests_failed += 1
+                    return _no_eligible_response(dec)
             return _saturated(e, dep_id, dep, over_budget)
         if reservation.evicted:
             dec.evictions.extend(reservation.evicted)
@@ -504,7 +662,15 @@ async def _chat_core(
             if req.stream:
                 t_dispatch = time.monotonic()
                 dec.timing = {"deployment": dep_id, "admission_wait_ms": round(waited * 1000)}
-                upstream: UpstreamStream = await adapter.chat(dep, body, stream=True, timeout=state.cfg.server.request_timeout_s)
+                # The HTTP exchange (request sent, response headers received, stream opened) runs in the credential's
+                # log scope, so the HTTP client's own DEBUG records are scrubbed (WO 4.6).
+                upstream: UpstreamStream = await scoped(
+                    functools.partial(adapter.chat, dep, send_body, stream=True, timeout=state.cfg.server.request_timeout_s, **chat_kw), secret
+                )
+                if cloud is not None and 300 <= upstream.status < 400:
+                    await upstream.close()
+                    await reservation.release()
+                    return _redirect_refused(dep_id, upstream.status, _header(upstream.headers, "location"), headers)
                 if upstream.status >= 500 or upstream.status in (502, 503, 504):
                     # Nothing has been committed to the client yet: safe, bounded failover.
                     text = (await upstream.aread())[:300]
@@ -520,8 +686,8 @@ async def _chat_core(
                     try:
                         payload = json.loads(text)
                     except Exception:
-                        payload = error_body(redact(text.decode("utf-8", "replace")[:500]), code="upstream_error")
-                    return _json(upstream.status, payload, headers)
+                        payload = error_body(scrub(text.decode("utf-8", "replace")[:500], secret), code="upstream_error")
+                    return _json(upstream.status, scrub_obj(payload, secret) if secret else payload, headers)
                 ctype = (upstream.headers.get("content-type") or "").lower()
                 if "text/event-stream" not in ctype:
                     # A 200 that is not an SSE stream (proxy HTML page, JSON error with 200) is not a
@@ -536,7 +702,7 @@ async def _chat_core(
                     )
                 # Circuit success and session pinning are recorded once the stream completes (see _relay).
                 return StreamingResponse(
-                    _relay(state, router, dec, dep_id, upstream, reservation, response_model, caller, req.n or 1, t_dispatch),
+                    _relay(state, router, dec, dep_id, upstream, reservation, response_model, caller, req.n or 1, t_dispatch, secret),
                     status_code=200,
                     media_type="text/event-stream",
                     headers={**headers, "Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
@@ -550,7 +716,9 @@ async def _chat_core(
                         raise
                 t_dispatch = time.monotonic()
                 try:
-                    call = adapter.chat(dep, body, stream=False, timeout=state.cfg.server.request_timeout_s)
+                    call = scoped(
+                        functools.partial(adapter.chat, dep, send_body, stream=False, timeout=state.cfg.server.request_timeout_s, **chat_kw), secret
+                    )
                     if deadline is None:
                         resp: UpstreamResponse = await call
                     else:
@@ -574,6 +742,12 @@ async def _chat_core(
                     await reservation.mark_uncertain()
                 else:
                     await reservation.release()
+                if cloud is not None and 300 <= resp.status < 400:
+                    return _redirect_refused(dep_id, resp.status, _header(resp.headers, "location"), headers)
+                # local_first_burst (WO 4.4): replace the cloud reservation by the reported usage's cost. Any
+                # other answer leaves it standing (settled when the decision is recorded).
+                if resp.status == 200 and isinstance(resp.body, dict):
+                    router.burst_settle(dec, resp.body.get("usage"))
                 served_ms = (time.monotonic() - t_dispatch) * 1000
                 if resp.status == 200:
                     # A complete answer: one latency observation (dispatch -> answer; the slot was held as long).
@@ -585,7 +759,7 @@ async def _chat_core(
                     dec.outcome = "upstream_error"
                     dec.outcome_detail = f"upstream {resp.status}"
                     router.record(dec)
-                    return _json(resp.status, resp.body, headers)
+                    return _json(resp.status, scrub_obj(resp.body, secret) if secret else resp.body, headers)
                 why = _envelope_problem(resp.body, req.n or 1)
                 if why:
                     raise AdapterError(f"upstream returned 200 but {why}", status=502, retryable=False, kind="bad_envelope")
@@ -631,6 +805,7 @@ async def _chat_core(
             elif connection_failed:
                 # Proven pre-dispatch failure: nothing reached the runtime, so no weights were loaded.
                 await reservation.release(submitted=False)
+                router.burst_release(dec, "the connection failed before anything was sent")
             else:
                 await reservation.release()
             if cluster_job and cluster_job.submitted:
@@ -645,17 +820,21 @@ async def _chat_core(
             if not isinstance(e, AdapterError):
                 state.requests_failed += 1
                 dec.outcome = "internal_error"
-                dec.outcome_detail = redact(f"{e.__class__.__name__}: {e}")[:200]
+                dec.outcome_detail = scrub(f"{e.__class__.__name__}: {e}", secret)[:200]
                 router.record(dec)
-                log.exception("unexpected error dispatching to %s", dep_id)
+                if secret:
+                    # A cloud dispatch: the exception text is scrubbed and no traceback is logged.
+                    log.error("unexpected error dispatching to %s: %s", dep_id, dec.outcome_detail)
+                else:
+                    log.exception("unexpected error dispatching to %s", dep_id)
                 return _json(500, error_body("internal gateway error", code="internal_error", modelsaar={"request_id": dec.request_id}), headers)
             if circuit:
                 circuit.record_failure()
-            dec.failover.append({"deployment": dep_id, "error": redact(e.message)[:200], "retryable": e.retryable})
+            dec.failover.append({"deployment": dep_id, "error": scrub(e.message, secret)[:200], "retryable": e.retryable})
             if e.kind == "unsupported_semantics":
                 dec.outcome = "unsupported_semantics"
                 router.record(dec)
-                return _json(400, error_body(e.message, code="unsupported_semantics", modelsaar={"request_id": dec.request_id}), headers)
+                return _json(400, error_body(scrub(e.message, secret) if secret else e.message, code="unsupported_semantics", modelsaar={"request_id": dec.request_id}), headers)
             next_id = next((c for c in candidate_ids if c not in tried), None)
             if e.retryable and attempts < max_attempts and next_id and dec.failover_allowed:
                 dec.reasons.append(f"failover: {dep_id} failed before response commitment ({e.kind}); trying {next_id}")
@@ -665,12 +844,12 @@ async def _chat_core(
                 dec.reasons.append(f"failover refused: {dec.failover_note}")
             state.requests_failed += 1
             dec.outcome = "upstream_bad_response" if e.kind == "bad_envelope" else "upstream_error"
-            dec.outcome_detail = redact(e.message)[:200]
+            dec.outcome_detail = scrub(e.message, secret)[:200]
             router.record(dec)
             return _json(
                 e.status,
                 error_body(
-                    f"backend failed before a response was committed: {redact(e.message)}",
+                    f"backend failed before a response was committed: {scrub(e.message, secret)}",
                     code="upstream_bad_response" if e.kind == "bad_envelope" else "upstream_error",
                     modelsaar={
                         "request_id": dec.request_id,
@@ -755,6 +934,7 @@ async def _relay(
     caller: str,
     expected_choices: int,
     dispatched_at: float | None = None,
+    secret: str | None = None,
 ) -> AsyncIterator[bytes]:
     """Relay upstream SSE to the client. After the first byte the response is committed.
 
@@ -812,13 +992,13 @@ async def _relay(
             dec.outcome = "stream_invalid_after_commit" if obs.malformed or not obs.valid_chunks else "stream_truncated_after_commit"
         else:
             dec.outcome = "stream_failed_after_commit"
-        dec.outcome_detail = redact(str(e))[:200]
+        dec.outcome_detail = scrub(str(e), secret)[:200]
         c = router.admission.circuit(router.registry.get(dep_id).backend_id) if router.registry.get(dep_id) else None
         if c:
             c.record_failure()
         yield sse_error_frame(
             "upstream stream failed after the response was committed; the gateway does not switch models "
-            f"mid-response ({redact(str(e))[:160]})",
+            f"mid-response ({scrub(str(e), secret)[:160]})",
             code="upstream_stream_error",
             modelsaar={"request_id": dec.request_id, "deployment": dep_id, "events_delivered": obs.events, "outcome": dec.outcome},
         )
@@ -832,6 +1012,7 @@ async def _relay(
             )
             await reservation.release()
             await upstream.close()
+            router.burst_settle(dec, obs.usage)  # usage missing: the cloud reservation stands (WO 4.4)
             # Only a validated, complete stream counts as a success for the circuit and for pinning.
             d = router.registry.get(dep_id)
             if dispatched_at is not None:
@@ -1184,7 +1365,7 @@ async def guardrails_endpoint(request: Request) -> Response:
     state.requests_total += 1
     gcfg = state.cfg.pipelines.guardrail
     try:
-        _require_caller(state, request)
+        caller = _require_caller(state, request)
         body = await _read_json(request, state.cfg.server.max_request_bytes)
         req = parse_guardrail_request(body, gcfg)
     except ProtocolError as e:
@@ -1192,7 +1373,7 @@ async def guardrails_endpoint(request: Request) -> Response:
         return _json(e.status, e.body())
     bodies = [(name, guardrail_chat_body(req, text, gcfg)) for name, text in req["criteria"]]
     try:
-        dec = router.route_role("guardrail", "guardrails", req["model"], max(bodies, key=lambda b: len(b[1]["messages"][-1]["content"]))[1], False, f"guardrails:{len(bodies)} criteria, target={req['target']}")
+        dec = router.route_role("guardrail", "guardrails", req["model"], max(bodies, key=lambda b: len(b[1]["messages"][-1]["content"]))[1], False, f"guardrails:{len(bodies)} criteria, target={req['target']}", caller_id=caller)
     except NoEligibleDeployment as e:
         state.requests_failed += 1
         return _no_eligible_response(e.decision)
@@ -1381,7 +1562,7 @@ async def ensemble_endpoint(request: Request) -> Response:
         return _no_eligible_response(e.decision)
     except _EnsembleDeadline:
         state.requests_failed += 1
-        dec = Decision(config_hash=state.cfg.config_hash, registry_version=router.registry.version, requested_model=req["model"], endpoint="ensemble", outcome="ensemble_deadline", outcome_detail=late + " while routing; nothing was dispatched")
+        dec = Decision(config_hash=state.cfg.config_hash, registry_version=router.registry.version, requested_model=req["model"], endpoint="ensemble", outcome="ensemble_deadline", outcome_detail=late + " while routing; nothing was dispatched", caller=recorded_caller(caller))
         router.record(dec)
         return _json(424, error_body(dec.outcome_detail, code="ensemble_deadline", modelsaar={"request_id": dec.request_id}), {"X-ModelSaar-Request-Id": dec.request_id})
     dec.endpoint = "ensemble"
@@ -1510,7 +1691,7 @@ async def ocr_endpoint(request: Request) -> Response:
     state.requests_total += 1
     ocfg = state.cfg.pipelines.ocr
     try:
-        _require_caller(state, request)
+        caller = _require_caller(state, request)
         body = await _read_json(request, state.cfg.server.max_request_bytes)
         req = parse_ocr_request(body, ocfg)
     except ProtocolError as e:
@@ -1531,9 +1712,9 @@ async def ocr_endpoint(request: Request) -> Response:
                     code="layout_unavailable",
                 ),
             )
-        if lc.engine == "service" and lc.locality != "local" and state.cfg.security.locality_mode == "local_only":
+        if lc.engine == "service" and lc.locality != "local" and state.cfg.security.local_only_routing:
             state.requests_failed += 1
-            return _json(422, error_body("the configured layout service is declared remote; refused under security.locality_mode=local_only", code="locality"))
+            return _json(422, error_body(f"the configured layout service is declared remote; refused under security.locality_mode={state.cfg.security.locality_mode}", code="locality"))
         try:
             page = open_page(req["layout_image"], ocfg)  # header only: an oversized page is refused before any decode or call
             if builtin:
@@ -1589,7 +1770,7 @@ async def ocr_endpoint(request: Request) -> Response:
             why = f"{source} no recognisable region" if not req["regions"] else f"{source} {len(req['regions'])} regions; the limit is pipelines.ocr.max_regions={ocfg.max_regions}"
             return _json(422 if not req["regions"] else 413, error_body(why, code="layout_regions", modelsaar={"layout": layout_info}))
     try:
-        dec = router.route_role("ocr", "ocr", req["model"], ocr_chat_body(req["model"], req["regions"][0], ocfg), True, f"ocr:{len(req['regions'])} region(s){' after layout' if layout_info else ''}")
+        dec = router.route_role("ocr", "ocr", req["model"], ocr_chat_body(req["model"], req["regions"][0], ocfg), True, f"ocr:{len(req['regions'])} region(s){' after layout' if layout_info else ''}", caller_id=caller)
     except NoEligibleDeployment as e:
         state.requests_failed += 1
         return _no_eligible_response(e.decision)
@@ -2388,6 +2569,8 @@ async def admin_status(request: Request) -> Response:
                 "log_prompts": state.cfg.security.log_prompts,
                 "telemetry_opt_in": state.cfg.security.telemetry_opt_in,
             },
+            # local_first_burst only (WO 4.7): current cap use against each limit, read without reserving.
+            **({"burst": admin_console.burst_status(state.cfg, r)} if state.cfg.security.locality_mode == "local_first_burst" else {}),
         },
     )
 
@@ -2412,6 +2595,59 @@ async def admin_decisions(request: Request) -> Response:
     return _json(200, {"decisions": state.store.recent_decisions(limit)})
 
 
+async def admin_decisions_feed(request: Request) -> Response:
+    """GET /admin/decisions/feed?since=<cursor>&limit=<n> (WO 5.7; docs/tray.md section 7). Admin key only.
+    ``feed.v1`` entries, newest first, built from the audit projection plus the feed-only ``runner_up`` and
+    ``top_factors``. No request or response content, whatever ``security.log_prompts`` says."""
+    state: GatewayState = request.app.state.gw
+    try:
+        _require_admin(state, request)
+    except ProtocolError as e:
+        return _json(e.status, e.body())
+    try:
+        limit = decision_feed.parse_limit(request.query_params.get("limit"))
+        body = decision_feed.page(state.store, request.query_params.get("since") or None, limit)
+    except decision_feed.FeedError as e:
+        return _json(400, error_body(str(e)))
+    return _json(200, body)
+
+
+async def admin_audit_export(request: Request) -> Response:
+    """GET /admin/audit/export?from=..&to=..&format=json|csv (WO 5.2; docs/audit-export.md). Admin key only.
+    Read-only: returns ``{"manifest": {...}, "data": "<the data file>"}``; the manifest's ``data_file.sha256`` is
+    over the UTF-8 bytes of ``data``, and the CLI renames ``data_file.name`` to the file it writes."""
+    from . import audit_export as ax
+
+    state: GatewayState = request.app.state.gw
+    try:
+        _require_admin(state, request)
+    except ProtocolError as e:
+        return _json(e.status, e.body())
+    q = request.query_params
+    fmt = q.get("format", "json")
+    try:
+        if "from" not in q or "to" not in q:
+            raise ax.AuditExportError("from and to are required (UTC; inclusive from, exclusive to)")
+        if fmt not in ax.ENDPOINT_FILE_NAMES:
+            raise ax.AuditExportError("format must be json or csv")
+        start, end = ax.parse_range(q["from"], q["to"])
+    except ax.AuditExportError as e:
+        return _json(400, error_body(str(e), code="invalid_request"))
+    db = state.store.path if state.store is not None else None
+    buf = io.BytesIO()
+    # One read snapshot on its own connection, paged by keyset (complete; the gateway's writes are not blocked).
+    # This response carries the whole projected export in one JSON body; `modelsaar audit export --via store`
+    # streams to disk instead.
+    try:
+        manifest = await asyncio.to_thread(
+            ax.export_db, db, start, end, fmt, buf, source="admin_endpoint", retention_days=state.cfg.observability.retention_days,
+            data_file_name=ax.ENDPOINT_FILE_NAMES[fmt], notes=ax.store_notes(state.cfg, db is not None and db.exists()),
+        )
+    except ax.AuditExportError as e:
+        return _json(500, error_body(str(e), code="audit_export_failed"))
+    return _json(200, {"manifest": manifest, "data": buf.getvalue().decode("utf-8")})
+
+
 async def admin_explain(request: Request) -> Response:
     """Dry-run routing for a request body without dispatching it."""
     state: GatewayState = request.app.state.gw
@@ -2424,9 +2660,9 @@ async def admin_explain(request: Request) -> Response:
     try:
         dec = await state.router.route_chat(body, dict(request.headers), "explain")
         dec.outcome = "explain_only"
-        return _json(200, dec.as_dict())
+        return _json(200, state.router.annotate(dec).as_dict())
     except NoEligibleDeployment as e:
-        return _json(200, e.decision.as_dict())
+        return _json(200, state.router.annotate(e.decision).as_dict())
 
 
 async def admin_refresh(request: Request) -> Response:
@@ -2458,8 +2694,8 @@ async def admin_probe(request: Request) -> Response:
         return _json(404, error_body(f"deployment {dep_id!r} not found", code="unknown_deployment"))
     if dep.role != "generative" or not dep.healthy:
         return _json(422, error_body(f"{dep_id} is not a healthy generative deployment", code="not_probeable"))
-    if state.cfg.security.locality_mode == "local_only" and dep.locality != "local":
-        return _json(422, error_body(f"{dep_id} is not local; probes send prompts and are refused under local_only", code="locality"))
+    if state.cfg.security.local_only_routing and dep.locality != "local":
+        return _json(422, error_body(f"{dep_id} is not local; probes send prompts and are refused under {state.cfg.security.locality_mode}", code="locality"))
     which = body.get("which") or None
     if which is not None and (not isinstance(which, list) or any(w not in PROBE_NAMES for w in which)):
         return _json(400, error_body(f"which must be a subset of {sorted(PROBE_NAMES)}", code="invalid_request_error"))
@@ -2614,7 +2850,9 @@ def build_app(cfg: Config, router: Router, auth: Auth, store: Store | None) -> S
             Route("/readyz", readyz, methods=["GET"]),
             Route("/admin/status", admin_status, methods=["GET"]),
             Route("/admin/decisions", admin_decisions, methods=["GET"]),
+            Route("/admin/decisions/feed", admin_decisions_feed, methods=["GET"]),  # before {request_id}
             Route("/admin/decisions/{request_id}", admin_decisions, methods=["GET"]),
+            Route("/admin/audit/export", admin_audit_export, methods=["GET"]),
             Route("/admin/explain", admin_explain, methods=["POST"]),
             Route("/admin/refresh", admin_refresh, methods=["POST"]),
             Route("/admin/probe", admin_probe, methods=["POST"]),
@@ -2634,6 +2872,7 @@ def build_app(cfg: Config, router: Router, auth: Auth, store: Store | None) -> S
             Route("/admin/console/settings", admin_console.settings, methods=["GET"]),
             Route("/admin/console/settings/{op}", admin_console.settings, methods=["POST"]),
         ],
+        middleware=[Middleware(AuditCallerScope)],
         lifespan=lifespan,
     )
     app.state.gw = state

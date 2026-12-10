@@ -15,7 +15,7 @@ Honest numbers: on one recorded run (3 models, 32 held-out tasks) `auto` and the
 
 An independent review found 18 real defects in the first public revision (privacy of tokenizer calls, failover inside tool round trips, memory budgets, embedding identity, evaluator scoring, file permissions…); the fixes and regression tests are in a draft PR you can read.
 
-Status: development preview, no release yet. Needs Python 3.10+ and a backend with a model. `curl -fsSL https://modelsaar.com/install.sh | sh` (pins a reviewed commit; read it first at https://modelsaar.com/get-started/).
+At the time of writing (October 2026) the status was development preview, with no release yet; the current release is 1.2.0 (stable). Needs Python 3.10+ and a backend with a model. `curl -fsSL https://modelsaar.com/install.sh | sh` (pins a reviewed commit; read it first at https://modelsaar.com/get-started/). <!-- claim: H01s -->
 
 Site: https://modelsaar.com · Source: https://github.com/gopalasubramanium/modelsaar
 

@@ -7,6 +7,8 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
+from ..security import current_audit_caller_hash
+
 
 @dataclass
 class Decision:
@@ -25,6 +27,13 @@ class Decision:
     chosen: str | None = None
     served_fingerprint: str = ""
     feedback_binding: str = ""
+    # "loopback-trusted" for a request served without an API key under security.trust_loopback (WO 1.9);
+    # empty, and absent from the record, for a keyed request and in records written before this field existed.
+    caller: str = ""
+    # Audit pseudonym of a keyed caller (WO 5.2; security.audit_caller_hash), taken from the request's
+    # authentication when the decision is created. Empty, and absent from the record, for a loopback-trusted or
+    # unauthenticated request and in records written before WO 5.2 (never back-filled).
+    caller_hash: str = field(default_factory=current_audit_caller_hash)
     evidence: str = ""
     classifier: dict[str, Any] = field(default_factory=dict)
     affinity: dict[str, Any] = field(default_factory=dict)
@@ -37,6 +46,20 @@ class Decision:
     # (no tool round trip, no reasoning continuation, no pinned session).
     failover_allowed: bool = True
     failover_note: str = ""
+    # What ties the request to one deployment, when something does: "tool_round_trip", "continuation" or
+    # "session". Empty when nothing does, and in records written before this field existed.
+    pin_reason: str = ""
+    # Policy context for explanations, metadata only (recorded since WO 1.6; absent from older records):
+    # the locality mode in force; the remedies of each excluded deployment, verbatim, from the eligibility
+    # filter or from the route that built the blocker by hand (embedding contract members, dimensions and
+    # identity; images on guardrail, OCR and decision routes). Every excluded deployment has a key; an
+    # empty list means its exclusion has no deployment-specific remedy, not that none was recorded.
+    # ``remedies`` above stays the de-duplicated list the 422 body carries. And, for every deployment
+    # named in ``candidates`` or ``exclusions``, its locality and the value and evidence kind of each
+    # capability the request required (``routing.eligibility.required_capabilities``).
+    locality_mode: str = ""
+    exclusion_remedies: dict[str, list[str]] = field(default_factory=dict)
+    deployment_facts: dict[str, dict[str, Any]] = field(default_factory=dict)
     translation_notes: list[str] = field(default_factory=list)
     requirements_note: str = ""
     # Client-compatibility fields the gateway consumed (session_id, cache_prompt) and what became of them.
@@ -67,6 +90,11 @@ class Decision:
     # Set only by a dry run (Router.route_chat(dry=True)): nothing was dispatched or recorded, and which
     # steps of a live request were skipped because they would send request content somewhere.
     dry_run: dict[str, Any] = field(default_factory=dict)
+    # security.locality_mode: local_first_burst only (ADR-002 section 6; WO 4.3). The keys `escalated_to_cloud`,
+    # `escalation_reason`, `local_classification` (per local candidate: class H/B/O/Q with its blockers or budget
+    # numbers) and `cloud` (per cloud candidate: provider, host, price entry, blockers). Metadata only, no
+    # prompt or completion text. Empty, and absent from the record, in every other mode.
+    burst: dict[str, Any] = field(default_factory=dict)
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -86,6 +114,8 @@ class Decision:
             "candidates": self.candidates,
             "chosen": self.chosen,
             **({"served_fingerprint": self.served_fingerprint, "feedback_binding": self.feedback_binding} if self.feedback_binding else {}),
+            **({"caller": self.caller} if self.caller else {}),
+            **({"caller_hash": self.caller_hash} if self.caller_hash else {}),
             "evidence": self.evidence,
             "classifier": self.classifier,
             "affinity": self.affinity,
@@ -96,6 +126,10 @@ class Decision:
             "failover": self.failover,
             "failover_allowed": self.failover_allowed,
             "failover_note": self.failover_note,
+            "pin_reason": self.pin_reason,
+            "locality_mode": self.locality_mode,
+            "exclusion_remedies": self.exclusion_remedies,
+            "deployment_facts": self.deployment_facts,
             "translation_notes": self.translation_notes,
             "requirements_note": self.requirements_note,
             "compat": self.compat,
@@ -108,6 +142,7 @@ class Decision:
             **({"research": self.research} if self.research else {}),
             **({"response": self.response} if self.response else {}),
             **({"dry_run": self.dry_run} if self.dry_run else {}),
+            **self.burst,
         }
 
     def summary_line(self) -> str:

@@ -43,4 +43,5 @@ Start with `modelsaar doctor` — it checks most of the items below and prints a
 | Admin console signs out on reload in another tab | the admin key is kept per browser tab on purpose | enter the key in that tab |
 
 Logs: `modelsaar serve` prints warnings only; set `observability.log_level: DEBUG` for more (still no
-prompt content unless `security.log_prompts: true`, which is for debugging only).
+prompt or completion content, with or without `security.log_prompts`, which only adds hosted-tool arguments and
+results to the hosted-tool call audit; see [privacy](privacy.md)).

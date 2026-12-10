@@ -74,7 +74,25 @@ Opening a request shows, in sentences:
   quality figure, one sentence says that quality did not decide and which operational estimates did
   (latency cost, loading cost, memory footprint, session affinity).
 * **Alternatives** and **Not eligible** — every candidate with its score and figures; every excluded
-  deployment with the reason it was excluded and the remedy.
+  deployment with its blockers and its remedies, verbatim as the eligibility filter (or the route that
+  built the blocker: embedding contract members, dimensions and identity; images on the guardrail, OCR
+  and decision routes) gave them, its locality, and the evidence behind each capability the request
+  required. "No deployment-specific remedy" for a deployment means its exclusion has no deployment-specific remedy;
+  for example, unknown vision on an OCR or decision model has none, because `modelsaar probe` probes
+  only generative deployments. The de-duplicated list of all
+  remedies below the table is the one a refused request's 422 body carries (`error.modelsaar.remedies`,
+  next to `blockers`); that body is unchanged.
+* **Memory and residency at decision time** — for the chosen deployment (and each alternative): the
+  resident set, the pool's memory budget and how much was counted in use with and without this choice, the
+  estimated load cost, and whether the choice would evict (and which models). A figure the runtime does not
+  report reads "unknown", never 0. Records from before this was recorded say "not recorded". See
+  [routing](routing.md#residency-and-the-memory-budget-in-each-explanation-wo-33).
+* **Pins, moves and failures** — whether failover to another model was allowed, the note that says why
+  not, and what pinned the request: a **tool round trip** (the turn carries results of tool calls that
+  deployment issued), a **continuation** (reasoning state only that deployment can use) or a **session**
+  pin. A tool follow-up is always pinned with failover not allowed, including when the deployment that
+  started the round trip no longer qualifies and the request is refused (outcome `affinity_broken`).
+  The locality mode in force (`security.locality_mode`) is shown here too.
 * **What happened** — the outcome, measured timings, failover, and what is known about the answer's form.
 
 Every number carries the kind of fact it is:
@@ -88,6 +106,21 @@ Every number carries the kind of fact it is:
 | heuristic | nothing known: a default adjusted by model size |
 | estimate | an operational estimate (latency, load, memory) made before dispatch |
 
+Each capability value of a candidate or excluded deployment carries the kind of evidence behind it
+(recorded with the decision, from the capability's provenance in the registry):
+
+| Evidence | Meaning | Registry provenance |
+|---|---|---|
+| probe | tested on this installation by a stored probe for the deployment's current fingerprint | `probe` |
+| operator | declared in config (`backends[].models` or `deployments[]`) | `operator` |
+| catalogue | the catalogue's model card; a claim, not a test | `source_claim` with a catalogue note |
+| unknown | nothing known; an unknown capability never qualifies a deployment | `none`, or no value |
+| runtime claim | the runtime's own metadata, such as the capabilities Ollama's `/api/show` lists | `source_claim` from the runtime |
+| adapter | what the gateway's adapter for that runtime can carry, whatever the model can do | `adapter` |
+
+The last two are named rather than folded into "catalogue" or "operator", so that a runtime's report or
+an adapter limit is not presented as a model card or an operator's declaration.
+
 Things the console states only when they are true:
 
 * **Research trial counts** (searches executed, claims supported, joint score, age) appear only for a
@@ -99,7 +132,9 @@ Things the console states only when they are true:
   or content). The page reports exactly that; that a tool was called says nothing about what it returned
   or whether the answer used it correctly. For older records it says the fact was not recorded.
 * Records written by older versions lack newer fields and are shown with what they have. An outcome the
-  console has no description for is shown as recorded, under "Other".
+  console has no description for is shown as recorded, under "Other". Per-deployment remedies, locality,
+  capability evidence, the pin reason and the locality mode are recorded since WO 1.6; for older records
+  each is shown as "not recorded", never inferred.
 
 ### Dry run
 
@@ -120,7 +155,8 @@ and `POST /admin/explain` are unchanged: they do ask the tokenizer and the class
 ### Privacy
 
 The decision log holds routing metadata. Prompts, answers, tool arguments and tool results are not in it
-and therefore not in the console. Strings chosen by clients (model names, tool names) are shown as text.
+and therefore not in the console. The pinning, locality and capability-evidence fields are policy
+metadata about deployments, read from the registry and config, never from the request. Strings chosen by clients (model names, tool names) are shown as text.
 
 ## Settings
 

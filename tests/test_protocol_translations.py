@@ -364,3 +364,256 @@ def test_translated_stream_disconnect_holds_uncertain_occupancy(gateway, fake, p
     assert stats["pool:pool"]["uncertain"] >= 1 or stats["backend:ollama"]["uncertain"] >= 1
     decs = gateway.admin.get("/admin/decisions?limit=5").json()["decisions"]
     assert any(d["outcome"] == "client_disconnected" and d["endpoint"] == path.rsplit("/", 1)[1] for d in decs)
+
+
+# ------------------------------------------------- WO 3.5: Claude Code-shaped Messages traffic
+# Modelled on what Claude Code's gateway documentation says it sends (code.claude.com/docs/en/llm-gateway-protocol,
+# read 2026-12-08): block-form `system` with cache_control, several custom tools, streamed turns, tool results,
+# `thinking: {"type": "adaptive"}` for model ids it does not recognise, `output_config`, `context_management`,
+# `role: "system"` entries, tool `strict`/`defer_loading`, and the optional count_tokens endpoint. Fixture backend
+# only; a real Claude Code run is NOT RUN. Every request carries CC_CANARY in its text, which must reach no decision
+# record and no log line.
+CC_CANARY = "WO35-CANARY-claude-code-7d1e"
+CC_SYSTEM = [
+    {"type": "text", "text": f"You are a coding agent. {CC_CANARY} system part one."},
+    {"type": "text", "text": "Use the tools to inspect files.", "cache_control": {"type": "ephemeral"}},
+]
+CC_TOOLS = [
+    {"name": "get_weather", "description": "weather", "input_schema": {"type": "object", "properties": {"city": {"type": "string"}}}},
+    {"name": "get_time", "description": "time", "input_schema": {"type": "object", "properties": {"city": {"type": "string"}}}},
+    {"name": "read_file", "description": "read a file", "input_schema": {"type": "object", "properties": {"path": {"type": "string"}}}, "cache_control": {"type": "ephemeral"}},
+]
+
+
+def _cc(body: dict) -> dict:
+    return {"model": "auto", "max_tokens": 1024, "system": CC_SYSTEM, "metadata": {"user_id": "user_abc"}, **body}
+
+
+def _no_canary(gateway, *request_ids: str) -> None:
+    for rid in request_ids:
+        assert CC_CANARY not in json.dumps(gateway.decision(rid)), "no prompt text in the decision record"
+
+
+def _refused(gateway, fake, body: dict, param: str) -> dict:
+    before = dispatched(fake)
+    r = amsg(gateway, body)
+    assert r.status_code == 400, r.text
+    b = r.json()
+    assert b["type"] == "error" and b["error"]["type"] == "invalid_request_error" and b["error"]["param"] == param
+    assert b["error"]["code"] in ("unsupported_messages_feature", "unsupported_content_type", "invalid_request_error")
+    assert b["error"]["modelsaar"]["remedies"] and all(isinstance(x, str) and x for x in b["error"]["modelsaar"]["remedies"]), "a typed refusal names a remedy"
+    assert dispatched(fake) == before, "refused before any backend is contacted"
+    assert CC_CANARY not in r.text
+    return b["error"]
+
+
+def test_messages_claude_code_system_blocks_and_several_tools_are_translated_not_dropped(gateway, fake):
+    body = _cc({"tools": CC_TOOLS, "tool_choice": {"type": "auto"}, "messages": [{"role": "user", "content": [{"type": "text", "text": f"Weather in Paris? {CC_CANARY}", "cache_control": {"type": "ephemeral"}}]}]})
+    # The translation: both system blocks, in order, as one system message; every tool with its schema.
+    chat, ctx = messages_to_chat(body)
+    assert chat["messages"][0] == {"role": "system", "content": f"You are a coding agent. {CC_CANARY} system part one.\n\nUse the tools to inspect files."}
+    assert [t["function"]["name"] for t in chat["tools"]] == ["get_weather", "get_time", "read_file"]
+    assert chat["tools"][2]["function"]["parameters"] == CC_TOOLS[2]["input_schema"] and chat["tool_choice"] == "auto" and chat["user"] == "user_abc"
+    r = amsg(gateway, body)
+    assert r.status_code == 200, r.text
+    sent = fake.requests[-1]
+    assert sent["roles"] == ["system", "user"] and sent["has_tools"] is True, "the system message and the tools reach the backend"
+    b = r.json()
+    assert b["stop_reason"] == "tool_use" and [c["name"] for c in b["content"] if c["type"] == "tool_use"] == ["get_weather"]
+    dec = gateway.decision(r.headers["x-modelsaar-request-id"])
+    assert "cache_control is advisory; prompt caching is managed by the backend (not forwarded, no cache hit promised)" in dec["compat"]["protocol_notes"]
+    _no_canary(gateway, r.headers["x-modelsaar-request-id"])
+
+
+def test_messages_claude_code_tool_choice_forms(gateway, fake):
+    msgs = [{"role": "user", "content": f"Call both tools in one turn {CC_CANARY}"}]
+    # auto with parallel tool use disabled: forwarded as parallel_tool_calls=false, never dropped.
+    r = amsg(gateway, _cc({"tools": CC_TOOLS, "tool_choice": {"type": "auto", "disable_parallel_tool_use": True}, "messages": msgs}))
+    assert r.status_code == 200, r.text
+    assert messages_to_chat(_cc({"tools": CC_TOOLS, "tool_choice": {"type": "auto", "disable_parallel_tool_use": True}, "messages": msgs}))[0]["parallel_tool_calls"] is False
+    # Ollama's OpenAI layer does not document parallel_tool_calls: the adapter does not forward it and records why.
+    assert "parallel_tool_calls" not in fake.requests[-1]["fields"]
+    assert "parallel_tool_calls is not a documented field of Ollama's OpenAI layer" in json.dumps(gateway.decision(r.headers["x-modelsaar-request-id"])), "recorded, not silent"
+    # none: the model is not offered the tools (Ollama's faithful translation), and that is recorded.
+    r = amsg(gateway, _cc({"tools": CC_TOOLS, "tool_choice": {"type": "none"}, "messages": msgs}))
+    assert r.status_code == 200, r.text
+    assert fake.requests[-1]["has_tools"] is False and r.json()["stop_reason"] == "end_turn"
+    assert any("tool_choice=none" in n for n in json.dumps(gateway.decision(r.headers["x-modelsaar-request-id"])).split('"'))
+    # any / a named tool: Ollama cannot force a tool call, so the request is refused, not weakened to auto.
+    for choice in ({"type": "any"}, {"type": "tool", "name": "get_time"}):
+        before = dispatched(fake)
+        r = amsg(gateway, _cc({"tools": CC_TOOLS, "tool_choice": choice, "messages": msgs}))
+        assert r.status_code in (400, 422), r.text
+        e = r.json()["error"]
+        assert r.json()["type"] == "error" and e["message"] and dispatched(fake) == before and CC_CANARY not in r.text
+        if r.status_code == 422:
+            assert e["modelsaar"]["blockers"] and e["modelsaar"]["remedies"]
+
+
+def test_messages_claude_code_streamed_tool_use_then_tool_result_stays_pinned_with_no_failover(gateway, fake):
+    c = httpx.Client(base_url=gateway.url, headers={"x-api-key": gateway.api_key, "anthropic-version": "2023-06-01"}, timeout=30)
+    q = {"role": "user", "content": f"Call both tools in one turn {CC_CANARY}"}
+    with c.stream("POST", "/v1/messages", json=_cc({"stream": True, "tools": CC_TOOLS, "messages": [q]})) as r1:
+        assert r1.status_code == 200
+        dep, rid1 = r1.headers["x-modelsaar-deployment"], r1.headers["x-modelsaar-request-id"]
+        events = sse(r1)
+    names = [n for n, _ in events]
+    assert names[0] == "message_start" and names[-2:] == ["message_delta", "message_stop"], "the full event sequence, in order"
+    uses = [d["content_block"] for n, d in events if n == "content_block_start" and d["content_block"]["type"] == "tool_use"]
+    assert [u["name"] for u in uses] == ["get_weather", "get_time"] and all(u["id"] for u in uses)
+    assert events[-2][1]["delta"]["stop_reason"] == "tool_use"
+    assistant = {"role": "assistant", "content": [{"type": "tool_use", "id": u["id"], "name": u["name"], "input": {"city": "Paris"}} for u in uses]}
+    results = {"role": "user", "content": [{"type": "tool_result", "tool_use_id": u["id"], "content": [{"type": "text", "text": f"ok {CC_CANARY}"}]} for u in uses]}
+    follow = _cc({"stream": True, "tools": CC_TOOLS, "messages": [q, assistant, results]})
+
+    # The deployment that issued the calls now fails with HTTP 500 before answering.
+    model = dep.split("/", 1)[1]
+    fake.models[model].behaviour = "error_500"
+    try:
+        # Control: an ordinary turn fails over to another eligible deployment, so failover is available here.
+        ctl = amsg(gateway, _cc({"tools": CC_TOOLS, "messages": [{"role": "user", "content": f"hello {CC_CANARY}"}]}))
+        assert ctl.status_code == 200, ctl.text
+        assert ctl.headers["x-modelsaar-deployment"] != dep and gateway.decision(ctl.headers["x-modelsaar-request-id"])["failover"][0]["deployment"] == dep
+
+        n = dispatched(fake)
+        with c.stream("POST", "/v1/messages", json=follow) as r2:
+            status, rid2 = r2.status_code, r2.headers["x-modelsaar-request-id"]
+            raw = b"".join(r2.iter_bytes()).decode()
+        assert status == 502, raw
+        err = json.loads(raw)
+        assert err["type"] == "error" and err["error"]["type"] == "api_error" and err["error"]["code"] == "upstream_error"
+        assert [q_["model"] for q_ in fake.requests[n:]] == [model], "only the pinned deployment was asked; no failover"
+        dec = gateway.decision(rid2)
+        assert dec["failover_allowed"] is False and dec["pin_reason"] == "tool_round_trip"
+        assert dec["affinity"]["tool_round_trip"] == dep and dec["chosen"] == dep
+        assert [f["deployment"] for f in dec.get("failover") or []] in ([], [dep]), "only the pinned deployment's own failure is recorded"
+        assert "tool" in dec["failover_note"]
+        assert dec["endpoint"] == "messages"
+    finally:
+        fake.models[model].behaviour = "ok"
+    # Once the deployment answers again, the same follow-up is served there, streamed.
+    with c.stream("POST", "/v1/messages", json=follow) as r3:
+        assert r3.status_code == 200 and r3.headers["x-modelsaar-deployment"] == dep
+        rid3 = r3.headers["x-modelsaar-request-id"]
+        ev3 = sse(r3)
+    assert [n for n, _ in ev3][-1] == "message_stop"
+    dec3 = gateway.decision(rid3)
+    assert dec3["failover_allowed"] is False and dec3["pin_reason"] == "tool_round_trip"
+    _no_canary(gateway, rid1, rid2, rid3, ctl.headers["x-modelsaar-request-id"])
+
+
+def test_messages_claude_code_image_blocks(gateway, fake):
+    img = {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": PNG}}
+    r = amsg(gateway, _cc({"tools": CC_TOOLS, "messages": [{"role": "user", "content": [img, {"type": "text", "text": f"What colour? {CC_CANARY}"}]}]}))
+    assert r.status_code == 200, r.text
+    assert r.headers["x-modelsaar-deployment"] == "ollama/big:27b", "only a vision deployment qualifies; the image is not dropped"
+    parts = messages_to_chat(_cc({"messages": [{"role": "user", "content": [img, {"type": "text", "text": "What colour?"}]}]}))[0]["messages"][-1]["content"]
+    assert parts[0] == {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{PNG}"}} and parts[1] == {"type": "text", "text": "What colour?"}
+    assert fake.requests[-1]["model"] == "big:27b"
+    assert PNG not in json.dumps(gateway.decision(r.headers["x-modelsaar-request-id"]))
+    _no_canary(gateway, r.headers["x-modelsaar-request-id"])
+    # An image inside a tool result (what a file-reading tool may return) is refused with a remedy, not dropped.
+    use = {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_1", "name": "read_file", "input": {"path": "a.png"}}]}
+    res = {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_1", "content": [img]}]}
+    e = _refused(gateway, fake, _cc({"tools": CC_TOOLS, "messages": [{"role": "user", "content": f"look {CC_CANARY}"}, use, res]}), "messages[2].content[0].content[0]")
+    assert "only text blocks" in e["message"] and "tool result" in e["modelsaar"]["remedies"][0]
+    # A file-id image needs Anthropic's file store: refused with a remedy.
+    e = _refused(gateway, fake, _cc({"messages": [{"role": "user", "content": [{"type": "image", "source": {"type": "file", "file_id": "file_1"}}]}]}), "messages[0].content[0]")
+    assert "base64" in e["modelsaar"]["remedies"][0]
+
+
+@pytest.mark.parametrize("thinking", [{"type": "adaptive"}, {"type": "enabled", "budget_tokens": 4096}])
+def test_messages_claude_code_thinking_requests_are_refused_with_a_remedy(gateway, fake, thinking):
+    e = _refused(gateway, fake, _cc({"thinking": thinking, "messages": [{"role": "user", "content": f"hi {CC_CANARY}"}]}), "thinking")
+    assert e["code"] == "unsupported_messages_feature" and "thinking budgets are an Anthropic-model contract" in e["message"]
+    assert e["modelsaar"]["remedies"] == ['omit `thinking` or send {"type": "disabled"}; a local deployment decides its own reasoning']
+
+
+def test_messages_claude_code_thinking_disabled_is_served_and_thinking_history_needs_continuation(gateway, fake):
+    r = amsg(gateway, _cc({"thinking": {"type": "disabled"}, "messages": [{"role": "user", "content": f"hi {CC_CANARY}"}]}))
+    assert r.status_code == 200, r.text
+    _no_canary(gateway, r.headers["x-modelsaar-request-id"])
+    # Replayed assistant thinking is reasoning-continuation state. No fixture deployment has continuation
+    # verified (unknown never qualifies), so the request is refused with 422, blockers and remedies, before
+    # dispatch: the thinking is not silently dropped to make the turn fit.
+    hist = [
+        {"role": "user", "content": f"q {CC_CANARY}"},
+        {"role": "assistant", "content": [{"type": "thinking", "thinking": f"hm {CC_CANARY}", "signature": "sig"}, {"type": "text", "text": "a"}]},
+        {"role": "user", "content": "and now?"},
+    ]
+    before = dispatched(fake)
+    r = amsg(gateway, _cc({"thinking": {"type": "disabled"}, "messages": hist}))
+    assert r.status_code == 422, r.text
+    e = r.json()["error"]
+    assert r.json()["type"] == "error" and e["code"] == "no_eligible_deployment" and dispatched(fake) == before
+    assert all(any("continuation" in b for b in bl) for bl in e["modelsaar"]["blockers"].values())
+    assert any("--which continuation" in x for x in e["modelsaar"]["remedies"]) and CC_CANARY not in r.text
+    assert any("thinking.signature" in n for n in messages_to_chat(_cc({"messages": hist}))[1]["notes"]), "the signature is recorded as not forwarded"
+
+
+@pytest.mark.parametrize(
+    "extra,param,remedy",
+    [
+        ({"output_config": {"effort": "high"}}, "output_config", "omit `output_config`"),
+        ({"context_management": {"edits": [{"type": "clear_tool_uses_20250919"}]}}, "context_management", "omit `context_management`"),
+        ({"tools": [{**CC_TOOLS[0], "strict": True}]}, "tools[0]", "remove ['strict'] from the tool definition"),
+        ({"tools": [{**CC_TOOLS[0], "defer_loading": True}]}, "tools[0]", "remove ['defer_loading'] from the tool definition"),
+        ({"tools": [{"type": "web_search_20250305", "name": "web_search"}]}, "tools[0]", "declare it as a custom tool (name, description, input_schema) that your client executes, or remove it"),
+        ({"top_k": 5}, "top_k", "omit top_k (temperature and top_p are translated)"),
+        ({"some_future_field": 1}, "some_future_field", "remove ['some_future_field'] from the request"),
+        ({"metadata": {"user_id": "u", "session": "s"}}, "metadata", "send only metadata.user_id"),
+        ({"messages": [{"role": "user", "content": [{"type": "text", "text": "x", "citations": [{"type": "char_location"}]}]}]}, "messages[0].content[0]", "remove `citations` from the text block"),
+        ({"system": [{"type": "text", "text": "x", "citations": []}]}, "system[0]", "remove ['citations'] from the text block"),
+        ({"messages": [{"role": "system", "content": "be terse"}, {"role": "user", "content": "hi"}]}, "messages[0]",
+         "put system instructions in the top-level `system` field; messages take only user and assistant roles"),
+        ({"messages": [{"role": "user", "content": [{"type": "document", "source": {"type": "base64", "media_type": "application/pdf", "data": "AAAA"}}]}]}, "messages[0].content[0]",
+         "send text, image (base64), tool_use, tool_result or thinking blocks; extract a document's text in the client first"),
+    ],
+)
+def test_messages_claude_code_unsupported_fields_are_refused_with_a_typed_error_and_remedy(gateway, fake, extra, param, remedy):
+    body = _cc({"messages": [{"role": "user", "content": f"hi {CC_CANARY}"}], **extra})
+    e = _refused(gateway, fake, body, param)
+    assert e["modelsaar"]["remedies"] == [remedy]
+
+
+def test_messages_claude_code_count_tokens_is_a_typed_refusal_and_reaches_no_model(gateway, fake):
+    """Claude Code's gateway page calls token counting optional and says Claude Code then estimates from
+    characters. ModelSaar keeps its typed 501 refusal (claim A17); how a real Claude Code reacts to the 501 is
+    NOT RUN."""
+    before = dispatched(fake)
+    c = httpx.Client(base_url=gateway.url, headers={"x-api-key": gateway.api_key, "anthropic-version": "2023-06-01"}, timeout=30)
+    r = c.post("/v1/messages/count_tokens", json={"model": "auto", "system": CC_SYSTEM, "tools": CC_TOOLS, "messages": [{"role": "user", "content": f"hi {CC_CANARY}"}]})
+    assert r.status_code == 501 and r.json()["error"]["code"] == "unsupported_protocol"
+    assert "/v1/messages/count_tokens is not implemented by ModelSaar" in r.json()["error"]["message"] and CC_CANARY not in r.text
+    assert dispatched(fake) == before
+
+
+def test_messages_claude_code_traffic_logs_no_prompt_text(gateway, fake, caplog):
+    import logging
+
+    caplog.set_level(logging.DEBUG)
+    amsg(gateway, _cc({"tools": CC_TOOLS, "messages": [{"role": "user", "content": f"Weather in Paris? {CC_CANARY}"}]}))
+    amsg(gateway, _cc({"thinking": {"type": "adaptive"}, "messages": [{"role": "user", "content": f"hi {CC_CANARY}"}]}))
+    with httpx.Client(base_url=gateway.url, headers={"x-api-key": gateway.api_key}, timeout=30) as c:
+        with c.stream("POST", "/v1/messages", json=_cc({"stream": True, "messages": [{"role": "user", "content": f"hello {CC_CANARY}"}]})) as r:
+            sse(r)
+    assert caplog.records, "the gateway logged something, so the check is not vacuous"
+    assert CC_CANARY not in caplog.text and all(CC_CANARY not in str(rec.args) for rec in caplog.records)
+    decs = gateway.admin.get("/admin/decisions?limit=20").json()["decisions"]
+    assert decs and CC_CANARY not in json.dumps(decs)
+
+
+def test_messages_refusal_remedies_unit():
+    with pytest.raises(ProtocolError) as e:
+        messages_to_chat({"model": "auto", "max_tokens": 5, "thinking": {"type": "adaptive"}, "messages": [{"role": "user", "content": "x"}]})
+    assert e.value.body()["error"]["modelsaar"] == {"remedies": ['omit `thinking` or send {"type": "disabled"}; a local deployment decides its own reasoning']}
+    # A malformed request is typed too, and carries no remedy unless one is given; other error bodies are unchanged.
+    with pytest.raises(ProtocolError) as e:
+        messages_to_chat({"model": "auto", "max_tokens": 0, "messages": [{"role": "user", "content": "x"}]})
+    assert "modelsaar" not in e.value.body()["error"]
+    assert ProtocolError("x").body() == {"error": {"message": "x", "type": "invalid_request_error", "param": None, "code": "invalid_request_error"}}
+    # A refusal of an untranslated feature always carries a remedy, even where none is spelled out.
+    from modelsaar.protocol.anthropic import _bad
+
+    assert _bad("nope", "some_field").remedies == ["remove `some_field` from the request; the gateway refuses what it does not translate instead of dropping it (docs/protocols.md lists what is translated)"]
+    assert _bad("malformed", "x", "invalid_request_error").remedies == []

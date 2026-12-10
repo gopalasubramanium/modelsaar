@@ -33,8 +33,13 @@ _TOP_LEVEL = frozenset(
 _STOP = {"stop": "end_turn", "length": "max_tokens", "tool_calls": "tool_use", "function_call": "tool_use", "content_filter": "refusal"}
 
 
-def _bad(msg: str, param: str | None = None, code: str = "unsupported_messages_feature") -> ProtocolError:
-    return ProtocolError(msg, status=400, code=code, param=param)
+def _bad(msg: str, param: str | None = None, code: str = "unsupported_messages_feature", remedy: str | None = None) -> ProtocolError:
+    """A typed 400 refusal. A refusal of something the gateway does not translate (any code but
+    ``invalid_request_error``) always carries a remedy (``error.modelsaar.remedies``): the given one, else
+    removing the named field. A malformed request carries one only when given."""
+    if remedy is None and code != "invalid_request_error" and param:
+        remedy = f"remove `{param}` from the request; the gateway refuses what it does not translate instead of dropping it (docs/protocols.md lists what is translated)"
+    return ProtocolError(msg, status=400, code=code, param=param, remedies=[remedy] if remedy else None)
 
 
 def _mid(prefix: str = "msg") -> str:
@@ -58,9 +63,11 @@ def _text_blocks(content: Any, where: str, notes: list[str]) -> str:
     for i, b in enumerate(content):
         if not isinstance(b, dict) or b.get("type") != "text" or not isinstance(b.get("text"), str):
             t = b.get("type") if isinstance(b, dict) else type(b).__name__
-            raise _bad(f"{where}[{i}]: only text blocks are supported here (got {t!r})", f"{where}[{i}]")
+            raise _bad(f"{where}[{i}]: only text blocks are supported here (got {t!r})", f"{where}[{i}]",
+                       remedy="send only text blocks here; images and other blocks inside a tool result or system prompt are not translated")
         if set(b) - {"type", "text", "cache_control"}:
-            raise _bad(f"{where}[{i}]: unsupported keys {sorted(set(b) - {'type', 'text', 'cache_control'})} (citations are not translated)", f"{where}[{i}]")
+            raise _bad(f"{where}[{i}]: unsupported keys {sorted(set(b) - {'type', 'text', 'cache_control'})} (citations are not translated)", f"{where}[{i}]",
+                       remedy=f"remove {sorted(set(b) - {'type', 'text', 'cache_control'})} from the text block")
         _cache_note(b, where, notes)
         out.append(b["text"])
     return "\n\n".join(out)
@@ -75,30 +82,33 @@ def _image(block: dict[str, Any], loc: str) -> dict[str, Any]:
     if src.get("type") == "url" and isinstance(src.get("url"), str):
         # Passed on as an external URL: the routing layer refuses to fetch it and excludes backends that would.
         return {"type": "image_url", "image_url": {"url": src["url"]}}
-    raise _bad(f"{loc}: image source type {src.get('type')!r} is not supported (file ids need Anthropic's file store)", loc)
+    raise _bad(f"{loc}: image source type {src.get('type')!r} is not supported (file ids need Anthropic's file store)", loc,
+               remedy="send the image inline as a base64 source (or a url source)")
 
 
 def messages_to_chat(body: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
     unknown = set(body) - _TOP_LEVEL
     if unknown:
-        raise _bad(f"unsupported request field(s): {sorted(unknown)}", sorted(unknown)[0])
+        raise _bad(f"unsupported request field(s): {sorted(unknown)}", sorted(unknown)[0], remedy=f"remove {sorted(unknown)} from the request")
     if not isinstance(body.get("model"), str) or not body["model"]:
         raise _bad("model is required", "model", "invalid_request_error")
     mt = body.get("max_tokens")
     if not isinstance(mt, int) or isinstance(mt, bool) or mt < 1:
         raise _bad("max_tokens is required and must be a positive integer", "max_tokens", "invalid_request_error")
     if body.get("top_k") is not None:
-        raise _bad("top_k has no chat-completions equivalent on this gateway and is not silently dropped", "top_k")
+        raise _bad("top_k has no chat-completions equivalent on this gateway and is not silently dropped", "top_k",
+                   remedy="omit top_k (temperature and top_p are translated)")
     th = body.get("thinking")
     if th is not None and not (isinstance(th, dict) and th.get("type") == "disabled"):
         raise _bad(
             "thinking budgets are an Anthropic-model contract and are not translated; omit `thinking` (a local "
             "deployment decides its own reasoning) or send {\"type\": \"disabled\"}",
             "thinking",
+            remedy="omit `thinking` or send {\"type\": \"disabled\"}; a local deployment decides its own reasoning",
         )
     for k in ("mcp_servers", "container", "context_management", "output_config", "service_tier"):
         if body.get(k):
-            raise _bad(f"{k} needs Anthropic-hosted functionality and is not supported", k)
+            raise _bad(f"{k} needs Anthropic-hosted functionality and is not supported", k, remedy=f"omit `{k}`")
     notes: list[str] = []
     messages: list[dict[str, Any]] = []
     if body.get("system") is not None:
@@ -109,7 +119,8 @@ def messages_to_chat(body: dict[str, Any]) -> tuple[dict[str, Any], dict[str, An
     for i, m in enumerate(raw):
         loc = f"messages[{i}]"
         if not isinstance(m, dict) or m.get("role") not in ("user", "assistant"):
-            raise _bad(f"{loc}: role must be user or assistant", loc, "invalid_request_error")
+            raise _bad(f"{loc}: role must be user or assistant", loc, "invalid_request_error",
+                       remedy="put system instructions in the top-level `system` field; messages take only user and assistant roles")
         role, content = m["role"], m.get("content")
         if isinstance(content, str):
             messages.append({"role": role, "content": content})
@@ -130,7 +141,7 @@ def messages_to_chat(body: dict[str, Any]) -> tuple[dict[str, Any], dict[str, An
                 if not isinstance(b.get("text"), str):
                     raise _bad(f"{bloc}: text block requires a string 'text'", bloc, "invalid_request_error")
                 if b.get("citations"):
-                    raise _bad(f"{bloc}: citations are not translated", bloc)
+                    raise _bad(f"{bloc}: citations are not translated", bloc, remedy="remove `citations` from the text block")
                 parts.append({"type": "text", "text": b["text"]})
             elif t == "image" and role == "user":
                 parts.append(_image(b, bloc))
@@ -155,13 +166,15 @@ def messages_to_chat(body: dict[str, Any]) -> tuple[dict[str, Any], dict[str, An
                     if n not in notes:
                         notes.append(n)
             elif t == "redacted_thinking":
-                raise _bad(f"{bloc}: redacted_thinking is opaque provider state and cannot be consumed by another deployment", bloc, "unsupported_stateful_feature")
+                raise _bad(f"{bloc}: redacted_thinking is opaque provider state and cannot be consumed by another deployment", bloc, "unsupported_stateful_feature",
+                           remedy="remove redacted_thinking blocks from the history, or start a new conversation")
             else:
                 raise _bad(
                     f"{bloc}: unsupported content block type {t!r} for role {role} (supported: text, image, tool_use, "
                     "tool_result, thinking; documents, files and server-tool blocks are not forwarded)",
                     bloc,
                     "unsupported_content_type",
+                    remedy="send text, image (base64), tool_use, tool_result or thinking blocks; extract a document's text in the client first",
                 )
         if role == "user":
             # Tool results first (they answer the previous assistant turn), then any accompanying user text.
@@ -192,12 +205,13 @@ def messages_to_chat(body: dict[str, Any]) -> tuple[dict[str, Any], dict[str, An
                     f"{loc}: tool type {t.get('type')!r} is an Anthropic server/client-defined tool; the gateway executes "
                     "no tools and supports only custom tools with an input_schema",
                     loc,
+                    remedy="declare it as a custom tool (name, description, input_schema) that your client executes, or remove it",
                 )
             if not isinstance(t.get("name"), str) or not isinstance(t.get("input_schema"), dict):
                 raise _bad(f"{loc}: custom tool requires name and input_schema", loc, "invalid_request_error")
             extra = set(t) - {"type", "name", "description", "input_schema", "cache_control"}
             if extra:
-                raise _bad(f"{loc}: unsupported keys {sorted(extra)}", loc)
+                raise _bad(f"{loc}: unsupported keys {sorted(extra)}", loc, remedy=f"remove {sorted(extra)} from the tool definition")
             _cache_note(t, loc, notes)
             fn: dict[str, Any] = {"name": t["name"], "parameters": t["input_schema"]}
             if t.get("description") is not None:
@@ -227,7 +241,7 @@ def messages_to_chat(body: dict[str, Any]) -> tuple[dict[str, Any], dict[str, An
     md = body.get("metadata")
     if md is not None:
         if not isinstance(md, dict) or set(md) - {"user_id"}:
-            raise _bad("metadata supports only user_id", "metadata")
+            raise _bad("metadata supports only user_id", "metadata", remedy="send only metadata.user_id")
         if md.get("user_id") is not None:
             chat["user"] = str(md["user_id"])
     if body.get("stream"):

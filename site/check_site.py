@@ -7,7 +7,9 @@ Checks: every internal link and asset resolves; exactly one <h1>, a <title>, a d
 canonical on every page; JSON-LD parses; the sitemap lists every indexable page and only those; robots
 and 404 exist; no placeholder text; the installer embeds the pinned SHA and passes `sh -n`; the
 commands the pages show match site/facts.py; the CLI commands mentioned in copy exist in the real CLI;
-no page contradicts the recorded release state (stale "nothing is published" claims).
+no page contradicts the recorded release state (stale "nothing is published" claims); the claim registry
+(site/claims.json) cites only existing evidence paths, every `fixture` claim cites a test node, every
+data-claim id on a page is in the registry and every NOT RUN claim on a page shows a visible "NOT RUN" label.
 Exit 1 on any failure. This is the durable regression check for the website.
 """
 
@@ -25,6 +27,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "site"))
+import claim_registry  # noqa: E402
 import facts  # noqa: E402
 
 DIST = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "site/dist"
@@ -150,6 +153,18 @@ for page in pages:
         if href.startswith("//"):
             err(f"{rel}: protocol-relative link {href}")
 
+# claim registry: evidence exists, fixture claims name a test, pages reference only registered claims and
+# label NOT RUN claims visibly (site/claim_registry.py holds the checks; tests/test_site_claims.py covers them)
+try:
+    claims = claim_registry.load()
+except (OSError, ValueError, KeyError) as e:
+    claims = []
+    err(f"claim registry {claim_registry.REGISTRY.relative_to(ROOT)} unreadable: {e}")
+for e in claim_registry.validate_registry(claims, ROOT):
+    err(f"claim registry: {e}")
+for e in claim_registry.validate_pages({"/" + str(p.relative_to(DIST)): p.read_text(encoding="utf-8") for p in pages}, claims):
+    err(e)
+
 # sitemap / robots / 404
 sm = DIST / "sitemap.xml"
 if not sm.exists():
@@ -228,6 +243,9 @@ for c in facts.CLIENT_CONFIG_COMMANDS.values():
 # recorded in facts, no page, llms.txt or the installer may still say (in the present tense) that nothing is
 # tagged or published, or that the installer predates released features. Dated history is exempt by page
 # (the changelog and the review/progress records), not by phrase.
+# The old status phrase, assembled from two parts so that this file does not itself contain it: the acceptance grep
+# for it over site/ must find only the dated history lines of the launch drafts.
+_DEV_PREVIEW = "development" + " preview"
 STALE_CLAIMS = (
     "no stable release", "no release has been tagged", "no package is published", "no pypi package is published",
     "no package or image is published", "is published yet", "not published yet", "still predates",
@@ -238,7 +256,14 @@ STALE_CLAIMS = (
     # protocol surfaces that exist since 0.2 must not be described as missing
     "anthropic messages return an explicit 501", "anthropic messages (explicit 501)", "returns 501 for /v1/responses",
     "which modelsaar does not implement", "ocr and decision-model pipelines not implemented", "not run with a real model or a real agent client",
+    # the opt-in response store exists since 0.2
+    "there is no response store",
+    # the stale status banner, in both known wordings and with an em dash, an en dash or a hyphen, and the bare status
+    *(f"{_DEV_PREVIEW} {dash} {rest}no stable release yet" for dash in ("\u2014", "\u2013", "-") for rest in ("", "open source, ")),
+    _DEV_PREVIEW,
 )
+# The same banner however it is spaced or dashed (checked on whitespace-normalised, lower-cased text).
+STALE_PATTERNS = (re.compile(_DEV_PREVIEW + r"\s*[\u2014\u2013-]\s*(open source,\s*)?no stable release yet"),)
 DATED_HISTORY = ("changelog", "review-", "progress", "verification-report", "backlog")
 if getattr(facts, "STABLE_TAG", "") and getattr(facts, "PYPI_VERSION", ""):
     def _plain(text: str) -> str:
@@ -253,6 +278,9 @@ if getattr(facts, "STABLE_TAG", "") and getattr(facts, "PYPI_VERSION", ""):
             if phrase in body:
                 k = body.index(phrase)
                 err(f"stale release claim in {f.relative_to(DIST)}: \"{phrase}\" (…{body[max(0, k - 60):k + len(phrase) + 40]}…)")
+        for pattern in STALE_PATTERNS:
+            for m in pattern.finditer(body):
+                err(f"stale release claim in {f.relative_to(DIST)}: \"{m.group(0)}\"")
     llms = (DIST / "llms.txt").read_text(encoding="utf-8") if (DIST / "llms.txt").exists() else ""
     for must in (facts.STABLE_TAG, f"modelsaar=={facts.PYPI_VERSION}", facts.STABLE_COMMIT):
         if must not in llms:

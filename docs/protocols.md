@@ -1,10 +1,11 @@
 # Protocols: Chat Completions, Responses, Anthropic Messages
 
 ModelSaar's native surface is OpenAI Chat Completions (`POST /v1/chat/completions`). Two further
-protocols are accepted as **stateless, fail-closed translations onto that same path**: the request is
+protocols are accepted as **fail-closed translations onto that same path**, stateless unless the operator enables the
+opt-in response store (below): the request is
 translated, then routed, admitted, dispatched and committed by exactly the code that serves chat
 completions (`server.py::_chat_core`), and the answer is translated back. No protocol gets a second,
-weaker routing path, and nothing is renamed to look stateful.
+weaker routing path, and nothing is renamed to look stateful. <!-- claim: A01 --> <!-- claim: A06 --> <!-- claim: A15 --> <!-- claim: W26 -->
 
 *Fail-closed* means: a field or item that would change what the model is asked, or that depends on state
 or tools hosted by the original provider, is refused with a typed `400` **before any backend is
@@ -14,8 +15,12 @@ contacted**. Two purely advisory markers are recorded as translation notes on th
 Evidence: `tests/test_protocol_translations.py` (real HTTP against the controlled fake backend) and
 `scripts/protocol_sdk_check.py` (the installed `modelsaar serve` driven by the official `openai` and
 `anthropic` Python SDKs — real client libraries, **simulated** models; record in
-`docs/live-runs/2026-12-04-roadmap/protocol-sdk-check.txt`). Not run: a real model behind either
-protocol, and any real agent client (Codex CLI, Claude Code) end to end.
+`docs/live-runs/2026-12-04-roadmap/protocol-sdk-check.txt`). Live at v0.2.0 (2026-12-05, GX10, operator-reported;
+`docs/live-runs/2026-12-05-gx10-0.2.0-canary/`): plain requests to both protocols with a real model, by direct HTTP and
+through the official SDKs. Live at development commit `b105a1ac` (before 0.3.0): a streamed function call and its
+follow-up over both protocols, by direct HTTP (`docs/live-runs/2026-12-05-gateway-capabilities/`). No live run is
+recorded for 1.2.0. NOT RUN: image input over either protocol with a real model, and any real agent client (Codex CLI,
+Claude Code) end to end. <!-- claim: A06 --> <!-- claim: A15 -->
 
 ## `POST /v1/responses` — stateless subset
 
@@ -27,14 +32,15 @@ protocol, and any real agent client (Codex CLI, Claude Code) end to end.
 | `text.format` `text` / `json_object` / `json_schema` | `response_format`; a schema is routed only to a deployment with verified `json_schema` |
 | `max_output_tokens`, `temperature`, `top_p`, `reasoning.effort`, `metadata`, `user`, `stream` | translated |
 | `store` omitted or `false` | accepted; the response object says `"store": false` |
-| `store: true`, `previous_response_id` | **default: 400 `unsupported_stateful_feature`**; with the opt-in local response store (below) they are real state |
-| `conversation` | **400 `unsupported_stateful_feature`** in 0.2.0 and by default; accepted with the opt-in Conversations API (after 0.2.0, below) |
+| `store: true`, `previous_response_id` | **default: 400 `unsupported_stateful_feature`**; with the opt-in local response store (below) they are real state <!-- claim: A09s --> <!-- claim: A09p --> <!-- claim: A10s --> <!-- claim: A10p --> |
+| `conversation` | **400 `unsupported_stateful_feature`** in 0.2.0 and by default; accepted with the opt-in Conversations API (from 0.3.0, below) <!-- claim: C00 --> <!-- claim: C06 --> |
 | `background`, `prompt`, `item_reference` items, encrypted `reasoning` items | **400 `unsupported_stateful_feature`** (always) |
 | `include`, `truncation: auto`, `input_file`/audio parts, `top_logprobs`, `service_tier`, unknown fields | **400 `unsupported_responses_feature`** / `unsupported_content_type` |
-| hosted tools (`file_search`, `mcp`, `modelsaar_http`), `max_tool_calls` | **400** in 0.2.0 and by default; with the opt-in catalogue (after 0.2.0, [hosted-tools.md](hosted-tools.md)) the gateway runs them |
+| hosted tools (`file_search`, `mcp`, `modelsaar_http`), `max_tool_calls` | **400** in 0.2.0 and by default; with the opt-in catalogue (from 0.3.0, [hosted-tools.md](hosted-tools.md)) the gateway runs them <!-- claim: W36 --> <!-- claim: M55 --> |
 | `web_search`, `code_interpreter`, `computer_use`, `image_generation`, any other tool type | **400 `unsupported_responses_feature`** (always) |
-| `GET/DELETE /v1/responses/{id}` | **501** by default; served from the opt-in local response store when enabled |
-| `/v1/responses/{id}/cancel`, `/input_items` | **501 `unsupported_protocol`** (always) |
+| `GET /v1/responses/{id}` | **501 `unsupported_protocol`** while the response store is off (the default); served from the opt-in local response store when enabled <!-- claim: A12g --> <!-- claim: A13g --> |
+| `DELETE /v1/responses/{id}` | deletes from the opt-in local response store when enabled; with the store off, NOT RUN (no test sends it) <!-- claim: A13d --> <!-- claim: A12d --> |
+| `POST /v1/responses/{id}/cancel`, `GET /v1/responses/{id}/input_items` | **501** (always; the status is tested, the error code is not asserted) <!-- claim: A14c --> <!-- claim: A14i --> |
 
 Response: a `response` object (`output` items `reasoning`, `message` with `output_text`, `function_call`
 with the backend's `call_id`), `usage` mapped from the backend, `status` `completed` or `incomplete`
@@ -47,7 +53,7 @@ second model's text.
 ### Stateful Responses: the opt-in local response store
 
 The original build brief lists *stateful Responses* as later work and forbids emulating it "by renaming
-Chat Completions fields". It is therefore implemented as actual state, and only when an operator turns it on:
+Chat Completions fields". It is therefore implemented as actual state, and only when an operator turns it on: <!-- claim: A09s --> <!-- claim: A10s -->
 
 ```yaml
 protocols:
@@ -64,7 +70,7 @@ protocols:
   as ordinary history (text and tool calls) before the new `input`, and the request is routed and filtered
   like any other. A chain is one affinity session, so follow-up turns prefer the deployment that answered
   before. Unknown, expired or foreign ids → `404 previous_response_not_found`; longer than `max_chain` → `400`.
-* `GET /v1/responses/{id}` returns the stored object; `DELETE` removes it (and breaks continuation from it).
+* `GET /v1/responses/{id}` returns the stored object; `DELETE` removes it (and breaks continuation from it). <!-- claim: A13g --> <!-- claim: A13d --> <!-- claim: A10p -->
 * A failed or truncated stream is never stored. Stored `reasoning` items are returned on retrieval but are
   **not** replayed into the next turn (recorded as a protocol note on the decision).
 * Still not state this gateway has, and still refused: background runs, `prompt` templates,
@@ -72,16 +78,17 @@ protocols:
   ([hosted-tools.md](hosted-tools.md)). The Conversations API is
   refused in 0.2.0 and exists as a separate opt-in after it (next section).
 
-Evidence: `tests/test_responses_store.py` (5); live on the GX10 (owner's check, 2026-12-05): create, GET,
-`previous_response_id` recalled a synthetic word, DELETE → 404.
+Evidence: `tests/test_responses_store.py` (5); live on the 0.2.0 application source on the GX10 (owner's check,
+2026-12-05, `docs/live-runs/2026-12-05-gateway-capabilities/`): create, GET, `previous_response_id` recalled a
+synthetic word, DELETE → 404. No live run is recorded for 1.2.0. <!-- claim: F03 --> <!-- claim: FL03v -->
 
-### Conversations API (opt-in; unreleased, after 0.2.0)
+### Conversations API (opt-in; from 0.3.0)
 
 ```yaml
 protocols:
   responses_store: {enabled: true}       # required: conversations are stored state
   conversations:
-    enabled: true                        # default false -> every /v1/conversations route is 501, `conversation` is 400
+    enabled: true                        # default false -> /v1/conversations answers 501 (POST and GET are tested), `conversation` is 400 (claim C00)
     ttl_s: 604800                        # since the last write; expiry removes the conversation and its items
     max_items: 500                       # per conversation
     max_item_bytes: 200000               # UTF-8 bytes of the item as it is stored
@@ -90,16 +97,17 @@ protocols:
 ```
 
 A conversation is an ordered list of items — the item shapes `POST /v1/responses` takes as `input` and
-returns as `output` — owned by the API key that created it.
+returns as `output` — owned by the API key that created it. <!-- claim: W36 -->
 
 | route | behaviour |
 |---|---|
-| `POST /v1/conversations` `{items?, metadata?}` | creates it; returns `{id: "conv_…", object: "conversation", created_at, metadata}` |
-| `GET` / `POST` / `DELETE /v1/conversations/{id}` | retrieve; update `metadata`; delete with all items |
-| `POST /v1/conversations/{id}/items` `{items: [...]}` (≤ 20 per call) | appends; returns the stored items with their ids |
-| `GET /v1/conversations/{id}/items?limit=&order=&after=` | cursor pagination (`limit` 1–100, default 20; `order` `desc` by default; `after` = an item id); `{object: "list", data, first_id, last_id, has_more}` |
-| `GET` / `DELETE /v1/conversations/{id}/items/{item_id}` | one item |
-| `POST /v1/responses` with `conversation: "conv_…"` (or `{"id": …}`) | replays the stored items as history in front of `input`, then appends this turn's input items and output items; the response carries `conversation: {id}` |
+| `POST /v1/conversations` `{items?, metadata?}` | creates it; returns `{id: "conv_…", object: "conversation", created_at, metadata}` <!-- claim: C01 --> |
+| `GET` / `DELETE /v1/conversations/{id}` | retrieve; delete with all items <!-- claim: C02 --> <!-- claim: C02d --> |
+| `POST /v1/conversations/{id}` | updates `metadata`; NOT RUN (no test sends it) <!-- claim: C02u --> |
+| `POST /v1/conversations/{id}/items` `{items: [...]}` | appends; returns the stored items with their ids. The bound of 20 items per call is NOT RUN (no test sends 21) <!-- claim: C03 --> <!-- claim: C03b --> |
+| `GET /v1/conversations/{id}/items?limit=&order=&after=` | cursor pagination in both orders (`limit` 1–100; `order` `asc`/`desc`; `after` = an item id); `{object: "list", data, first_id, last_id, has_more}`. The defaults (`limit` 20, `order` `desc`) are NOT RUN (not asserted) <!-- claim: C04 --> <!-- claim: C04d --> |
+| `GET` / `DELETE /v1/conversations/{id}/items/{item_id}` | one item <!-- claim: C05 --> |
+| `POST /v1/responses` with `conversation: "conv_…"` (or `{"id": …}`) | replays the stored items as history in front of `input`, then appends this turn's input items and output items; the response carries `conversation: {id}` <!-- claim: C06 --> |
 
 Rules:
 
@@ -134,7 +142,7 @@ Rules:
   `422 conversation_output_not_replayable` (the message carries the model's refusal text), or a terminal
   `response.failed` on a stream — and the conversation is unchanged and usable. Outside a conversation a
   refusal is returned as an ordinary answer. A streaming response carries the refusal fragments in
-  `response.refusal.delta` and the complete refusal in `response.refusal.done`.
+  `response.refusal.delta` and the complete refusal in `response.refusal.done`. <!-- claim: C08 -->
 * **One stored representation.** An item is serialised once, as compact UTF-8 JSON; `max_item_bytes` is the
   size of exactly those bytes (three-byte characters count as three), and those bytes are what is stored.
 * **Storable items** are the ones the Responses translation can replay: `message` (text and inline image
@@ -142,7 +150,7 @@ Rules:
   produced ([hosted-tools.md](hosted-tools.md); a caller cannot append one of its own). `reasoning` items,
   files, audio and `item_reference` are refused at the door (`400 unsupported_conversation_item`), not at
   the next turn.
-  Output `reasoning` items of a turn are returned in that response and not stored.
+  Output `reasoning` items of a turn are returned in that response and not stored. <!-- claim: C07 -->
 * **`conversation` and `previous_response_id`** are two ways to continue; sending both is `400`. `store: true`
   still stores the response object independently.
 * **Affinity.** One conversation is one affinity session, so later turns prefer the deployment that
@@ -160,7 +168,9 @@ models); live on the GX10 (owner's check, 2026-12-05): a stored fact recalled in
 
 Authentication accepts `x-api-key: <ModelSaar key>` or `Authorization: Bearer`; `anthropic-version` is
 accepted and ignored. Errors use Anthropic's envelope (`{"type": "error", "error": {...}}`) and keep the
-gateway's `code` and `modelsaar` diagnostics.
+gateway's `code` and `modelsaar` diagnostics. Every `400` refusal of something the gateway does not translate
+names what to change in `error.modelsaar.remedies` (since WO 3.5; for example "omit `thinking` or send
+{"type": "disabled"}"); a malformed request is typed but carries a remedy only where one is spelled out.
 
 | request | disposition |
 |---|---|
@@ -171,7 +181,7 @@ gateway's `code` and `modelsaar` diagnostics.
 | `tool_result.is_error` | **recorded note**: the result text is forwarded unchanged; the flag is not representable |
 | `thinking` budgets (`enabled`/`adaptive`), `top_k`, server/client-defined tools (`web_search_*`, `bash_*`, `computer_*`, `text_editor_*`, `code_execution_*`), `mcp_servers`, `container`, `context_management`, `output_config`, `service_tier`, `document`/file blocks, images inside tool results, citations, unknown fields | **400 `unsupported_messages_feature`** / `unsupported_content_type` |
 | `redacted_thinking` blocks | **400 `unsupported_stateful_feature`** (opaque provider state) |
-| `/v1/messages/count_tokens`, `/v1/messages/batches` | **501 `unsupported_protocol`** |
+| `POST /v1/messages/count_tokens`, `POST /v1/messages/batches` | **501 `unsupported_protocol`**; the `GET` forms are registered but untested (NOT RUN) <!-- claim: A17 --> <!-- claim: A18 --> <!-- claim: A18g --> <!-- claim: A19 --> |
 
 Response: a `message` with `thinking` (from the backend's `reasoning_content`, empty `signature`), `text`
 and `tool_use` blocks; `stop_reason` `end_turn`/`max_tokens`/`tool_use`. A tool call whose arguments are not
@@ -183,7 +193,7 @@ per call). A post-commit backend failure ends the stream with an `error` event a
 
 ## What the translations do not establish
 
-Protocol acceptance only. A local model's tool-calling or reasoning behaviour is whatever that deployment
+NOT RUN, and not established by the tests: anything beyond protocol acceptance. A local model's tool-calling or reasoning behaviour is whatever that deployment
 does under Chat Completions; a client built around a hosted provider's model (prompt formats, hosted tools,
 thinking signatures) may still behave differently. Per-client compatibility remains a tested property of
-an exact client, gateway and deployment combination.
+an exact client, gateway and deployment combination. <!-- claim: E01 -->

@@ -28,10 +28,12 @@ import markdown
 ROOT = Path(__file__).resolve().parent.parent
 SITE = ROOT / "site"
 sys.path.insert(0, str(SITE))
+import claim_registry  # noqa: E402  (site/claim_registry.py)
 import components  # noqa: E402  (site/components.py)
 import facts  # noqa: E402  (site/facts.py)
 
 PRODUCTION_URL = "https://modelsaar.com"
+CLAIMS = claim_registry.load()
 
 
 # --------------------------------------------------------------------------- #
@@ -263,14 +265,16 @@ Source: {esc(facts.REPO_URL)}. Licence: {esc(facts.LICENSE)}.
 # content
 # --------------------------------------------------------------------------- #
 def render_fragment(site: Site, name: str, **vars) -> str:  # type: ignore[no-untyped-def]
-    """Content fragments are HTML with {{ expr }} placeholders evaluated against facts + vars."""
+    """Content fragments are HTML with {{ expr }} placeholders evaluated against facts + vars.
+
+    An element tagged data-claim="<id>" whose registry status is NOT RUN gets a visible NOT RUN label."""
     text = (SITE / "content" / name).read_text(encoding="utf-8")
     ctx = {"facts": facts, "c": components, "site": site, "esc": esc, "href": site.href, "cmd": components.cmd, **vars}
 
     def sub(m: re.Match) -> str:
         return str(eval(m.group(1), {}, ctx))  # noqa: S307 - build-time templates authored in this repo
 
-    return re.sub(r"\{\{\s*(.+?)\s*\}\}", sub, text)
+    return claim_registry.render_not_run_labels(re.sub(r"\{\{\s*(.+?)\s*\}\}", sub, text), CLAIMS)
 
 
 DOC_PAGES = [
@@ -278,11 +282,14 @@ DOC_PAGES = [
     ("docs/installation.md", "/docs/installation/", "Installation, upgrade, rollback, uninstall", "Install ModelSaar from source, configure it, run it under Docker Compose, upgrade, roll back and uninstall."),
     ("docs/routing.md", "/docs/routing/", "Routing: requirements, eligibility, ranking", "How ModelSaar analyses a request, which hard filters apply, how candidates are ranked and how embeddings, memory budgets and failover behave."),
     ("docs/stable-contract.md", "/docs/stable-contract/", "Stable contract, upgrading, evidence", "What keeps working within a major version, what changes when upgrading from 0.3.x, and what each kind of evidence does and does not establish."),
-    ("docs/platforms.md", "/docs/platforms/", "Linux, macOS and Windows", "What is checked on each operating system on every push, where the systems behave differently, and what has not been checked."),
+    ("docs/platforms.md", "/docs/platforms/", "Linux, macOS and Windows", "What CI defines for each operating system, what has actually been run (macOS arm64 only for this release), where the systems behave differently, and what is NOT RUN."),
     ("docs/admin-console.md", "/docs/admin-console/", "Admin console", "The console at /admin/ui: dashboard, request explanations, and the routing settings that can be previewed, applied and undone."),
     ("docs/architecture.md", "/docs/architecture/", "Architecture", "Components of the ModelSaar gateway and how a request flows through them."),
     ("docs/privacy.md", "/docs/privacy/", "Privacy and security of the gateway", "Defaults and guarantees of the gateway: binding, keys, locality, payload handling, logging, code execution."),
     ("docs/evaluation.md", "/docs/evaluation/", "Evaluation harness", "How `modelsaar eval` compares automatic routing with fixed, rules, random and oracle policies."),
+    ("docs/evaluation-suite2.md", "/docs/evaluation-suite2/", "Evaluation suite 2", "360 synthetic tasks in six strata with seeded intervals, a single-model baseline and reproducible reports; live runs NOT RUN."),
+    ("docs/audit-export.md", "/docs/audit-export/", "Audit export", "Export decision records for a date range with a hash chain, and verify that nothing was edited, removed or reordered."),
+    ("docs/tray.md", "/docs/tray/", "Tray companion", "The optional modelsaar-tray process: gateway health, why each model answered, and client app setup with preview and undo."),
     ("docs/verification-report.md", "/docs/verification-report/", "Verification report", "What was executed, where, with what outcome — including the live runs on real hardware and everything still NOT RUN."),
     ("docs/review-2026-10-11-findings.md", "/docs/review-2026-10-11/", "Independent review findings F01–F18", "Findings of the 2026-10-11 review of commit 1122e1f, their fixes, regression tests and execution evidence."),
     ("docs/backlog-post-alpha.md", "/docs/backlog-post-alpha/", "Post-alpha backlog", "What the public alpha deliberately leaves unverified or disabled, and the evidence that would close each item."),
@@ -294,6 +301,7 @@ DOC_PAGES = [
     ("docs/lifecycle.md", "/docs/lifecycle/", "Managed model lifecycle", "Load and unload models under leases and inspect which deployment is resident."),
     ("docs/cascades-and-learning.md", "/docs/cascades-and-learning/", "Cascades and adaptive learning", "Configure optional routing policies and review their activation and rollback rules."),
     ("docs/roadmap-matrix.md", "/docs/roadmap-matrix/", "Roadmap acceptance and live coverage", "Implementation and verification status for the gateway, client protocols, release artifacts and production rollout."),
+    ("docs/releases/v1.3.0.md", "/docs/releases/v1.3.0/", "ModelSaar 1.3", "A verifiable audit export, an optional tray companion, opt-in cloud burst with hard caps, residency-aware routing and more client setups."),
     ("docs/releases/v1.2.0.md", "/docs/releases/v1.2.0/", "ModelSaar 1.2", "Use a short MP4 with a vision model, check native video support and see verified client results."),
     ("docs/releases/v1.1.0.md", "/docs/releases/v1.1.0/", "ModelSaar 1.1", "The admin console, research routing on imported evidence, what changes on upgrade from 1.0 and how to roll back."),
     ("docs/releases/v1.0.0.md", "/docs/releases/v1.0.0/", "ModelSaar 1.0", "Supported platforms, routing changes, compatibility and upgrade instructions."),
@@ -307,6 +315,9 @@ DOC_PAGES = [
     ("docs/clients/openclaw.md", "/docs/clients/openclaw/", "OpenClaw", "Connecting OpenClaw to ModelSaar."),
     ("docs/clients/opencode.md", "/docs/clients/opencode/", "OpenCode", "Connecting OpenCode (V1 and V2 config schemas) to ModelSaar."),
     ("docs/clients/hermes.md", "/docs/clients/hermes/", "Hermes Agent", "Connecting NousResearch Hermes Agent to ModelSaar."),
+    ("docs/clients/claude-code.md", "/docs/clients/claude-code/", "Claude Code", "Generated Claude Code settings for ModelSaar; real use NOT RUN."),
+    ("docs/clients/cursor.md", "/docs/clients/cursor/", "Cursor", "The values ModelSaar serves for Cursor, and why a gateway on 127.0.0.1 is unreachable from Cursor's servers; real use NOT RUN."),
+    ("docs/clients/cline.md", "/docs/clients/cline/", "Cline", "Settings for Cline's OpenAI Compatible provider; real use NOT RUN."),
     ("docs/clients/sdk-protocols.md", "/docs/clients/sdk-protocols/", "OpenAI and Anthropic SDKs", "Using the official OpenAI (Chat Completions or Responses) and Anthropic SDKs against ModelSaar 0.2, and what has been run."),
     ("docs/clients/odysseus.md", "/docs/clients/odysseus/", "Odysseus", "Connecting Odysseus to ModelSaar: the session_id / cache_prompt compatibility contract."),
     ("CHANGELOG.md", "/docs/changelog/", "Changelog", "What changed in each ModelSaar revision."),
@@ -339,7 +350,7 @@ def build(site: Site) -> None:
     # ---- top-level pages (hand-written fragments) -------------------------------
     site.add("/", "ModelSaar — one address for your local AI", facts.TAGLINE_LONG, render_fragment(site, "home.html"), is_home=True, main_class="home", jsonld=facts.jsonld_home(site.url, site.commit), lastmod=git_lastmod(SITE / "content/home.html"))
     pages = [
-        ("/get-started/", "Get started", "Install ModelSaar on Linux, macOS or Windows and connect your first app.", "get-started.html"),
+        ("/get-started/", "Get started", "Install ModelSaar and connect your first app; which platforms have a recorded run for this release, and which are NOT RUN.", "get-started.html"),
         ("/how-it-works/", "How it works", "How ModelSaar turns a chat request into a routing decision: requirements, hard filters, evidence-based ranking, continuity and the decision record.", "how-it-works.html"),
         ("/integrations/", "Integrations", "Which clients and inference backends ModelSaar supports, and what kind of evidence backs each claim.", "integrations.html"),
         ("/benchmarks/", "Benchmarks and evidence", "Methodology, actual results and limitations of the ModelSaar evaluation, with links to the raw per-request records.", "benchmarks.html"),

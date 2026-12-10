@@ -1,10 +1,10 @@
 # Installation, upgrade, rollback, uninstall
 
-## Install version 1.2.0
+## Install version 1.3.0
 
 For a first installation or an upgrade of an installer-managed service, follow the [installation guide](https://modelsaar.com/get-started/). The installer installs the one commit it pins — the page shows which release that is — and preserves existing keys and configuration during upgrades.
 
-To install the [Python distribution](https://pypi.org/project/modelsaar/1.2.0/) inside a virtual environment, run `python -m pip install modelsaar==1.2.0`. To download the public container for Linux amd64 or arm64, run `docker pull ghcr.io/gopalasubramanium/modelsaar:v1.2.0`. [What 1.2 adds](releases/v1.2.0.md).
+To install the [Python distribution](https://pypi.org/project/modelsaar/1.3.0/) inside a virtual environment, run `python -m pip install modelsaar==1.3.0`. No container image is published for 1.3.0; the latest public container for Linux amd64 or arm64 is 1.2.0 (`docker pull ghcr.io/gopalasubramanium/modelsaar:v1.2.0`). [What 1.3 adds](releases/v1.3.0.md).
 
 ## Windows native installation
 
@@ -12,12 +12,27 @@ With Python 3.12 installed (any Python from 3.10 works; adjust the number), open
 
 ```powershell
 py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install modelsaar==1.2.0
+.\.venv\Scripts\python.exe -m pip install modelsaar==1.3.0
 .\.venv\Scripts\modelsaar.exe init
 .\.venv\Scripts\modelsaar.exe serve
 ```
 
 Configure your inference endpoint during setup or pass its URL to the documented init command. The Python wheel runs in the foreground. Keep the configuration and generated keys under your own Windows user profile. Folder access controls determine who can read them. WSL2 supports the Linux installation path.
+
+## Packaging templates (unpublished)
+
+Homebrew and winget are not ways to install ModelSaar. The repository holds unpublished templates for
+maintainers only; [the release process](release.md#packaging-templates-maintainer-steps-unpublished) says how
+they are rendered. <!-- claim: T05 --> <!-- claim: T07 -->
+
+* `packaging/homebrew/`: a Homebrew formula template and its renderer, `scripts/render_homebrew.py`. Tests
+  render it with fixture values and check that malformed input is refused. <!-- claim: T05 -->
+* ModelSaar is in no Homebrew tap, and no `brew` command has been run against the formula: NOT RUN.
+  <!-- claim: T06 -->
+* `packaging/winget/`: winget manifest templates (schema 1.6.0) and their renderer, `scripts/render_winget.py`.
+  Tests render them with fixture values and parse them as YAML. <!-- claim: T07 -->
+* ModelSaar produces no Windows installer (MSI, MSIX or portable EXE), so no manifest can be validated or
+  installed. `winget validate` and `winget install`: NOT RUN. <!-- claim: T08 -->
 
 ## Install from source
 
@@ -27,7 +42,7 @@ for you: bring them with your runtime's own tools. (After 0.2.0 an administrator
 managed runtime for an allow-listed model — [lifecycle.md](lifecycle.md); off by default.)
 
 ```bash
-git clone --branch v1.2.0 https://github.com/gopalasubramanium/modelsaar.git && cd modelsaar
+git clone --branch v1.3.0 https://github.com/gopalasubramanium/modelsaar.git && cd modelsaar
 python3 -m venv .venv && . .venv/bin/activate
 pip install -e .            # editable install from source; `pip install .` for a plain install
 modelsaar init              # discovers Ollama on 127.0.0.1:11434 or pass --endpoint/--type
@@ -54,14 +69,27 @@ Files created by `init` (default `~/.modelsaar`, override with `MODELSAAR_HOME` 
 ~/.modelsaar/state/modelsaar.db   probe evidence, measurements, decision log (metadata only)
 ```
 
-From `v0.2.0` the release workflow also publishes `modelsaar` to PyPI (`pip install modelsaar==1.2.0`) and a
-multi-architecture image (`ghcr.io/gopalasubramanium/modelsaar:v1.2.0`, linux/amd64 and linux/arm64). Check
-that the version exists there before relying on it; installing from the tag (`git checkout v1.2.0 && pip
+From `v0.2.0` the release workflow also publishes `modelsaar` to PyPI (`pip install modelsaar==1.3.0`). Up to
+1.2.0 it also published a multi-architecture image (`ghcr.io/gopalasubramanium/modelsaar:v1.2.0`, linux/amd64
+and linux/arm64); from 1.3.0 the image jobs run only when the maintainer opts in, and no 1.3.0 image exists. Check
+that the version exists there before relying on it; installing from the tag (`git checkout v1.3.0 && pip
 install .`) always works and gives the same package.
 
 Once the gateway runs, `http://127.0.0.1:8484/admin/ui` is the [admin console](admin-console.md): health,
 recent requests with the reason each one went where it went, and the routing settings that can be changed
 without a restart. Sign in with the admin key (the content of `~/.modelsaar/keys/admin_key`).
+
+## Optional tray companion and audit export
+
+* **Tray companion (optional, from 1.3.0).** `python -m pip install 'modelsaar[tray]==1.3.0'` (or
+  `pip install -e '.[tray]'` from a source checkout) adds `pystray` and Pillow for `modelsaar-tray`, a
+  separate process that shows gateway health, a "Why these models answered" feed and client app setup
+  ([tray.md](tray.md)). The core never imports them; without the extra, `modelsaar-tray` prints the install command
+  and exits non-zero. <!-- claim: UI01 -->
+* **Tray on a real desktop: NOT RUN.** Installing the extra and running the companion on macOS, Windows or Linux
+  have not been done; its evidence is headless model-layer tests. <!-- claim: UI05 -->
+* **Audit export needs no extra (from 1.3.0).** `modelsaar audit export` and `modelsaar audit verify` are part of the core
+  package ([audit-export.md](audit-export.md)). <!-- claim: AE01 -->
 
 ## Configuration essentials
 
@@ -94,6 +122,40 @@ embeddings:
 
 `modelsaar config validate|show|example`. Reload by restarting `serve` (in-flight requests keep
 their snapshot).
+
+### Trust loopback (opt-in, single-user desktop)
+
+`security.trust_loopback` is off by default. Set it in `config.yaml`, or for one run with
+`modelsaar serve --trust-loopback`, which leaves the file untouched (a settings change applied from the admin
+console keeps it for that run and does not write it either). The configuration loader refuses it, naming the
+blocker and the remedy, unless all of these hold: <!-- claim: T01 -->
+
+* `server.host` is exactly `127.0.0.1`. `localhost`, `::1`, `0.0.0.0`, `::` and LAN addresses are refused. <!-- claim: T01 -->
+* `security.allow_lan` is false. <!-- claim: T01 -->
+* No container marker is present: `MODELSAAR_IN_CONTAINER=1` (set by the ModelSaar image), `/.dockerenv`
+  (Docker), `/run/.containerenv` (Podman), `KUBERNETES_SERVICE_HOST` (every Kubernetes pod) or a non-empty
+  `container` variable (systemd-nspawn, LXC, Podman). No single signal is reliable everywhere: a runtime that
+  sets none of these is not detected, so do not turn the setting on inside a container. <!-- claim: T01 -->
+
+With the setting on, an API request whose TCP peer is `127.0.0.1` and that carries no credential at all (no
+`Authorization` and no `x-api-key` header) is accepted as the caller `loopback-trusted`; its decision record
+says `"caller": "loopback-trusted"`. Everything else is unchanged: <!-- claim: T02 --> <!-- claim: T03 -->
+
+* A wrong or malformed key is still refused (401), from 127.0.0.1 too. <!-- claim: T02 -->
+* Any other peer, `::1` included, still needs a valid key. <!-- claim: T02 -->
+* `X-Forwarded-For`, `X-Real-IP` and `Forwarded` are ignored: while the setting is on, `serve` turns off
+  uvicorn's proxy-header rewriting, so the peer is the connection's own address. <!-- claim: T02 -->
+* The admin API and the admin console always require the admin key. <!-- claim: T02 -->
+* `serve` still requires both key files, and prints a one-line warning while the setting is on. <!-- claim: T01 -->
+* Cluster jobs (`/v1/cluster/jobs`) still need a key. <!-- claim: T02 -->
+
+Use it only on a single-user desktop with no local tunnel or reverse proxy (the tunnel and proxy case is
+NOT RUN): <!-- claim: T03 --> <!-- claim: T04 -->
+
+* Every keyless local client is the same caller. Any local process can read the stored responses and
+  conversations that another keyless process created, and can delete those responses. <!-- claim: T03 -->
+* A tunnel or reverse proxy on the same machine (an SSH remote forward, a tunnelling agent, nginx and the
+  like) connects from 127.0.0.1, so the remote clients it forwards would be accepted without a key. No tunnel or proxy was tested: NOT RUN. <!-- claim: T04 -->
 
 ## Run the published container image
 

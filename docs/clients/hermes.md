@@ -14,9 +14,9 @@ with a backup, preserving unrelated keys).
   `openai-api` provider only (the docs are inconsistent on this point — the `providers:` block
   avoids the ambiguity).
 * `transport: chat_completions` (default) is the transport this guide configures. From 0.2 the gateway also
-  answers a stateless `/v1/responses` subset and `/v1/messages` (`docs/protocols.md`), but neither has been
-  run with Hermes and both refuse what they cannot represent — keep `chat_completions` unless you have
-  checked `codex_responses` / `anthropic_messages` against your own workflow.
+  answers a `/v1/responses` subset and `/v1/messages` (`docs/protocols.md`), but neither has been
+  run with Hermes (NOT RUN) and both refuse what they cannot represent — keep `chat_completions` unless you have
+  checked `codex_responses` / `anthropic_messages` against your own workflow. <!-- claim: I02 --> <!-- claim: A06 --> <!-- claim: A15 --> <!-- claim: E02 -->
 * `session_affinity_header: <Header-Name>` makes Hermes send its conversation id in that header on
   every request ("off unless set"). ModelSaar reads `X-ModelSaar-Session` by default.
 * Hermes passes `reasoning_effort` through; if a backend rejects it you get the HTTP 400 unchanged.
@@ -45,7 +45,7 @@ MODELSAAR_API_KEY=<first line of ~/.modelsaar/keys/api_keys>
 ```
 
 Interactive alternative: `hermes model` → *Custom endpoint* → URL `http://127.0.0.1:8484/v1`, key,
-model `auto`, context length, API mode *chat completions*.
+model `auto`, context length, API mode *chat completions* (from Hermes' documentation; NOT RUN here). <!-- claim: E03 -->
 
 ## Images on a self-hosted gateway
 
@@ -67,11 +67,11 @@ even when Telegram shows a playable attachment. [Hermes vision configuration](ht
 
 ## Tools
 
-Hermes uses native tools over Chat Completions and documents backend requirements (llama.cpp
+According to its documentation (NOT RUN here), Hermes uses native tools over Chat Completions and documents backend requirements (llama.cpp
 `--jinja`, vLLM `--enable-auto-tool-choice --tool-call-parser hermes`). ModelSaar only routes tool
 requests to deployments whose tool support is verified (`modelsaar probe`). Whether Hermes sends
 `tool_choice` or parallel calls is not documented; a `required` tool choice would make Ollama-backed
-deployments ineligible (422 with blocker).
+deployments ineligible (422 with blocker). <!-- claim: E03 --> <!-- claim: A03 -->
 
 ## Research requests
 

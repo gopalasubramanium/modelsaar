@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+from pydantic import ValidationError
 
 from . import __version__
 from .config import (
@@ -23,6 +24,8 @@ from .config import (
     generate_key,
     load_config,
     read_keys,
+    validation_messages,
+    with_trust_loopback,
     write_config_atomic,
     write_key_file,
 )
@@ -42,6 +45,8 @@ def _load(args: argparse.Namespace) -> Config:
         return load_config(path)
     except FileNotFoundError:
         sys.exit(f"config not found at {path}; run `modelsaar init` first (or pass --config)")
+    except ValidationError as e:  # locations and messages only: pydantic's own text quotes the file's values
+        sys.exit(f"invalid config {path}: {'; '.join(validation_messages(e))}")
     except Exception as e:
         sys.exit(f"invalid config {path}: {e}")
 
@@ -130,7 +135,7 @@ def cmd_init(args: argparse.Namespace) -> None:
     print("  modelsaar doctor            # check reachability, context assumptions, unknown capabilities")
     print("  modelsaar probe --all       # verify tools/json/vision/streaming on each model (uses local compute)")
     print("  modelsaar serve             # start the gateway")
-    print("  modelsaar client-config open-webui|openclaw|opencode|opencode-v2|hermes")
+    print("  modelsaar client-config open-webui|openclaw|opencode|opencode-v2|hermes|claude-code|cursor|cline")
 
 
 def cmd_discover(args: argparse.Namespace) -> None:
@@ -231,7 +236,7 @@ def _probe_via_gateway(cfg: Config, args: argparse.Namespace) -> None:
             for d in deps
             if d.get("role") == "generative" and (d.get("state") or {}).get("healthy") and (args.all or d["id"] in args.deployment)
         ]
-        if cfg.security.locality_mode == "local_only":
+        if cfg.security.local_only_routing:
             targets = [d["id"] for d in deps if d["id"] in targets and d.get("locality") == "local"]
         if not targets:
             print("no matching generative deployments (check `modelsaar discover`)")
@@ -258,7 +263,7 @@ def _probe_offline(cfg: Config, args: argparse.Namespace) -> None:
         r = Router(cfg, store)
         await r.refresh()
         targets = [d for d in r.registry.all() if d.role == "generative" and d.healthy and (args.all or d.id in args.deployment)]
-        if cfg.security.locality_mode == "local_only":
+        if cfg.security.local_only_routing:
             targets = [d for d in targets if d.locality == "local"]
         if not targets:
             print("no matching generative deployments (check `modelsaar discover`)")
@@ -290,8 +295,22 @@ def _probe_offline(cfg: Config, args: argparse.Namespace) -> None:
         _out(reps, True)
 
 
+# One line, printed by `serve` when security.trust_loopback is on.
+TRUST_LOOPBACK_WARNING = (
+    "warning: security.trust_loopback is on: API requests from 127.0.0.1 without a key are accepted as one shared "
+    "caller (single-user desktop only, with no local tunnel or reverse proxy); a wrong key is still refused, and "
+    "the admin key is always required"
+)
+
+
 def cmd_serve(args: argparse.Namespace) -> None:
     cfg = _load(args)
+    if getattr(args, "trust_loopback", False):
+        # For this run only: the file is not written and config_hash stays the file's own.
+        try:
+            cfg = with_trust_loopback(cfg)
+        except ValueError as e:  # pydantic's ValidationError is a ValueError
+            sys.exit(f"--trust-loopback refused: {'; '.join(validation_messages(e))}")
     import uvicorn
 
     from .runtime import build, configure_logging
@@ -300,12 +319,16 @@ def cmd_serve(args: argparse.Namespace) -> None:
     app, router, auth, store = build(cfg)
     if not auth.configured:
         sys.exit("API/admin key files are missing; run `modelsaar keys ensure` (or `modelsaar init`)")
+    if cfg.security.trust_loopback:
+        print(TRUST_LOOPBACK_WARNING)
     url = local_url(cfg)
     print(f"ModelSaar {__version__} on {url}/v1  (config {cfg.config_path}, hash {cfg.config_hash})")
     print(f"API key file:   {cfg.resolve(cfg.server.api_keys_file)}")
     print(f"admin key file: {cfg.resolve(cfg.server.admin_key_file)}")
     print(f"admin console:  {url}/admin/ui   (enter the admin key)")
-    uvicorn.run(app, host=cfg.server.host, port=cfg.server.port, log_level="warning")
+    # With trust_loopback on, request.client must be the TCP peer: uvicorn's proxy-header rewriting is turned off.
+    proxy = {"proxy_headers": False} if cfg.security.trust_loopback else {}
+    uvicorn.run(app, host=cfg.server.host, port=cfg.server.port, log_level="warning", **proxy)
 
 
 def cmd_status(args: argparse.Namespace) -> None:
@@ -339,6 +362,22 @@ def cmd_status(args: argparse.Namespace) -> None:
                 if o.get(f"{k}_samples")
             ]
             print(f"  {dep_id:40s} " + "  ".join(parts))
+    _print_burst(s.get("burst"))
+
+
+def _print_burst(b: Any) -> None:
+    """local_first_burst (WO 4.7): cap use against each limit, as the gateway's ledger reports it now."""
+    if not isinstance(b, dict):
+        return
+    print(f"cloud burst (security.locality_mode=local_first_burst; redaction={b.get('pii_redaction')}"
+          f"{', required' if b.get('require_redaction') else ''}):")
+    if b.get("note"):
+        print(f"  {b['note']}")
+    for c in b.get("caps") or []:
+        if "used" in c:
+            print(f"  {c['cap']:18s} used {c['used']} + reserved {c['reserved']} of limit {c['limit']}  (resets {c['resets_at']})")
+        else:
+            print(f"  {c['cap']:18s} limit {c['limit']}")
 
 
 def cmd_lifecycle(args: argparse.Namespace) -> None:
@@ -421,6 +460,8 @@ def cmd_doctor(args: argparse.Namespace) -> None:
     err: str | None = None
     try:
         cfg = load_config(path)
+    except ValidationError as e:  # locations and messages only, as in _load
+        err = "; ".join(validation_messages(e))
     except Exception as e:
         err = str(e)
     from .doctor import run_doctor_sync
@@ -488,6 +529,12 @@ def cmd_explain(args: argparse.Namespace) -> None:
         print("candidates:")
         for c in dec["candidates"]:
             print(f"  {c['deployment']:40s} score={c['score']:+.3f} quality={c['quality']:.2f}±{c['uncertainty']:.2f} [{c['evidence']}] latency={c['latency_cost']:.2f} residency={c['residency_cost']:.2f} {c['notes']}")
+        from .admin_console import memory_explanation
+
+        chosen_c = next((c for c in dec["candidates"] if c.get("deployment") == dec.get("chosen")), None)
+        if chosen_c is not None:
+            m = memory_explanation(chosen_c)
+            print("memory: " + (m["summary"] if isinstance(m, dict) else f"{m} (record from before residency was recorded)"))
     if dec.get("research"):
         print(f"research: {dec['research']}")
     if dec.get("exclusions"):
@@ -505,7 +552,64 @@ def cmd_decisions(args: argparse.Namespace) -> None:
             _out(c.get(f"/admin/decisions/{args.request_id}").json(), True)
         else:
             for d in c.get(f"/admin/decisions?limit={args.limit}").json()["decisions"]:
-                print(f"{d['request_id']} {d['requested_model']:14s} -> {d.get('chosen')!s:40s} {d.get('outcome'):14s} {d['overhead_ms']:6.1f}ms {(d.get('requirements') or {}).get('primary_task')}")
+                # local_first_burst records only (WO 4.7): whether the request escalated to cloud, and why.
+                burst = f"  cloud={'yes' if d['escalated_to_cloud'] is True else 'no'}:{d.get('escalation_reason')}" if "escalated_to_cloud" in d else ""
+                print(f"{d['request_id']} {d['requested_model']:14s} -> {d.get('chosen')!s:40s} {d.get('outcome'):14s} {d['overhead_ms']:6.1f}ms {(d.get('requirements') or {}).get('primary_task')}{burst}")
+
+
+def cmd_audit(args: argparse.Namespace) -> None:
+    """`modelsaar audit export` (WO 5.2; docs/audit-export.md): the decision log as a hash-chained JSON Lines or
+    CSV file plus ``PATH.manifest.json``, read from the state store directly or through GET /admin/audit/export."""
+    import hashlib
+
+    from . import audit_export as ax
+
+    cfg = _load(args)
+    out = Path(args.out)
+    try:
+        start, end = ax.parse_range(args.from_, args.to)
+        if not args.force and (out.exists() or ax.manifest_path(out).exists()):
+            raise ax.AuditExportError(f"{out} or its manifest already exists; pass --force to replace them")
+        if args.via == "gateway":
+            with _admin_client(cfg) as c:
+                r = c.get("/admin/audit/export", params={"from": ax.iso(start), "to": ax.iso(end), "format": args.format})
+            if r.status_code != 200:
+                try:
+                    why = str((r.json().get("error") or {}).get("message") or "")
+                except ValueError:
+                    why = ""
+                sys.exit(f"audit export failed: HTTP {r.status_code}{': ' + why if why else ''}")
+            body = r.json()
+            data, manifest = body["data"].encode("utf-8"), body["manifest"]
+            if hashlib.sha256(data).hexdigest() != manifest["data_file"]["sha256"]:
+                sys.exit("audit export failed: the data received does not match the gateway's manifest digest")
+            manifest["data_file"]["name"] = out.name
+            mpath = ax.write_files(out, data, manifest, force=args.force)
+        else:
+            db = cfg.resolve(cfg.server.state_db)  # read in one snapshot, paged; never created or written
+            manifest, mpath = ax.export_db_to_files(db, start, end, args.format, out, force=args.force, source="store",
+                                                    retention_days=cfg.observability.retention_days, notes=ax.store_notes(cfg, db.exists()))
+    except ax.AuditExportError as e:
+        sys.exit(f"audit export: {e}")
+    for w in manifest["warnings"]:
+        print(f"warning: {w}", file=sys.stderr)
+    print(f"wrote {manifest['count']} record(s) to {out} and the manifest to {mpath}")
+    print(f"genesis {manifest['genesis_hash']}  last {manifest['last_hash']}")
+
+
+def cmd_audit_verify(args: argparse.Namespace) -> None:
+    """`modelsaar audit verify PATH` (WO 5.3): exit 0 when the export is intact, 1 naming the first failure."""
+    from . import audit_verify as av
+
+    res = av.verify(Path(args.path))
+    if args.json:
+        print(json.dumps(res.as_dict(), sort_keys=True))
+    elif res.ok:
+        print(res.line())
+    else:
+        print(f"audit verify: {res.line()}", file=sys.stderr)
+    if not res.ok:
+        sys.exit(1)
 
 
 HEALTH_SERVICE = "modelsaar"
@@ -574,7 +678,7 @@ def cmd_test(args: argparse.Namespace) -> None:
 
 def cmd_client_config(args: argparse.Namespace) -> None:
     cfg = _load(args)
-    from .clientconfig import CLIENTS, AliasInfo, ClientTarget, apply_patch, render
+    from .clientconfig import CLIENTS, AliasInfo, ClientTarget, apply_patch, redact, render
 
     aliases: list[AliasInfo] = []
     try:
@@ -600,20 +704,50 @@ def cmd_client_config(args: argparse.Namespace) -> None:
     if not aliases:
         print("warning: no alias currently has a usable deployment; generating config with `auto` placeholders")
     t = ClientTarget(gateway_url=local_url(cfg), aliases=aliases or None, in_docker=args.docker)
+    if args.client == "claude-code":
+        # WO 3.4: the key is read from the key file now and written only into the settings file; every line
+        # printed goes through redact(), so stdout never carries it (--apply and --dry-run included).
+        key_file = cfg.resolve(cfg.server.api_keys_file)
+        keys = read_keys(key_file)
+        t.api_key, t.api_key_file = (keys[0] if keys else None), str(key_file)
+    if args.client in ("cursor", "cline"):
+        # WO 3.6/3.7: configured in the client's UI. Only the key file's path is shown; the key is not read.
+        t.api_key_file = str(cfg.resolve(cfg.server.api_keys_file))
     if args.client not in CLIENTS:
         sys.exit(f"unknown client; choose one of {CLIENTS}")
-    print(render(args.client, t))
+    print(redact(render(args.client, t), t))
     if args.apply or args.dry_run:
         try:
             res = apply_patch(args.client, t, Path(args.path) if args.path else None, dry_run=not args.apply)
         except ValueError as e:
-            sys.exit(str(e))
+            sys.exit(redact(str(e), t))
         if not res["changed"]:
             print(f"{res['path']}: already up to date (idempotent)")
         elif res["applied"]:
             print(f"applied to {res['path']}" + (f" (backup: {res['backup']})" if res["backup"] else " (new file)"))
         else:
-            print(f"--- proposed content for {res['path']} (not written; add --apply) ---\n{res['after']}")
+            print(f"--- proposed content for {res['path']} (not written; add --apply) ---\n{redact(res['after'], t)}")
+        if args.client == "claude-code":
+            note = key_file_exposure_note(res, os.name == "nt")
+            if note:
+                print(note)
+
+
+def key_file_exposure_note(res: dict[str, Any], windows: bool) -> str | None:
+    """What ``client-config claude-code`` says about who can read the settings file that holds the API key.
+
+    POSIX: a warning when a group or other permission bit is set. Windows has no such bits (every writable file
+    reports 0666) and access follows the folder's ACL, which is not inspected, so it says exactly that, as
+    ``modelsaar doctor`` does, instead of claiming the file is readable by other users."""
+    holds = "holds" if not res["changed"] else "now holds" if res["applied"] else "would hold"
+    if windows:
+        return (f"note: {res['path']} {holds} the ModelSaar API key; on Windows its folder's ACL decides who can read it "
+                f"(ACLs are not inspected). Keep it inside your user profile, or restrict it to your account with icacls "
+                f"(the counterpart of chmod 600)")
+    if res["mode"] & 0o077:
+        return (f"warning: {res['path']} is readable by other users (mode {res['mode']:04o}) and {holds} "
+                f"the ModelSaar API key; its mode was kept as it was. Consider: chmod 600 {res['path']}")
+    return None
 
 
 def cmd_tools(args: argparse.Namespace) -> None:
@@ -707,7 +841,7 @@ def cmd_keys(args: argparse.Namespace) -> None:
 def cmd_config(args: argparse.Namespace) -> None:
     path = Path(args.config) if args.config else default_config_path()
     if args.config_cmd == "validate":
-        cfg = load_config(path)
+        cfg = _load(args)  # a missing or invalid file exits with the reason, without the file's values
         print(f"ok: {path} (version {cfg.version}, {len(cfg.backends)} backend(s))")
     elif args.config_cmd == "show":
         print(config_to_yaml(load_config(path)))
@@ -1069,6 +1203,11 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(fn=cmd_probe)
 
     s = sub.add_parser("serve", help="start the gateway")
+    s.add_argument(
+        "--trust-loopback", action="store_true",
+        help="set security.trust_loopback for this run (not written to the file); refused unless server.host is "
+        "exactly 127.0.0.1, security.allow_lan is false and no container marker is present",
+    )  # fmt: skip
     s.set_defaults(fn=cmd_serve)
 
     s = sub.add_parser("status", help="status of a running gateway")
@@ -1112,6 +1251,22 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--json", action="store_true")
     s.set_defaults(fn=cmd_explain)
 
+    s = sub.add_parser("audit", help="hash-chained audit export of the decision log (docs/audit-export.md)")
+    aus = s.add_subparsers(dest="audit_cmd", required=True)
+    a = aus.add_parser("export", help="export decisions recorded in [--from, --to) (UTC) as JSON Lines or CSV plus a manifest")
+    a.add_argument("--from", dest="from_", required=True, metavar="DATE", help="UTC start, inclusive (ISO 8601; a bare date is 00:00Z)")
+    a.add_argument("--to", required=True, metavar="DATE", help="UTC end, exclusive (ISO 8601; a bare date is 00:00Z)")
+    a.add_argument("--format", choices=["json", "csv"], default="json")
+    a.add_argument("--out", required=True, metavar="PATH", help="data file; the manifest is PATH.manifest.json")
+    a.add_argument("--via", choices=["store", "gateway"], default="store",
+                   help="store: read the state database directly (default); gateway: GET /admin/audit/export with the admin key")
+    a.add_argument("--force", action="store_true", help="replace an existing data file and manifest")
+    a.set_defaults(fn=cmd_audit)
+    v = aus.add_parser("verify", help="recompute an export's hash chain and check it against PATH.manifest.json (exit 0 = intact)")
+    v.add_argument("path", metavar="PATH", help="the data file written by `audit export`; its manifest is PATH.manifest.json")
+    v.add_argument("--json", action="store_true", help="print the result as JSON (ok, count, kind, index, detail, ...)")
+    v.set_defaults(fn=cmd_audit_verify)
+
     s = sub.add_parser("decisions", help="recent decisions from a running gateway")
     s.add_argument("request_id", nargs="?")
     s.add_argument("--limit", type=int, default=20)
@@ -1123,7 +1278,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(fn=cmd_test)
 
     s = sub.add_parser("client-config", help="generate (and optionally apply) client configuration")
-    s.add_argument("client", choices=["open-webui", "openclaw", "opencode", "opencode-v2", "hermes"])
+    s.add_argument("client", choices=["open-webui", "openclaw", "opencode", "opencode-v2", "hermes", "claude-code", "cursor", "cline"])
     s.add_argument("--docker", action="store_true", help="client runs in a container (use host.docker.internal)")
     s.add_argument("--path", help="config file to merge into (default: the client's documented location)")
     s.add_argument("--dry-run", action="store_true", help="show the merged file without writing")
@@ -1157,6 +1312,7 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("eval", help="run the evaluation harness")
     s.add_argument("--mode", choices=["simulated", "live"], default="simulated")
     s.add_argument("--tasks", help="JSONL task file (default: built-in synthetic fixtures)")
+    s.add_argument("--suite", choices=["suite2"], help="run a built-in task suite (all six suite2 files); not with --tasks")
     s.add_argument("--out", help="write the JSON report here")
     s.add_argument("--limit", type=int, default=0)
     s.add_argument("--seed", type=int, default=7)
@@ -1170,6 +1326,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--checkpoint", help="per-task record file (JSONL) for resumable runs; default <out>.records.jsonl when --out is given")
     s.add_argument("--resume", action="store_true", help="skip tasks already recorded in the checkpoint file")
     s.add_argument("--allow-concurrent", action="store_true", help="live mode: run even if a gateway/other process listens on the configured port")
+    s.add_argument("--report-md", metavar="PATH", help="also write a reproducible Markdown report (task ids and scores only; no timings)")
+    s.add_argument("--report-html", metavar="PATH", help="also write a reproducible, self-contained HTML report (no scripts or external assets)")
     s.set_defaults(fn=cmd_eval)
 
     s = sub.add_parser("sandbox", help="verify that model-written code can only run isolated on this host (used by eval code tasks)")
