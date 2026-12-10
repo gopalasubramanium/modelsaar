@@ -1646,7 +1646,7 @@ def test_burst_records_written_before_these_fields_are_explained_as_not_recorded
 def test_burst_caps_have_no_console_control():
     """Non-goal of WO 4.7: caps are read-only on every surface; only the configuration file changes them."""
     assert not any(item["key"].startswith("burst") for item in ac.EDITABLE)
-    js = (Path(ac.__file__).parent / "static" / "console.js").read_text()
+    js = (Path(ac.__file__).parent / "static" / "console.js").read_text(encoding="utf-8")
     assert "Cloud burst" in js and "there is no control for them here" in js
     assert "(snapshot, not current)" in js and "capSnapshot(r.burst.cap_use)" in js, "the row labels recorded cap use as a snapshot"
     assert "not in burst mode" not in js and "typeof bu === 'string'" in js, "only a burst-mode record without these fields gets a fallback line"

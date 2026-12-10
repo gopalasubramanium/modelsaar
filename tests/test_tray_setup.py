@@ -18,8 +18,10 @@ from __future__ import annotations
 import builtins
 import hashlib
 import io
+import json
 import logging
 import os
+import re
 import shutil
 import stat
 from pathlib import Path
@@ -259,7 +261,11 @@ def tree(tmp_path: Path) -> dict[str, tuple[bytes, int]]:
 
 
 def golden(text: str, tmp_path: Path) -> str:
-    return text.replace(str(tmp_path), "<TMP>")
+    """``tmp_path`` as <TMP>, and the path that follows it with "/" separators whatever the OS writes."""
+    text = text.replace(json.dumps(str(tmp_path))[1:-1], "<TMP>").replace(str(tmp_path), "<TMP>")
+    if os.sep == "/":
+        return text
+    return re.sub(r"<TMP>[^\s,\"'>]*", lambda m: m.group(0).replace("\\\\", "/").replace("\\", "/"), text)
 
 
 # --------------------------------------------------------------------------- #

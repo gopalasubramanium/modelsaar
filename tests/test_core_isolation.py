@@ -14,6 +14,7 @@ Every subprocess runs with ``HOME``, ``USERPROFILE``, ``APPDATA``, ``LOCALAPPDAT
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -62,10 +63,16 @@ print("\\n@@REPORT@@" + json.dumps({"attempted": sorted(set(_attempted)), "modul
 """
 
 
+# Windows cannot start asyncio (WinError 10106 from _overlapped) in a child without these; they name the OS
+# directory only, not the user or a home.
+WINDOWS_BASE_ENV = {k: os.environ[k] for k in ("SYSTEMROOT", "SYSTEMDRIVE", "WINDIR") if os.name == "nt" and k in os.environ}
+
+
 def _env(tmp_path: Path) -> dict[str, str]:
     home = tmp_path / "home"
     home.mkdir(exist_ok=True)
     return {
+        **WINDOWS_BASE_ENV,
         "PATH": "/usr/bin:/bin",
         "PYTHONPATH": str(SRC),
         "PYTHONDONTWRITEBYTECODE": "1",

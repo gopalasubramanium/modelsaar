@@ -235,9 +235,10 @@ def _run_guard(tree: Path, tag: str) -> subprocess.CompletedProcess:
         [sys.executable, "-"],
         input=_guard_script(),
         cwd=tree,
-        env={**env, "GITHUB_REF_NAME": tag},
+        env={**env, "GITHUB_REF_NAME": tag, "PYTHONIOENCODING": "utf-8"},  # a non-ASCII tag prints on Windows too
         capture_output=True,
         text=True,
+        encoding="utf-8",
         timeout=60,
     )
     assert _snapshot(tree) == before, (

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import subprocess
 import sys
@@ -227,13 +228,18 @@ def test_pii_redact_engine_is_pluggable(fake_engine):
     assert record["fallback"] == "engine error (RuntimeError); builtin used" and record["counts"] == {"email": 1}
 
 
+# Windows cannot start asyncio (WinError 10106 from _overlapped) in a child without these; they name the OS
+# directory only, not the user or a home.
+WINDOWS_BASE_ENV = {k: os.environ[k] for k in ("SYSTEMROOT", "SYSTEMDRIVE", "WINDIR") if os.name == "nt" and k in os.environ}
+
+
 def test_pii_import_modelsaar_does_not_import_the_engine():
     code = (
         "import sys, modelsaar, modelsaar.server, modelsaar.cli, modelsaar.pii, modelsaar.routing.router\n"
         "bad = sorted(m for m in sys.modules if m == 'modelsaar.pii_engine' or m.split('.')[0] in ('presidio_analyzer', 'spacy'))\n"
         "print(bad)\n"
     )
-    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=ROOT, env={"PYTHONPATH": str(ROOT / "src")}, timeout=120)
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=ROOT, env={**WINDOWS_BASE_ENV, "PYTHONPATH": str(ROOT / "src")}, timeout=120)
     assert r.returncode == 0, r.stderr
     assert r.stdout.strip() == "[]"
 

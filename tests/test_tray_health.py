@@ -10,6 +10,7 @@ running the tray on a desktop is NOT RUN.
 from __future__ import annotations
 
 import ipaddress
+import os
 import sys
 import types
 from urllib.parse import urlsplit
@@ -331,9 +332,14 @@ def test_tray_main_reports_an_unreadable_admin_key_file_by_type_only(monkeypatch
     monkeypatch.setattr(tray, "missing_extra", lambda: [])
     cfg = _config(tmp_path)
     (cfg.parent / "keys" / "admin_key").mkdir(parents=True)  # a directory where the key file should be
+    try:  # what this OS raises for reading a directory: IsADirectoryError on POSIX, PermissionError on Windows
+        (cfg.parent / "keys" / "admin_key").read_bytes()
+    except OSError as e:
+        expected = type(e).__name__
+    assert expected == ("PermissionError" if os.name == "nt" else "IsADirectoryError")
     code, err = _run_main(capsys, ["--config", str(cfg)])
     assert code == 2
-    assert err.strip() == ("modelsaar-tray: cannot read the admin key file (IsADirectoryError); "
+    assert err.strip() == (f"modelsaar-tray: cannot read the admin key file ({expected}); "
                            "check server.admin_key_file and its permissions")
     assert "Traceback" not in err and str(tmp_path) not in err
 

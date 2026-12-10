@@ -49,6 +49,19 @@ def _mode(p: Path) -> int:
     return stat.S_IMODE(p.stat().st_mode)
 
 
+POSIX = os.name != "nt"
+
+
+def _set_mode(p: Path, mode: int) -> int:
+    """chmod ``p`` and return the mode the OS then reports. On POSIX that is ``mode``; Windows has no permission
+    bits (access follows the folder's ACL, docs/platforms.md) and reports 0o666, or 0o444 when read-only, so the
+    tests compare against what was really set: the preservation check stays exact on every OS."""
+    os.chmod(p, mode)
+    actual = _mode(p)
+    assert actual == mode if POSIX else actual in (0o666, 0o444)
+    return actual
+
+
 def test_client_config_claude_code_is_a_target_with_the_documented_settings_file():
     assert "claude-code" in CLIENTS
     assert default_path("claude-code") == Path.home() / ".claude" / "settings.json"
@@ -93,10 +106,10 @@ def test_client_config_claude_code_dry_run_patch_merges_without_writing(tmp_path
     settings = tmp_path / "settings.json"
     before = json.dumps({"theme": "dark", "env": {"OTHER_VAR": "1", "ANTHROPIC_MODEL": "old"}, "permissions": {"allow": ["Bash(ls)"]}}, indent=2)
     settings.write_text(before)
-    os.chmod(settings, 0o640)
+    set_mode = _set_mode(settings, 0o640)
     res = apply_patch("claude-code", _target(), settings, dry_run=True)
-    assert res["changed"] is True and res["applied"] is False and res["backup"] is None and res["mode"] == 0o640
-    assert settings.read_text() == before and _mode(settings) == 0o640 and sorted(p.name for p in tmp_path.iterdir()) == ["settings.json"]
+    assert res["changed"] is True and res["applied"] is False and res["backup"] is None and res["mode"] == set_mode
+    assert settings.read_text() == before and _mode(settings) == set_mode and sorted(p.name for p in tmp_path.iterdir()) == ["settings.json"]
     merged = json.loads(res["after"])
     assert merged["theme"] == "dark" and merged["permissions"] == {"allow": ["Bash(ls)"]}, "unrelated settings kept"
     assert merged["env"]["OTHER_VAR"] == "1", "unrelated environment variables kept"
@@ -121,12 +134,12 @@ def test_client_config_claude_code_apply_preserves_the_file_mode_and_backs_up(tm
     settings = tmp_path / "settings.json"
     original = json.dumps({"model": "x", "env": {"KEEP": "yes"}})
     settings.write_text(original)
-    os.chmod(settings, mode)
+    set_mode = _set_mode(settings, mode)
     res = apply_patch("claude-code", _target(), settings, dry_run=False)
-    assert res["applied"] and res["backup"] and res["mode"] == mode
-    assert _mode(settings) == mode, "an existing file keeps its mode"
+    assert res["applied"] and res["backup"] and res["mode"] == set_mode
+    assert _mode(settings) == set_mode, "an existing file keeps its mode"
     backup = Path(res["backup"])
-    assert backup.read_text() == original and _mode(backup) == mode
+    assert backup.read_text() == original and _mode(backup) == set_mode
     data = json.loads(settings.read_text())
     assert data["model"] == "x" and data["env"]["KEEP"] == "yes" and data["env"]["ANTHROPIC_AUTH_TOKEN"] == KEY
     assert not settings.with_name("settings.json.tmp").exists()
@@ -138,7 +151,8 @@ def test_client_config_claude_code_apply_creates_a_new_settings_file_private(tmp
     settings = tmp_path / "nested" / ".claude" / "settings.json"
     res = apply_patch("claude-code", _target(), settings, dry_run=False)
     assert res["applied"] and res["backup"] is None and res["existed"] is False
-    assert _mode(settings) == 0o600
+    # A new file is made owner-only on POSIX; on Windows it is a normal writable file under the folder's ACL.
+    assert _mode(settings) == (0o600 if POSIX else 0o666)
     assert json.loads(settings.read_text())["env"]["ANTHROPIC_AUTH_TOKEN"] == KEY
 
 
@@ -167,7 +181,7 @@ def test_client_config_claude_code_cli_apply_masks_the_key_in_stdout(fake, tmp_p
     settings = tmp_path / "proj" / "settings.json"
     settings.parent.mkdir()
     settings.write_text(json.dumps({"theme": "light"}))
-    os.chmod(settings, 0o644)
+    set_mode = _set_mode(settings, 0o644)
 
     dry = _cli(["client-config", "claude-code", "--path", str(settings), "--dry-run"], env)
     assert dry.returncode == 0, dry.stderr
@@ -181,7 +195,7 @@ def test_client_config_claude_code_cli_apply_masks_the_key_in_stdout(fake, tmp_p
     assert key not in app.stdout and key not in app.stderr, "--apply masks the key in stdout"
     assert f"applied to {settings} (backup: " in app.stdout and "now holds the ModelSaar API key" in app.stdout
     data = json.loads(settings.read_text())
-    assert data["theme"] == "light" and data["env"]["ANTHROPIC_AUTH_TOKEN"] == key and _mode(settings) == 0o644
+    assert data["theme"] == "light" and data["env"]["ANTHROPIC_AUTH_TOKEN"] == key and _mode(settings) == set_mode
     assert data["env"]["ANTHROPIC_BASE_URL"].startswith("http://127.0.0.1:") and not data["env"]["ANTHROPIC_BASE_URL"].endswith("/v1")
     assert not (home / ".claude").exists(), "the user's default settings file was not created"
 

@@ -15,10 +15,14 @@
 
 from __future__ import annotations
 
+import asyncio
+import asyncio.proactor_events
+import asyncio.selector_events
 import collections
 import json
 import re
 import socket
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -139,22 +143,48 @@ def test_abstained_is_true_exactly_for_the_abstention_pair() -> None:
 
 
 class _Guard:
-    """Wraps socket.socket.connect / connect_ex: every destination is recorded, and a non-loopback one is refused
-    by raising before the real connect runs, so no packet is sent."""
+    """Wraps socket.socket.connect / connect_ex and the asyncio event loops' sock_connect: every destination is
+    recorded, and a non-loopback one is refused by raising before the real connect runs, so no packet is sent.
+
+    The event-loop wrap matters on Windows, where asyncio's proactor connects through ConnectEx and never calls
+    socket.socket.connect. Connections made inside socket.socketpair (Windows builds the pair with a loopback
+    connect; asyncio makes one per event loop as its self-pipe) are still checked but recorded apart, as
+    ``internal``, because they are not traffic between the client, the gateway and the backend."""
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.contacted: list[tuple[str, int]] = []
+        self.internal: list[tuple[str, int]] = []
         self.refused: list[tuple[str, int]] = []
         self.real_calls = 0
         real_connect, real_connect_ex = socket.socket.connect, socket.socket.connect_ex
+        in_pair = threading.local()
 
         def check(address: Any) -> None:
             host, port = (address[0], address[1]) if isinstance(address, tuple) else (str(address), 0)
             if host not in ("127.0.0.1", "::1", "localhost"):
                 self.refused.append((host, port))
                 raise ConnectionRefusedError(f"test guard: non-loopback connection to {host}:{port} refused")
-            self.contacted.append((host, port))
+            (self.internal if getattr(in_pair, "on", False) else self.contacted).append((host, port))
             self.real_calls += 1
+
+        real_socketpair = socket.socketpair
+
+        def socketpair(*a: Any, **k: Any) -> Any:
+            in_pair.on = True
+            try:
+                return real_socketpair(*a, **k)
+            finally:
+                in_pair.on = False
+
+        monkeypatch.setattr(socket, "socketpair", socketpair)
+        for loop_cls in (asyncio.selector_events.BaseSelectorEventLoop, asyncio.proactor_events.BaseProactorEventLoop):
+            real_sock_connect = vars(loop_cls)["sock_connect"]
+
+            async def sock_connect(loop: Any, sock: socket.socket, address: Any, _real: Any = real_sock_connect) -> Any:
+                check(address)
+                return await _real(loop, sock, address)
+
+            monkeypatch.setattr(loop_cls, "sock_connect", sock_connect)
 
         def connect(sock: socket.socket, address: Any) -> None:
             check(address)
@@ -175,6 +205,10 @@ def test_all_sixty_tasks_run_on_loopback_only_with_the_fixture_passages(monkeypa
     with pytest.raises(ConnectionRefusedError, match="test guard"):
         socket.create_connection(("192.0.2.1", 80), timeout=1)
     assert guard.refused == [("192.0.2.1", 80)] and guard.real_calls == calls
+    # The same through an asyncio event loop (the path the gateway uses; on Windows it never calls socket.connect).
+    with pytest.raises(OSError, match="test guard"):
+        asyncio.run(asyncio.wait_for(asyncio.open_connection("192.0.2.1", 81), timeout=5))
+    assert guard.refused == [("192.0.2.1", 80), ("192.0.2.1", 81)] and guard.real_calls == calls
     f = FakeBackend([FakeModel("reader:8b", ["completion"], 32768, parameter_size="8B", loaded=True, good_at=["rag"])])
     f.start()
     g = build_gateway(f"http://127.0.0.1:{f.port}", deployments=())
@@ -191,9 +225,10 @@ def test_all_sixty_tasks_run_on_loopback_only_with_the_fixture_passages(monkeypa
         assert all(isinstance(r["abstained"], bool) for r in records)
         gateway_port, fake_port = int(g.url.rsplit(":", 1)[1].strip("/")), f.port
         ports = {port for _, port in guard.contacted}
-        assert ports == {gateway_port, fake_port}, (ports, gateway_port, fake_port)
+        assert ports == {gateway_port, fake_port}, (ports, gateway_port, fake_port, guard.internal)
+        assert {host for host, _ in guard.internal} <= {"127.0.0.1", "::1", "localhost"}
         assert {host for host, _ in guard.contacted} <= {"127.0.0.1", "::1", "localhost"}
-        assert guard.refused == [("192.0.2.1", 80)], "nothing but the negative control left loopback"
+        assert guard.refused == [("192.0.2.1", 80), ("192.0.2.1", 81)], "nothing but the negative controls left loopback"
         run.c.close()
         run.admin.close()
     finally:
