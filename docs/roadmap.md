@@ -1,6 +1,6 @@
 # ModelSaar product roadmap
 
-Reviewed 6 December 2026. **Current release: [1.2.0](releases/v1.2.0.md).** The milestones below are proposed product work. Their order expresses priority. The thresholds are release targets, not benchmark results or promised delivery dates.
+Reviewed 6 December 2026. **Current release: [1.3.0](releases/v1.3.0.md).** The milestones below are proposed product work. Their order expresses priority. The thresholds are release targets, not benchmark results or promised delivery dates.
 
 ## What success looks like
 

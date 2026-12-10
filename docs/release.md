@@ -14,8 +14,8 @@ Version 0.2.0 was released and deployed to the production GX10 on 2026-12-05. Th
      `gopalasubramanium/modelsaar`, workflow `release.yml`, environment `pypi`; create the `pypi`
      environment in the GitHub repository settings (optionally with required reviewers). Do a dry run
      against TestPyPI first if desired (same workflow with the TestPyPI repository URL).
-   * GHCR: nothing to configure; `release.yml` pushes `ghcr.io/gopalasubramanium/modelsaar:<tag>`
-     with the workflow's `GITHUB_TOKEN` (`packages: write`). Make the package public in the GitHub
+   * GHCR: only when the repository variable `PUBLISH_CONTAINER_IMAGE` is `true` (unset since 1.3.0) does
+     `release.yml` push `ghcr.io/gopalasubramanium/modelsaar:<tag>`, with the workflow's `GITHUB_TOKEN` (`packages: write`). Make the package public in the GitHub
      package settings after the first push.
 6. `git tag vX.Y.Z && git push origin vX.Y.Z` → `release.yml` builds, tests, publishes to PyPI and drafts the
    GitHub release. Since 1.3.0 the container jobs (`image`, `image-manifest`) run only when the repository

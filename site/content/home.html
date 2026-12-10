@@ -8,7 +8,7 @@
     </div>
     <p class="small" id="demo" data-claim="H04"><strong>No models or GPU to spare?</strong> Try it with simulated models, clearly labelled as such:</p>
     {{ cmd(facts.DEMO_TRY.format(v=facts.PYPI_VERSION)) }}
-    <p class="cmd-note"><span data-claim="H04">It prints an address, keys and a page to open.</span> <span data-claim="P13">On Windows, see <a href="{{ href('/get-started/#windows') }}">Get started</a>.</span> <span data-claim="H05"><a href="{{ href(facts.SOURCE_NOTES_PATH) }}">What’s new in {{ facts.SOURCE_MINOR }}</a>: send short clips to a vision model and check native video support.</span></p>
+    <p class="cmd-note"><span data-claim="H04">It prints an address, keys and a page to open.</span> <span data-claim="P13">On Windows, see <a href="{{ href('/get-started/#windows') }}">Get started</a>.</span> <span data-claim="H05"><a href="{{ href(facts.SOURCE_NOTES_PATH) }}">What’s new in {{ facts.SOURCE_MINOR }}</a>: export decision records with a verifiable hash chain, an optional tray companion and opt-in cloud burst with hard spend caps.</span></p>
     {{ c.release_gap() }}
   </div>
   <div data-claim="H06">
@@ -102,7 +102,7 @@
   <h2 id="expert-title">Precise options, when you want them</h2>
   <div class="two">
     <dl class="kv">
-      <dt>Pin a build</dt><dd><code>pip install modelsaar=={{ facts.PYPI_VERSION }}</code>, the container image, or a source checkout at the tagged commit. <a href="{{ href('/get-started/#manual') }}">Install by hand</a>.</dd>
+      <dt>Pin a build</dt><dd><code>pip install modelsaar=={{ facts.PYPI_VERSION }}</code>, the container image (latest: {{ facts.CONTAINER_TAG }}), or a source checkout at the tagged commit. <a href="{{ href('/get-started/#manual') }}">Install by hand</a>.</dd>
       <dt>Any backend</dt><dd>Ollama is discovered. For vLLM, llama.cpp server and other OpenAI-compatible servers you declare the models. <a href="{{ href('/integrations/') }}">Integrations</a>.</dd>
       <dt>Verify models</dt><dd><code>modelsaar doctor</code> reports what is assumed or unknown about each model; <code>modelsaar probe --all</code> checks tools, JSON output and image input with short real requests.</dd>
       <dt>Your evidence</dt><dd>Replace assumptions with measurements from your own hardware, and import your own web-research trial counts for research requests. <a href="{{ href('/docs/evaluation/') }}">Evaluation</a> · <a href="{{ href('/docs/routing/') }}">Routing</a>.</dd>

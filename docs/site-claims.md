@@ -48,11 +48,11 @@ They are NOT RUN where no test asserts them.
 
 | id | page and anchor | claim (paraphrased) | status | evidence | note |
 |---|---|---|---|---|---|
-| H01 | `/` #hero-title; `facts.STATUS`, `STABLE_TAG` | Stable release v1.2.0, published on PyPI, GHCR and the installer | NOT RUN | | no evidence of publication in the repo; tag `v1.2.0` exists locally at `2dc41e7`; checking PyPI or GHCR needs network (user decision); WO 1.4: the hero no longer states publication; it cites H01s |
+| H01 | `/` #hero-title; `facts.STATUS`, `STABLE_TAG` | Stable release v1.3.0, published on PyPI and the installer; the latest GHCR image is v1.2.0 | NOT RUN | | no evidence of publication in the repo; tag `v1.2.0` exists locally at `2dc41e7`; checking PyPI or GHCR needs network (user decision); WO 1.4: the hero no longer states publication; it cites H01s |
 | H02 | `/` #hero-title lede | One local address; each request goes to a model that can do the job | fixture | `tests/test_acceptance.py::test_tool_task_only_routes_to_tool_capable`, `tests/test_acceptance.py::test_image_preserved_and_routed_to_vision` | |
 | H03 | `/` #hero-title lede | You can read the reason for each routing decision | fixture | `tests/test_admin_console.py::test_an_explanation_says_what_each_number_rests_on` | |
 | H04 | `/` #demo | `modelsaar demo` runs simulated models and prints an address, keys and a console page | NOT RUN | | no evidence: no test node exercises `demo` |
-| H05 | `/` #demo cmd-note | 1.2 sends short clips to a vision model and checks native video support | fixture | `tests/test_video_frames.py::test_named_alias_samples_only_video_and_reports_frames`, `tests/test_native_video_probe.py::test_probe_checks_native_video_order` | |
+| H05 | `/` #demo cmd-note | 1.3 adds a verifiable audit export, an optional tray companion and opt-in cloud burst with hard spend caps | fixture | `tests/test_audit_verify.py::test_audit_verify_detects_a_modified_field`, `tests/test_tray_health.py::test_tray_healthy`, `tests/test_burst_caps.py::test_burst_request_cap_daily_and_release` | |
 | H06 | `/` real-decision card (`components.real_decision`, `facts.PRODUCTION_EXAMPLE`) | A real Hermes research request: tied 1.0 scores, estimates decided, Qwen3.8 answered | NOT RUN | | no evidence: maintainer-supplied in `facts.py`, no run under `docs/live-runs/`; the mechanism is fixture-tested (H07) |
 | H07 | `/` real-decision card | The research label comes from the user's words; on a quality tie, the estimates decide | fixture | `tests/test_research_routing.py::test_the_reported_prompt_in_a_hermes_shaped_request_is_a_research_request`, `tests/test_admin_console.py::test_equal_measured_quality_says_which_estimates_decided` | |
 | H08 | `/` real-decision card | Tool results went back to the same model; the operator checked the RFC links | NOT RUN | | no evidence: no recorded run (see H06) |
@@ -77,7 +77,7 @@ They are NOT RUN where no test asserts them.
 | H27 | `/` #setup-title step 2; get-started #first-title | `init` refuses to overwrite an existing config | NOT RUN | | no test node; live 2026-10-12 with revision not recorded: `docs/live-runs/2026-10-12-installer-scenarios` |
 | H28 | `/` #setup-title step 3; get-started #first-title | `modelsaar test` sends one `auto` request, prints model and request id, and checks identity first | fixture | `tests/test_correction_2026_10_12.py::test_r5_health_contract_identifies_a_real_gateway_and_test_reports_attribution`, `tests/test_correction_2026_10_12.py::test_r5_test_refuses_an_unrelated_listener_without_sending_the_key` | |
 | H29 | `/` #setup-title; get-started #client-title | One `client-config` command per app prints its settings | fixture | `tests/test_units.py::test_client_config_generation_and_idempotent_apply` | |
-| H30 | `/` #expert-title "Pin a build" | Pin with `pip install modelsaar==1.2.0`, the container image, or the tagged source | NOT RUN | | publication not verified (see H01) |
+| H30 | `/` #expert-title "Pin a build" | Pin with `pip install modelsaar==1.3.0`, the container image (latest v1.2.0), or the tagged source | NOT RUN | | publication not verified (see H01) |
 | H31 | `/` #expert-title "Any backend" | Ollama is discovered; other OpenAI-compatible servers need declared models | fixture | `tests/test_units.py::test_cli_init_discover_explain_doctor`, `tests/test_review_regressions.py::test_declared_models_keep_adapter_capabilities_and_exact_tokenize` | |
 | H32 | `/` #expert-title "Verify models" | `probe --all` checks tools, JSON output and image input with short requests | fixture | `tests/test_units.py::test_probes_against_fake_backend` | |
 | H32b | `/` #expert-title "Verify models" | `doctor` reports what is assumed or unknown about each model | NOT RUN | | no evidence: no cited node asserts doctor's assumed-context or unknown-capability output (see G14b) |
@@ -107,9 +107,9 @@ They are NOT RUN where no test asserts them.
 
 | id | page and anchor | claim (paraphrased) | status | evidence | note |
 |---|---|---|---|---|---|
-| G01 | `/get-started/` #gs-title callout | The installer pins `2dc41e7`, the commit tagged v1.2.0 | NOT RUN | | no evidence: a static pin checked by `site/check_site.py`, which is not a test node and was not run in this order |
+| G01 | `/get-started/` #gs-title callout | The installer pins `85aa6b1`, the commit tagged v1.3.0 | NOT RUN | | no evidence: a static pin checked by `site/check_site.py`, which is not a test node and was not run in this order |
 | G02 | `/get-started/` #gs-title callout | CI runs installer fresh, upgrade and rollback on two architectures, every commit | NOT RUN | | CI-only: ci.yml/installer |
-| G03 | `/get-started/` #gs-title callout | PyPI `modelsaar==1.2.0` and the GHCR image are available | NOT RUN | | publication not verified (see H01) |
+| G03 | `/get-started/` #gs-title callout | PyPI `modelsaar==1.3.0` and the latest GHCR image (v1.2.0) are available | NOT RUN | | publication not verified (see H01) |
 | G04 | `/get-started/` #gs-title callout | `MODELSAAR_REF=<previous commit>` takes you back | NOT RUN | | CI-only: ci.yml/installer |
 | G05 | `/get-started/` #prereq-title | Any OpenAI-compatible server works with declared models (vLLM, llama.cpp, LM Studio) | fixture | `tests/test_review_regressions.py::test_declared_models_keep_adapter_capabilities_and_exact_tokenize`, `tests/test_tokenization_context.py::test_generic_server_without_metadata_still_needs_a_declared_context` | LM Studio is not exercised by name |
 | G06 | `/get-started/` #prereq-title | Installer fallbacks: own venv, then a pinned checksum-verified uv; never sudo | NOT RUN | | CI-only: ci.yml/installer (`scripts/installer_fallback_tests.py`) |
@@ -245,8 +245,8 @@ They are NOT RUN where no test asserts them.
 
 | id | page and anchor | claim (paraphrased) | status | evidence | note |
 |---|---|---|---|---|---|
-| R01 | `/roadmap/` #rm-title | Available today in v1.2.0: routing, research trials and console explanations | fixture | `tests/test_research_routing.py::test_a_research_request_goes_to_the_deployment_measured_to_search_and_cite`, `tests/test_admin_console.py::test_an_explanation_says_what_each_number_rests_on` | |
-| D01 | `/preview/decision-models/` #pv-title | Decisions endpoint and decision classifier are included in v1.2.0 | fixture | `tests/test_decisions_endpoint.py::test_choice_question_answered_by_explicit_decision_model`, `tests/test_decision_classifier.py::test_decision_mode_refines_the_task_label_from_probabilities` | |
+| R01 | `/roadmap/` #rm-title | Available today in v1.3.0: routing, research trials and console explanations | fixture | `tests/test_research_routing.py::test_a_research_request_goes_to_the_deployment_measured_to_search_and_cite`, `tests/test_admin_console.py::test_an_explanation_says_what_each_number_rests_on` | |
+| D01 | `/preview/decision-models/` #pv-title | Decisions endpoint and decision classifier are included in v1.3.0 | fixture | `tests/test_decisions_endpoint.py::test_choice_question_answered_by_explicit_decision_model`, `tests/test_decision_classifier.py::test_decision_mode_refines_the_task_label_from_probabilities` | |
 | D02 | `/preview/decision-models/` #pv-title callout | Fixture-tested in CI; one three-request live smoke test succeeded on 2026-10-28 | live | `docs/live-runs/2026-10-28-decision-preview-smoke` | the fixture part is D01 |
 | D03 | #what-title | `auto` picks resident decision models first; question limits; `502 decision_contract_violation` | fixture | `tests/test_decisions_endpoint.py::test_auto_selects_a_resident_decision_model_and_records_why`, `tests/test_decisions_endpoint.py::test_all_question_types_and_object_state`, `tests/test_decisions_endpoint.py::test_malformed_answers_are_a_contract_violation` | |
 | D04 | #what-title | Classifier decision mode: only when ambiguous, falls back; the default is chat mode, off | fixture | `tests/test_decision_classifier.py::test_decision_mode_is_only_consulted_when_ambiguous`, `tests/test_decision_classifier.py::test_decision_mode_failures_fall_back_deterministically`, `tests/test_decision_classifier.py::test_default_mode_is_chat_and_unchanged` | |
@@ -258,7 +258,7 @@ They are NOT RUN where no test asserts them.
 | D10 | #continuation-title | The same 422 is what the real-client Odysseus test produced | NOT RUN | | no evidence: owner-reported (`site/VALIDATION.md`), no record under `docs/live-runs/` |
 | D11 | #continuation-live | One live run of the rc.2 continuation probe | live | `docs/live-runs/2026-10-29-rc2-continuation-probe` | dated history |
 | D12 | #smoke-title | Smoke table and what it establishes | live | `docs/live-runs/2026-10-28-decision-preview-smoke` | |
-| D13 | #not-title | The stable release is also on PyPI and the public container registry | NOT RUN | | publication not verified (see H01) |
+| D13 | #not-title | The stable release is also on PyPI; the public container registry's latest image is v1.2.0 | NOT RUN | | publication not verified (see H01) |
 | X01 | `/docs/` docs-index | "ModelSaar 1.2: route short videos through vision models and test native video" | fixture | `tests/test_video_frames.py::test_gateway_uses_vision_and_records_sample_count`, `tests/test_native_video_probe.py::test_probe_checks_native_video_order` | |
 
 ### Support matrix (`site/facts.py` `SUPPORT`, rendered on `/` #compat-title and `/integrations/`)
@@ -311,8 +311,8 @@ They are NOT RUN where no test asserts them.
 | id | page and anchor | claim (paraphrased) | status | evidence | note |
 |---|---|---|---|---|---|
 | M01 | README L3–6 | One local address; a capable model; a readable reason | fixture | same as H02, H03: `tests/test_acceptance.py::test_tool_task_only_routes_to_tool_capable`, `tests/test_admin_console.py::test_an_explanation_says_what_each_number_rests_on` | |
-| M02 | README L11–12, L84–98, L125 | `pip install modelsaar==1.2.0`; the `demo` command | NOT RUN | | publication not verified (H01); demo untested (H04) |
-| M03 | README L20 | 1.2.0 on Linux, macOS and Windows | NOT RUN | | platform matrix P01–P12 |
+| M02 | README L11–12, L84–98, L125 | `pip install modelsaar==1.3.0`; the `demo` command | NOT RUN | | publication not verified (H01); demo untested (H04) |
+| M03 | README L20 | 1.3.0 on Linux, macOS and Windows | NOT RUN | | platform matrix P01–P12 |
 | M04 | README L35–37 | The maintainer's misroute; 1.1 reads what the user asked for | fixture | `tests/test_research_routing.py::test_the_reported_prompt_in_a_hermes_shaped_request_is_a_research_request` | the anecdote itself is H09 (NOT RUN) |
 | M05 | README L44–55 | The five `auto` steps (same as home) | fixture | `tests/test_units.py::test_requirements_structural_signals`, `tests/test_acceptance.py::test_no_eligible_model_structured_error`, `tests/test_acceptance.py::test_tool_round_trip_affinity_without_session_id`, `tests/test_acceptance.py::test_decision_log_has_no_prompt_content` | see H11–H16 |
 | M06 | README L59–74 | One real request (Hermes, RFC titles, tie, `web_search`) | NOT RUN | | same as H06/H08 |
@@ -392,10 +392,10 @@ They are NOT RUN where no test asserts them.
 
 | id | page and anchor | claim (paraphrased) | status | evidence | note |
 |---|---|---|---|---|---|
-| L01 | `site/static/llms.txt` L5 | Stable v1.2.0 via installer, PyPI and the container registry; tagged commit | NOT RUN | | see H01 |
+| L01 | `site/static/llms.txt` L5 | Stable v1.3.0 via installer and PyPI; the container registry's latest image is v1.2.0; tagged commit | NOT RUN | | see H01 |
 | L02 | llms.txt L5 | Endpoints listed; routes on requirements, evidence, locality, health, capacity; no downloads | fixture | `tests/test_acceptance.py::test_streaming_relay_contract`, `tests/test_protocol_translations.py::test_responses_string_input_returns_a_stateless_response_object`, `tests/test_protocol_translations.py::test_messages_basic_with_x_api_key`, `tests/test_model_pull.py::test_off_by_default_admin_only_and_never_from_inference` | |
 | L03 | llms.txt L5 | Never executes a client's tools | fixture | `tests/test_hosted_tools.py::test_caller_executed_tools_are_preserved_and_hosted_items_replay_statelessly` | |
-| L04 | llms.txt L7 | 1.2 adds video aliases and a probe; console; research ranking | fixture | `tests/test_video_frames.py::test_named_alias_samples_only_video_and_reports_frames`, `tests/test_native_video_probe.py::test_probe_checks_native_video_order`, `tests/test_research_routing.py::test_operator_imports_counts_and_checks_what_routing_uses` | |
+| L04 | llms.txt L7 | 1.3 adds audit export, a tray companion, opt-in cloud burst, evaluation suite 2 and client setups; console; research ranking | fixture | `tests/test_audit_verify.py::test_audit_verify_detects_a_modified_field`, `tests/test_tray_health.py::test_tray_healthy`, `tests/test_burst_caps.py::test_burst_request_cap_daily_and_release`, `tests/test_research_routing.py::test_operator_imports_counts_and_checks_what_routing_uses` | |
 | L05 | llms.txt L17 | Roadmap page: "Priorities after 1.1" | NOT RUN | | stale: the current release is 1.2.0 |
 | L06 | llms.txt L24 | Platforms page: what is checked on each OS on every push | NOT RUN | | CI-only: ci.yml/os-wheel, ci.yml/os-unit |
 | S01 | `site/VALIDATION.md` L8 | The build produces 26 pages | NOT RUN | | stale: the 2026-12-06 record says 47 pages (`docs/live-runs/2026-12-06-zimaos-clients`); not a test node |
@@ -428,7 +428,7 @@ every other row is `"origin": "WO 1.1"`.
 
 | id | where | claim | status | evidence | note |
 |---|---|---|---|---|---|
-| H01s | `/` #hero-title status line; `/get-started/` status callout; `facts.STABLE_TAG` | Current release 1.2.0, stated the same way in the package, the site facts, the roadmap and the release notes | fixture | `tests/test_release_facts.py::test_pyproject_version_matches_package_version`, `tests/test_release_facts.py::test_site_pypi_version_matches_the_roadmap_current_release`, `tests/test_release_facts.py::test_release_notes_exist_for_the_site_pypi_version`, `tests/test_release_facts.py::test_site_stable_tag_is_the_pypi_version` | the release's identity only, not its publication (H01) |
+| H01s | `/` #hero-title status line; `/get-started/` status callout; `facts.STABLE_TAG` | Current release 1.3.0, stated the same way in the package, the site facts, the roadmap and the release notes | fixture | `tests/test_release_facts.py::test_pyproject_version_matches_package_version`, `tests/test_release_facts.py::test_site_pypi_version_matches_the_roadmap_current_release`, `tests/test_release_facts.py::test_release_notes_exist_for_the_site_pypi_version`, `tests/test_release_facts.py::test_site_stable_tag_is_the_pypi_version` | the release's identity only, not its publication (H01) |
 | W30v | #api-title stored Responses | Creating, reading, continuing and deleting a stored response ran live on the 0.2.0 application source | live | `docs/live-runs/2026-12-05-gateway-capabilities` | the versioned wording that replaces W30 on the page |
 | FL01v | facts.py:154 "live" badge | Plain and streamed chat ran live at v0.2.0 | live | `docs/live-runs/2026-12-05-gx10-0.2.0-canary` | the row's note now names the version |
 | FL03v | facts.py:156 "live" badge | Stored create, retrieve, follow-up and delete ran live on the 0.2.0 application source | live | `docs/live-runs/2026-12-05-gateway-capabilities` | the row's note now names the version |
