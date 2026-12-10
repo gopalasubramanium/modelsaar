@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=b5fa1907">
+<link rel="stylesheet" href="/assets/site.css?v=f19027a6">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "OpenAI and Anthropic SDKs", "description": "Using the official OpenAI (Chat Completions or Responses) and Anthropic SDKs against ModelSaar 0.2, and what has been run.", "url": "https://modelsaar.com/docs/clients/sdk-protocols/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "clients", "item": "https://modelsaar.com/docs/clients/"}, {"@type": "ListItem", "position": 4, "name": "OpenAI and Anthropic SDKs", "item": "https://modelsaar.com/docs/clients/sdk-protocols/"}]}</script>
 </head>
 <body>
@@ -49,13 +49,16 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 </header>
 <main id="main" class="docs">
 <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">OpenAI and Anthropic SDKs</li></ol></nav>
-<article class="doc"><header class="doc-head"><h1>OpenAI and Anthropic SDKs</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/b5fa1907f0c120ac56d28167aabbe4e9e439e42a/docs/clients/sdk-protocols.md"><code>docs/clients/sdk-protocols.md</code></a> at commit <code>b5fa1907f0c1</code>. The repository file is authoritative.</p></header><p>Checked 2026-12-05 against <code>openai</code> 3.63.0 and <code>anthropic</code> 2.17.0 (Python), with <strong>simulated</strong> models
+<article class="doc"><header class="doc-head"><h1>OpenAI and Anthropic SDKs</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/f19027a6a9029e02264ed307024e69eeff2a23af/docs/clients/sdk-protocols.md"><code>docs/clients/sdk-protocols.md</code></a> at commit <code>f19027a6a902</code>. The repository file is authoritative.</p></header><p>Checked 2026-12-05 against <code>openai</code> 3.63.0 and <code>anthropic</code> 2.17.0 (Python), with <strong>simulated</strong> models
 (<code>scripts/protocol_sdk_check.py</code>; record in <code>docs/live-runs/2026-12-04-roadmap/protocol-sdk-check.txt</code>).
 Status: <strong>wire-compatible with both SDKs' own parsers.</strong> With a real model: one <code>responses.create(store=False)</code>
 and one <code>messages.create</code> completed through these SDK versions on 2026-12-05 (GX10, Ollama 0.40.16, <code>qwen3.8</code>,
-the commit tagged <code>v0.2.0</code>; operator-reported, <code>docs/live-runs/2026-12-05-gx10-0.2.0-canary/</code>). Streaming, tools
-and images through the SDKs, and any real agent client, have not been run with a real model.
-The exact contract — what is translated, what is refused — is <code>docs/protocols.md</code>.</p>
+the commit tagged <code>v0.2.0</code>; operator-reported, <code>docs/live-runs/2026-12-05-gx10-0.2.0-canary/</code>). NOT RUN: streaming,
+tools and images through the SDKs with a real model, and any real agent client. A streamed function call and its
+follow-up did run live over both protocols by direct HTTP, not through the SDKs, on a development gateway (commit
+<code>b105a1ac</code>, before 0.3.0; <code>docs/live-runs/2026-12-05-gateway-capabilities/</code>). No live run is recorded for 1.2.0.</p>
+<!-- claim: A06 -->
+<p>The exact contract — what is translated, what is refused — is <code>docs/protocols.md</code>.</p>
 <h2 id="openai-sdk-chat-completions-or-responses">OpenAI SDK (Chat Completions or Responses)</h2>
 <pre tabindex="0"><code class="language-python">from openai import OpenAI
 client = OpenAI(base_url=&quot;http://127.0.0.1:8484/v1&quot;, api_key=open(&quot;/path/to/.modelsaar/keys/api_keys&quot;).readline().strip())
@@ -64,13 +67,15 @@ client.responses.create(model=&quot;auto&quot;, input=&quot;hi&quot;)           
 with client.responses.stream(model=&quot;auto&quot;, input=&quot;hi&quot;) as s: ...
 </code></pre>
 <ul>
-<li>Send the whole conversation in <code>input</code> on every turn. <code>previous_response_id</code>, <code>conversation</code>,
-  <code>store=True</code>, <code>background</code>, hosted tools and <code>include</code> are refused with <code>400</code> (code
-  <code>unsupported_stateful_feature</code> / <code>unsupported_responses_feature</code>) — there is no response store.</li>
+<li>By default, send the whole conversation in <code>input</code> on every turn: <code>previous_response_id</code> and <code>store=True</code>
+  are refused with <code>400</code> (<code>unsupported_stateful_feature</code>) unless the operator enables the opt-in local
+  response store (<a href="/docs/protocols/">protocols</a>), which keeps responses per API key. <code>background</code> is always
+  refused with <code>400</code>; <code>conversation</code>, hosted tools and <code>include</code> are refused by default (<code>400</code>
+  <code>unsupported_stateful_feature</code> / <code>unsupported_responses_feature</code>). <!-- claim: A09s --> <!-- claim: A10s --> <!-- claim: A10p --> <!-- claim: A11b --></li>
 <li>Function tools work as with Chat Completions; replay <code>function_call</code> and <code>function_call_output</code> items
-  yourself. On an Ollama backend <code>tool_choice="required"</code> is refused, not weakened.</li>
-<li>A client that can only use stored conversation state (it never resends history) cannot work with a
-  stateless gateway; configure it for Chat Completions if it offers that.</li>
+  yourself. On an Ollama backend <code>tool_choice="required"</code> is refused, not weakened. <!-- claim: A08 --> <!-- claim: A03r --></li>
+<li>A client that can only use stored conversation state (it never resends history) needs the opt-in
+  response store; without it, configure the client for Chat Completions if it offers that. <!-- claim: A10p --> <!-- claim: A09p --></li>
 </ul>
 <h2 id="anthropic-sdk">Anthropic SDK</h2>
 <pre tabindex="0"><code class="language-python">import anthropic
@@ -85,7 +90,7 @@ client.messages.create(model=&quot;auto&quot;, max_tokens=512, messages=[{&quot;
 <li>Refused with <code>400</code>: <code>thinking</code> budgets, <code>top_k</code>, server tools (web search, bash, computer use, text
   editor, code execution), <code>mcp_servers</code>, documents/files, <code>redacted_thinking</code>. Recorded but not
   forwarded: <code>cache_control</code>, <code>tool_result.is_error</code>.</li>
-<li><code>/v1/messages/count_tokens</code> and batches are <code>501</code>. A client that requires token counting before each
+<li><code>POST /v1/messages/count_tokens</code> and <code>POST /v1/messages/batches</code> return <code>501</code>. <!-- claim: A17 --> <!-- claim: A18 --> A client that requires token counting before each
   turn will not start.</li>
 </ul>
 <h2 id="agent-clients-built-on-these-protocols">Agent clients built on these protocols</h2>
@@ -94,14 +99,15 @@ sends hosted tools, thinking budgets or stored-state references on every request
 <code>400</code> naming the field; one that sends plain messages and custom function tools will be routed like any
 chat request, with tool-round-trip affinity keyed by the tool-call ids. Before relying on one, run a
 real turn and look at <code>modelsaar decisions --limit 5</code> — and treat a working chat turn as evidence for
-that turn only.</p></article>
+that turn only.</p>
+<!-- claim: A15 --></article>
 </main>
 <footer class="foot">
   <div class="foot-grid">
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/b5fa1907f0c120ac56d28167aabbe4e9e439e42a">b5fa1907f0c1</a> on 2026-12-06. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.2.0">v1.2.0</a> (commit 2dc41e7eb946), which the installer pins.</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/f19027a6a9029e02264ed307024e69eeff2a23af">f19027a6a902</a> on 2026-12-10. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.3.0">v1.3.0</a> (commit 85aa6b1927e7), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -113,6 +119,6 @@ that turn only.</p></article>
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=b5fa1907" defer></script>
+<script src="/assets/site.js?v=f19027a6" defer></script>
 </body>
 </html>

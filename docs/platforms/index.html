@@ -8,14 +8,14 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Linux, macOS and Windows · ModelSaar</title>
-<meta name="description" content="What is checked on each operating system on every push, where the systems behave differently, and what has not been checked.">
+<meta name="description" content="What CI defines for each operating system, what has actually been run (macOS arm64 only for this release), where the systems behave differently, and what is NOT RUN.">
 <meta name="author" content="Gopala Subramanium">
 <link rel="canonical" href="https://modelsaar.com/docs/platforms/">
 
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="ModelSaar">
 <meta property="og:title" content="Linux, macOS and Windows · ModelSaar">
-<meta property="og:description" content="What is checked on each operating system on every push, where the systems behave differently, and what has not been checked.">
+<meta property="og:description" content="What CI defines for each operating system, what has actually been run (macOS arm64 only for this release), where the systems behave differently, and what is NOT RUN.">
 <meta property="og:url" content="https://modelsaar.com/docs/platforms/">
 <meta property="og:image" content="https://modelsaar.com/assets/og.png">
 <meta property="og:image:width" content="1200">
@@ -23,7 +23,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <meta property="og:image:alt" content="ModelSaar — one address for your local AI">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Linux, macOS and Windows · ModelSaar">
-<meta name="twitter:description" content="What is checked on each operating system on every push, where the systems behave differently, and what has not been checked.">
+<meta name="twitter:description" content="What CI defines for each operating system, what has actually been run (macOS arm64 only for this release), where the systems behave differently, and what is NOT RUN.">
 <meta name="twitter:image" content="https://modelsaar.com/assets/og.png">
 <meta name="theme-color" content="#0f5c50">
 <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
@@ -32,8 +32,8 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=b5fa1907">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Linux, macOS and Windows", "description": "What is checked on each operating system on every push, where the systems behave differently, and what has not been checked.", "url": "https://modelsaar.com/docs/platforms/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Linux, macOS and Windows", "item": "https://modelsaar.com/docs/platforms/"}]}</script>
+<link rel="stylesheet" href="/assets/site.css?v=f19027a6">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Linux, macOS and Windows", "description": "What CI defines for each operating system, what has actually been run (macOS arm64 only for this release), where the systems behave differently, and what is NOT RUN.", "url": "https://modelsaar.com/docs/platforms/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Linux, macOS and Windows", "item": "https://modelsaar.com/docs/platforms/"}]}</script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -49,11 +49,18 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 </header>
 <main id="main" class="docs">
 <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Linux, macOS and Windows</li></ol></nav>
-<article class="doc"><header class="doc-head"><h1>Linux, macOS and Windows</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/b5fa1907f0c120ac56d28167aabbe4e9e439e42a/docs/platforms.md"><code>docs/platforms.md</code></a> at commit <code>b5fa1907f0c1</code>. The repository file is authoritative.</p></header><p>The gateway is one Python package with no compiled code of its own. It runs on Linux, macOS and Windows
-with Python 3.10–3.13. This page says what is checked on each system on every push, where the systems
-behave differently, and what has not been checked.</p>
-<h2 id="what-ci-runs-on-each-system">What CI runs on each system</h2>
-<p>Every push runs these jobs on GitHub-hosted runners (<code>.github/workflows/ci.yml</code>):</p>
+<article class="doc"><header class="doc-head"><h1>Linux, macOS and Windows</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/f19027a6a9029e02264ed307024e69eeff2a23af/docs/platforms.md"><code>docs/platforms.md</code></a> at commit <code>f19027a6a902</code>. The repository file is authoritative.</p></header><p>The gateway is one Python package with no compiled code of its own, meant for Linux, macOS and Windows with
+Python 3.10–3.13. This page says what CI defines for each system, what has actually been run, where the
+systems behave differently, and what is NOT RUN. <!-- claim: Q01 --></p>
+<p><strong>Status at 1.2.0.</strong> Recorded: the gateway and the full non-live test suite on macOS arm64, against the
+controlled fake backend (fixture). NOT RUN for 1.2.0: Linux x86_64, Linux arm64, native Windows x64 and WSL2,
+and the installer on every system. Earlier revisions ran on Linux and macOS (installer runs at <code>91f9e6c</code>,
+Linux arm64 upgrade and rollback at 0.2.0). No Windows run is recorded in this repository at any version: CI
+defines Windows jobs (<code>os-wheel</code>, <code>os-unit</code>, native inference), and a definition is not a recorded run. <!-- claim: P03 --> <!-- claim: P01 --> <!-- claim: P07 --> <!-- claim: P13 --> <!-- claim: P17 --> <!-- claim: Q01 --></p>
+<h2 id="what-ci-defines-for-each-system">What CI defines for each system</h2>
+<p><code>.github/workflows/ci.yml</code> defines these jobs on GitHub-hosted runners, to run on every push. A CI definition
+is not a recorded run: no CI run for 1.2.0 is recorded in this repository, so each job below is NOT RUN as
+evidence here. <!-- claim: Q02 --></p>
 <table tabindex="0">
 <thead>
 <tr>
@@ -70,55 +77,55 @@ behave differently, and what has not been checked.</p>
 <td>Python 3.10, 3.12, 3.13</td>
 <td>—</td>
 <td>—</td>
-<td>the full non-live test suite, lint, site checks</td>
+<td>the full non-live test suite, lint, site checks (defined; NOT RUN) <!-- claim: Q02 --></td>
 </tr>
 <tr>
 <td><code>os-unit</code></td>
 <td>—</td>
 <td>Python 3.12</td>
 <td>Python 3.12</td>
-<td>the same full non-live test suite</td>
+<td>the same full non-live test suite (defined; NOT RUN) <!-- claim: Q02 --></td>
 </tr>
 <tr>
 <td><code>os-wheel</code></td>
 <td>3.10, 3.13</td>
 <td>3.10, 3.13</td>
 <td>3.10, 3.13</td>
-<td>the installed wheel, end to end, fresh and as an upgrade (below)</td>
+<td>the installed wheel, end to end, fresh and as an upgrade (below; defined, NOT RUN) <!-- claim: Q02 --></td>
 </tr>
 <tr>
 <td><code>installer</code></td>
 <td>x86_64, arm64</td>
 <td>—</td>
 <td>—</td>
-<td>the one-line installer against a real systemd user unit</td>
+<td>the one-line installer against a real systemd user unit (defined; NOT RUN) <!-- claim: Q02 --> <!-- claim: P01 --></td>
 </tr>
 <tr>
 <td><code>container</code>, <code>container-arm64</code></td>
 <td>amd64, arm64</td>
 <td>—</td>
 <td>—</td>
-<td>the container image</td>
+<td>the container image (defined; NOT RUN) <!-- claim: Q02 --> <!-- claim: M11 --></td>
 </tr>
 </tbody>
 </table>
-<p><code>os-wheel</code> builds the wheel, installs it into a new virtual environment whose path contains a space and
+<p>As defined (NOT RUN for 1.2.0: no recorded run), <code>os-wheel</code> builds the wheel, installs it into a new virtual environment whose path contains a space and
 a non-ASCII character, and drives the installed <code>modelsaar</code> command the way a first user does
-(<code>scripts/wheel_e2e.py</code>, standard library only):</p>
+(<code>scripts/wheel_e2e.py</code>, standard library only): <!-- claim: Q02 --></p>
 <ol>
 <li><code>modelsaar init</code> against a local fixture backend, <code>config validate</code>, <code>discover</code>, <code>doctor</code>;</li>
 <li><code>modelsaar serve</code>; a request without a key and one with a wrong key are refused (<code>401</code>);</li>
 <li>an authenticated chat completion, a streamed one (SSE through to <code>[DONE]</code>), <code>/v1/models</code>,
    <code>modelsaar status</code>, <code>modelsaar decisions &lt;id&gt;</code> for the request just made, <code>modelsaar test</code>;</li>
 <li>stop with the system's own interrupt (Ctrl+C; <code>CTRL_BREAK_EVENT</code> on Windows), check that the process
-   exited, the port is free again and the home directory can be removed;</li>
+   exited, the port is free again and the home directory can be removed (NOT RUN on any system for 1.2.0); <!-- claim: Q02 --> <!-- claim: Q07 --></li>
 <li>the same again as an <strong>upgrade</strong>: install the previous release from PyPI, initialise, serve a request,
    then install the new wheel over it and check that the configuration and both key files are byte for
    byte unchanged and the new build serves with them.</li>
 </ol>
 <p>The backend in these jobs is the repository's fixture (<code>modelsaar.testing.fakebackend</code>), started from the
-installed package. That makes the result evidence for the gateway — packaging, paths, sockets, signals,
-console output, the CLI — on each system. It is not evidence about any inference runtime on that system.</p>
+installed package. When it runs (NOT RUN for 1.2.0), that makes the result evidence for the gateway — packaging, paths, sockets, signals,
+console output, the CLI — on each system. It is not evidence about any inference runtime on that system. <!-- claim: Q02 --></p>
 <h2 id="where-the-systems-differ">Where the systems differ</h2>
 <table tabindex="0">
 <thead>
@@ -132,80 +139,80 @@ console output, the CLI — on each system. It is not evidence about any inferen
 <tr>
 <td>home directory</td>
 <td><code>~/.modelsaar</code> (or <code>MODELSAAR_HOME</code>)</td>
-<td><code>%USERPROFILE%\.modelsaar</code> (or <code>MODELSAAR_HOME</code>)</td>
+<td><code>%USERPROFILE%\.modelsaar</code> (or <code>MODELSAAR_HOME</code>); NOT RUN: no test asserts the default location <!-- claim: Q06 --></td>
 </tr>
 <tr>
 <td>who can read the key files</td>
 <td>files are created <code>0600</code>, the keys folder <code>0700</code>; <code>doctor</code> warns on anything wider</td>
-<td>there are no permission bits: access follows the folder's ACL, which ModelSaar neither sets nor inspects. Inside your user profile the default ACL is private to you; <code>doctor</code> warns when the key files are elsewhere</td>
+<td>there are no permission bits: access follows the folder's ACL, which ModelSaar neither sets nor inspects. Inside your user profile the default ACL is private to you; <code>doctor</code> warns when the key files are elsewhere (NOT RUN on Windows) <!-- claim: Q03 --> <!-- claim: Q13 --></td>
 </tr>
 <tr>
 <td>"is the gateway's port free?" (before offline <code>probe</code> and live <code>eval</code>)</td>
 <td>a closed port refuses a connection at once; macOS also refuses when a listener's accept queue is full</td>
-<td>a closed loopback port takes about two seconds to refuse, and a listener with a full accept queue refuses too</td>
+<td>a closed loopback port takes about two seconds to refuse, and a listener with a full accept queue refuses too (NOT RUN on Windows; the tests simulate it) <!-- claim: Q04 --> <!-- claim: Q13 --></td>
 </tr>
 <tr>
 <td>…and how ModelSaar answers it</td>
 <td>on every system: the port is free when the system lets ModelSaar bind it exclusively (the socket is closed again at once and never listens). A connection that times out <strong>or is refused</strong> while another socket holds the address is not proof of anything; the command stops and says it could not tell (<code>--allow-concurrent</code> overrides). Linux additionally recognises a port whose only remaining holder is the closing connections of a server that just stopped</td>
-<td>the same; for up to a minute after a gateway on that port stopped, Windows and macOS may still answer "could not tell" — run the command again</td>
+<td>the same; for up to a minute after a gateway on that port stopped, Windows and macOS may still answer "could not tell" — run the command again (NOT RUN on Windows) <!-- claim: Q04 --> <!-- claim: Q13 --></td>
 </tr>
 <tr>
 <td><code>server.host: 0.0.0.0</code></td>
 <td>—</td>
-<td>not a valid destination. On every system the CLI talks to a gateway bound to all interfaces over loopback</td>
+<td>not a valid destination. On every system the CLI talks to a gateway bound to all interfaces over loopback <!-- claim: Q04 --></td>
 </tr>
 <tr>
 <td>console output</td>
 <td>UTF-8 almost everywhere</td>
-<td>consoles and pipes often use cp1252 or cp437. Text that the code page cannot show (model output, for instance) prints with <code>?</code> in place of the character; a command never fails for it. Files are always read and written as UTF-8</td>
+<td>consoles and pipes often use cp1252 or cp437. Text that the code page cannot show (model output, for instance) prints with <code>?</code> in place of the character; a command never fails for it. Files are always read and written as UTF-8 (NOT RUN on Windows; the tests simulate narrow code pages) <!-- claim: Q04 --> <!-- claim: Q13 --></td>
 </tr>
 <tr>
 <td>stopping <code>modelsaar serve</code></td>
 <td>Ctrl+C or <code>SIGTERM</code></td>
-<td>Ctrl+C or Ctrl+Break</td>
+<td>Ctrl+C or Ctrl+Break; NOT RUN: no test sends these signals <!-- claim: Q07 --></td>
 </tr>
 <tr>
 <td>running as a service</td>
 <td><code>examples/modelsaar.service</code> (systemd), <code>examples/com.modelsaar.gateway.plist</code> (launchd)</td>
-<td>no unit is shipped; use Task Scheduler or a service wrapper of your choice with <code>modelsaar serve</code></td>
+<td>no unit is shipped; use Task Scheduler or a service wrapper of your choice with <code>modelsaar serve</code>; NOT RUN: no unit file is exercised <!-- claim: Q08 --></td>
 </tr>
 <tr>
 <td>one-line installer (<code>install.sh</code>)</td>
-<td>Linux and macOS (CI exercises it on Linux x86_64 and arm64)</td>
-<td>inside WSL2 only. Natively, install with <code>pipx install modelsaar</code>, <code>uv tool install modelsaar</code> or <code>pip install modelsaar</code> in a virtual environment</td>
+<td>Linux and macOS (CI defines a job for it on Linux x86_64 and arm64; NOT RUN for 1.2.0) <!-- claim: P01 --></td>
+<td>inside WSL2 only. Natively, install with <code>pipx install modelsaar</code>, <code>uv tool install modelsaar</code> or <code>pip install modelsaar</code> in a virtual environment (NOT RUN) <!-- claim: P17 --> <!-- claim: P13 --></td>
 </tr>
 <tr>
 <td>container image</td>
 <td>amd64, arm64</td>
-<td>through Docker Desktop (Linux containers)</td>
+<td>through Docker Desktop (Linux containers); NOT RUN <!-- claim: M11 --> <!-- claim: Q09 --></td>
 </tr>
 <tr>
 <td>isolated code execution for <code>modelsaar eval</code> code tasks</td>
 <td>bubblewrap or Docker on Linux; on macOS use <code>MODELSAAR_MACOS_SANDBOX=verify modelsaar sandbox check</code> to verify the opt-in native backend on the local machine</td>
-<td>Docker only. Without a verified isolation backend code tasks are reported as skipped, never run unisolated</td>
+<td>Docker only. Without a verified isolation backend code tasks are reported as skipped, never run unisolated (the Windows and macOS backends: NOT RUN) <!-- claim: M52 --> <!-- claim: Q10 --></td>
 </tr>
 <tr>
 <td>clock resolution</td>
 <td>sub-millisecond</td>
-<td>about 16 ms. A timer for a deadline can fire one tick before the clock reads that deadline. A wait is therefore classified by which bound ended it, and the last tick before a deadline counts as the deadline: nothing new is started in it. The tests reproduce this clock on every system (<code>tests/test_portability.py</code>)</td>
+<td>about 16 ms. A timer for a deadline can fire one tick before the clock reads that deadline. A wait is therefore classified by which bound ended it, and the last tick before a deadline counts as the deadline: nothing new is started in it. The tests reproduce this clock on every system (<code>tests/test_portability.py</code>); the Windows clock itself: NOT RUN <!-- claim: Q04 --> <!-- claim: Q13 --></td>
 </tr>
 </tbody>
 </table>
 <p>Source files are checked out with LF line endings on every system (<code>.gitattributes</code>); two evaluator
-files are pinned by checksum and scripts run under bash on Windows as well.</p>
+files are pinned by checksum and scripts run under bash on Windows as well. NOT RUN: no test checks this. <!-- claim: Q11 --></p>
 <h2 id="real-inference-on-native-operating-systems">Real inference on native operating systems</h2>
-<p>A separate <a href="https://github.com/gopalasubramanium/modelsaar/blob/b5fa1907f0c120ac56d28167aabbe4e9e439e42a/.github/workflows/native-inference.yml">native inference workflow</a> installs the candidate wheel and a checksum-pinned llama.cpp executable on Windows x64, macOS arm64 and Linux x64. A pinned SmolLM2 model answers a local authenticated chat and streamed chat through the gateway.</p>
+<p>NOT RUN (defined, no recorded run): a separate <a href="https://github.com/gopalasubramanium/modelsaar/blob/f19027a6a9029e02264ed307024e69eeff2a23af/.github/workflows/native-inference.yml">native inference workflow</a> is written to install the candidate wheel and a checksum-pinned llama.cpp executable on Windows x64, macOS arm64 and Linux x64. A pinned SmolLM2 model is to answer a local authenticated chat and streamed chat through the gateway. <!-- claim: Q05 --></p>
 <h2 id="what-has-not-been-checked">What has not been checked</h2>
 <ul>
-<li><strong>Other runtime and OS combinations.</strong> The native real-model CI job exercises llama.cpp on each platform. Ollama and vLLM have separate hardware checks.
+<li><strong>NOT RUN: other runtime and OS combinations.</strong> The native real-model CI job is defined for llama.cpp on each platform (NOT RUN, above). Ollama and vLLM have separate hardware checks.
   Runs against real runtimes and hardware are recorded by date and machine in the
-  <a href="/docs/roadmap-matrix/">acceptance matrix</a> and the <a href="/docs/verification-report/">verification report</a>.</li>
-<li><strong>Windows ACLs.</strong> Nothing sets or verifies them (see the table).</li>
-<li><strong>Windows service operation.</strong> <code>modelsaar serve</code> is exercised as a foreground process only.</li>
-<li><strong>Other platforms</strong> (BSDs, Windows on ARM, musl-based distributions outside the container image).
-  Nothing is known to prevent them; nothing has been run.</li>
-<li><strong>Python versions other than 3.10, 3.12 and 3.13 per job as listed.</strong> 3.11 is covered by the package
-  metadata and by nothing else.</li>
+  <a href="/docs/roadmap-matrix/">acceptance matrix</a> and the <a href="/docs/verification-report/">verification report</a>. <!-- claim: Q12 --></li>
+<li><strong>NOT RUN: Windows ACLs.</strong> Nothing sets or verifies them (see the table). <!-- claim: Q12 --></li>
+<li><strong>NOT RUN: Windows service operation.</strong> <code>os-wheel</code> is written to drive <code>modelsaar serve</code> as a foreground process only. <!-- claim: Q12 --></li>
+<li><strong>NOT RUN: other platforms</strong> (BSDs, Windows on ARM, musl-based distributions outside the container image).
+  Nothing is known to prevent them; nothing has been run. <!-- claim: Q12 --></li>
+<li><strong>NOT RUN: Python versions other than 3.10, 3.12 and 3.13 per job as listed.</strong> 3.11 is covered by the package
+  metadata and by nothing else. <!-- claim: Q12 --></li>
 </ul>
 <h2 id="reproducing-the-check-on-your-machine">Reproducing the check on your machine</h2>
 <pre tabindex="0"><code class="language-bash">python -m pip install build &amp;&amp; python -m build --wheel
@@ -220,7 +227,7 @@ network access to PyPI for the dependencies (and for the previous release in the
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/b5fa1907f0c120ac56d28167aabbe4e9e439e42a">b5fa1907f0c1</a> on 2026-12-06. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.2.0">v1.2.0</a> (commit 2dc41e7eb946), which the installer pins.</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/f19027a6a9029e02264ed307024e69eeff2a23af">f19027a6a902</a> on 2026-12-10. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.3.0">v1.3.0</a> (commit 85aa6b1927e7), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -232,6 +239,6 @@ network access to PyPI for the dependencies (and for the previous release in the
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=b5fa1907" defer></script>
+<script src="/assets/site.js?v=f19027a6" defer></script>
 </body>
 </html>

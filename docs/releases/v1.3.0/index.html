@@ -1,0 +1,96 @@
+<!doctype html>
+<!--
+ModelSaar. Created by Gopala Subramanium: https://me.sgopala.com
+Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
+-->
+<html lang="en" data-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ModelSaar 1.3 · ModelSaar</title>
+<meta name="description" content="A verifiable audit export, an optional tray companion, opt-in cloud burst with hard caps, residency-aware routing and more client setups.">
+<meta name="author" content="Gopala Subramanium">
+<link rel="canonical" href="https://modelsaar.com/docs/releases/v1.3.0/">
+
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="ModelSaar">
+<meta property="og:title" content="ModelSaar 1.3 · ModelSaar">
+<meta property="og:description" content="A verifiable audit export, an optional tray companion, opt-in cloud burst with hard caps, residency-aware routing and more client setups.">
+<meta property="og:url" content="https://modelsaar.com/docs/releases/v1.3.0/">
+<meta property="og:image" content="https://modelsaar.com/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="ModelSaar — one address for your local AI">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="ModelSaar 1.3 · ModelSaar">
+<meta name="twitter:description" content="A verifiable audit export, an optional tray companion, opt-in cloud burst with hard caps, residency-aware routing and more client setups.">
+<meta name="twitter:image" content="https://modelsaar.com/assets/og.png">
+<meta name="theme-color" content="#0f5c50">
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/assets/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="sitemap" type="application/xml" href="/sitemap.xml">
+<link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/site.css?v=f19027a6">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "ModelSaar 1.3", "description": "A verifiable audit export, an optional tray companion, opt-in cloud burst with hard caps, residency-aware routing and more client setups.", "url": "https://modelsaar.com/docs/releases/v1.3.0/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "releases", "item": "https://modelsaar.com/docs/releases/"}, {"@type": "ListItem", "position": 4, "name": "ModelSaar 1.3", "item": "https://modelsaar.com/docs/releases/v1.3.0/"}]}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <a class="wordmark" href="/" aria-label="ModelSaar home">
+    <svg class="mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" focusable="false"><path d="M3 6h7l4 8-4 8H3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="M14 14h11" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M10 6h5M10 22h5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" opacity=".45"/></svg>
+    <span>ModelSaar</span>
+  </a>
+  <nav class="main-nav" aria-label="Main">
+    <ul id="nav-list"><li><a href="/get-started/">Get started</a></li><li><a href="/how-it-works/">How it works</a></li><li><a href="/integrations/">Integrations</a></li><li><a href="/docs/" aria-current="page">Docs</a></li><li><a href="/benchmarks/">Benchmarks</a></li><li><a href="/privacy/">Privacy</a></li><li><a href="/roadmap/">Roadmap</a></li><li><a href="https://github.com/gopalasubramanium/modelsaar" rel="noopener">Source on GitHub</a></li></ul>
+  </nav>
+</header>
+<main id="main" class="docs">
+<nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">ModelSaar 1.3</li></ol></nav>
+<article class="doc"><header class="doc-head"><h1>ModelSaar 1.3</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/f19027a6a9029e02264ed307024e69eeff2a23af/docs/releases/v1.3.0.md"><code>docs/releases/v1.3.0.md</code></a> at commit <code>f19027a6a902</code>. The repository file is authoritative.</p></header><p>ModelSaar 1.3 adds a verifiable audit export, an optional desktop companion, a local-first cloud burst mode with hard spend caps, residency-aware routing settings for Ollama, setup for three more coding clients and a larger evaluation suite. Everything new is opt-in or a new command; a 1.2 configuration runs unchanged.</p>
+<p><strong>Evidence.</strong> Every item below is covered by fixture tests: on the release-preparation commit <code>f24a004</code>, 1,890 passed, 33 skipped and 0 failed (Python 3.12 on macOS). Later fixes on the pull request made the Phase 5 tests portable to Python 3.10 and Windows, stopped <code>client-config claude-code</code> from calling a Windows file readable by other users on the strength of permission bits Windows does not have and made the simulated evaluation's routing reproducible on a busy machine; the local gate on the final pull-request head was 1,902 passed, 33 skipped, 0 failed. CI runs the suite on Linux, macOS and Windows. No real cloud provider was used.</p>
+<p><strong>Live check of the release candidate (owner-reported).</strong> Before release, the Phase 1–5 candidate at commit <code>1121d39</code> (its version string still read 1.2.0) ran side by side with production on a GX10 with Ollama. Owner-reported results, with no raw record in this repository: text chat, streaming, the Responses and Anthropic Messages APIs, a tool round trip and embeddings worked, and arithmetic questions through Open WebUI and Odysseus were answered correctly. Not passed or not shown: Hermes did not complete provider selection; a web-research request from Odysseus timed out; video frame sampling returned no answer; the audio input was a generated tone, which does not test transcription; low output-token budgets left Responses answers incomplete or empty; a strict JSON-schema request was refused as unsupported. This was not a run of the exact <code>v1.3.0</code> tag or of the release-preparation commit <code>f24a004</code>, and live results for the other 1.3.0 features (audit export of real history, the tray, cloud burst, <code>keep_alive_s</code>, the cold-load penalty and the new client setups) are not recorded: NOT RUN.</p>
+<h2 id="export-and-verify-an-audit-trail">Export and verify an audit trail</h2>
+<p><code>modelsaar audit export --from 2026-12-01 --to 2026-12-10 --out audit.jsonl</code> writes the decision records of a date range as JSON lines (or <code>--format csv</code>) together with <code>audit.jsonl.manifest.json</code>. Each record is an allow-listed projection of routing metadata: chosen deployment, reasons, blockers, pin and failover status, escalation, outcome and latency. Prompt, completion, tool and reasoning content is never exported, even with <code>log_prompts</code> on. A SHA-256 hash chain links the records, and <code>modelsaar audit verify audit.jsonl</code> reports the first edited, deleted, inserted, reordered or truncated record. The chain detects changes; it is not a signature. The export covers only the retained window (<code>observability.retention_days</code>, default 7). <a href="/docs/audit-export/">Audit export</a></p>
+<h2 id="optional-tray-companion">Optional tray companion</h2>
+<p><code>python -m pip install 'modelsaar[tray]'</code> adds <code>modelsaar-tray</code>, a separate process that talks to a gateway on loopback with the admin key. It shows health (healthy, degraded or down), a feed explaining why each model answered from sanitised decision metadata, and one-click setup for client apps with a masked preview, an explicit confirmation, a backup and undo. It never displays or copies keys. The gateway itself never imports the tray dependencies. Running the companion on a real desktop: NOT RUN. <a href="/docs/tray/">Tray companion</a></p>
+<h2 id="local-first-cloud-burst-opt-in">Local-first cloud burst (opt-in)</h2>
+<p><code>local_only</code> remains the default. With <code>security.locality_mode: local_first_burst</code> and an allow-listed OpenAI-compatible cloud deployment, ModelSaar considers the cloud only when every local candidate is ineligible for the request or cannot meet its remaining time budget. A healthy local candidate, a health or memory exclusion, an unknown latency estimate or a local request that failed after dispatch never escalates, and neither do tool follow-ups, continuations or pinned sessions. Daily and monthly spend caps and a daily request cap are required; when one is exhausted the request is refused with <code>422 burst_cap_exhausted</code>, naming the cap, its reset time and the remedies. Optional redaction of e-mail addresses, phone numbers, card numbers and IBANs runs before dispatch (<code>builtin</code>, or the Presidio engine through the <code>pii</code> extra). Decision records show <code>escalated_to_cloud</code> and why. All of this is fixture-tested against a fake cloud; a real provider and the Presidio engine are NOT RUN. <a href="https://github.com/gopalasubramanium/modelsaar/blob/f19027a6a9029e02264ed307024e69eeff2a23af/docs/decisions/ADR-002-local-first-burst.md">Design record</a> · <a href="/docs/privacy/">Privacy</a></p>
+<h2 id="residency-aware-routing-for-ollama">Residency-aware routing for Ollama</h2>
+<ul>
+<li><code>backends[].keep_alive_s</code> (managed Ollama backends only) keeps a model loaded for the configured time after an answer. A client-supplied <code>keep_alive</code> is still refused. <a href="https://github.com/gopalasubramanium/modelsaar/blob/f19027a6a9029e02264ed307024e69eeff2a23af/docs/clients/ollama.md">Ollama</a></li>
+<li><code>routing.cold_load_penalty</code> (milliseconds, default 0) prefers a model that is already loaded; every candidate's explanation shows its residency, load estimate and penalty. <a href="/docs/routing/">Routing</a></li>
+</ul>
+<p>Both were tested against a fake backend; real Ollama runs are NOT RUN.</p>
+<h2 id="more-clients-and-loopback-convenience">More clients and loopback convenience</h2>
+<ul>
+<li><code>modelsaar client-config claude-code</code>, <code>cursor</code> and <code>cline</code>, and a refreshed OpenCode target, each with protocol tests. Real sessions with these clients are NOT RUN; Cursor routes custom-model traffic through its own servers, so a local gateway needs a public tunnel (<a href="/docs/clients/cursor/">Cursor</a>).</li>
+<li><code>modelsaar serve --trust-loopback</code> accepts keyless requests from exactly <code>127.0.0.1</code> for that run only. It is refused unless the gateway binds <code>127.0.0.1</code>, <code>allow_lan</code> is false and no container is detected; admin endpoints still need the admin key. Do not combine it with a tunnel or proxy. <a href="/docs/installation/">Installation</a></li>
+</ul>
+<h2 id="evaluation-suite-2">Evaluation suite 2</h2>
+<p><code>modelsaar eval --suite suite2</code> runs 360 synthetic tasks across general chat, strict JSON, coding with tools, vision, long context and research, reports seeded bootstrap intervals, median and p95 latency and the capability-violation rate, compares automatic routing with the strongest single model, and writes reproducible Markdown and HTML reports. Simulated runs only; live runs are NOT RUN. <a href="/docs/evaluation-suite2/">Evaluation suite 2</a></p>
+<h2 id="upgrade-and-rollback">Upgrade and rollback</h2>
+<p>Upgrade in place; no configuration change is needed. The state database gains a <code>burst_ledger</code> table the first time 1.3.0 opens it. To roll back to 1.2.0, first remove any new keys you added (<code>burst</code>, <code>backends[].keep_alive_s</code>, <code>deployments[].keep_alive_s</code>, <code>routing.cold_load_penalty</code>, <code>security.trust_loopback</code>), because 1.2.0 refuses unknown configuration keys. A rollback has not been tested (NOT RUN). No container image is published for 1.3.0; the latest image remains <code>v1.2.0</code>. <a href="/docs/installation/">Installation</a></p></article>
+</main>
+<footer class="foot">
+  <div class="foot-grid">
+    <div>
+      <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
+      <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/f19027a6a9029e02264ed307024e69eeff2a23af">f19027a6a902</a> on 2026-12-10. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.3.0">v1.3.0</a> (commit 85aa6b1927e7), which the installer pins.</p>
+    </div>
+    <ul class="foot-links">
+      <li><a href="/get-started/">Get started</a></li>
+      <li><a href="/docs/">Documentation</a></li>
+      <li><a href="/benchmarks/">Benchmarks and evidence</a></li>
+      <li><a href="/privacy/">Privacy</a></li>
+      <li><a href="https://github.com/gopalasubramanium/modelsaar/issues">Report a problem</a></li>
+      <li><a href="/llms.txt">llms.txt</a></li>
+    </ul>
+  </div>
+</footer>
+<script src="/assets/site.js?v=f19027a6" defer></script>
+</body>
+</html>

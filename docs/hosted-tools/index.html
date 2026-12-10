@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=b5fa1907">
+<link rel="stylesheet" href="/assets/site.css?v=f19027a6">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Hosted tools (opt-in)", "description": "The operator-declared tool catalogue on the Responses API: document search, fixed HTTP calls and local MCP servers, with per-key allowlists, limits and an audit.", "url": "https://modelsaar.com/docs/hosted-tools/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Hosted tools (opt-in)", "item": "https://modelsaar.com/docs/hosted-tools/"}]}</script>
 </head>
 <body>
@@ -49,7 +49,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 </header>
 <main id="main" class="docs">
 <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Hosted tools (opt-in)</li></ol></nav>
-<article class="doc"><header class="doc-head"><h1>Hosted tools (opt-in)</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/b5fa1907f0c120ac56d28167aabbe4e9e439e42a/docs/hosted-tools.md"><code>docs/hosted-tools.md</code></a> at commit <code>b5fa1907f0c1</code>. The repository file is authoritative.</p></header><p>By default ModelSaar executes no tools: a model's tool call is returned to the caller, who runs it. With
+<article class="doc"><header class="doc-head"><h1>Hosted tools (opt-in)</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/f19027a6a9029e02264ed307024e69eeff2a23af/docs/hosted-tools.md"><code>docs/hosted-tools.md</code></a> at commit <code>f19027a6a902</code>. The repository file is authoritative.</p></header><p>By default ModelSaar executes no tools: a model's tool call is returned to the caller, who runs it. With
 <code>hosted_tools.enabled</code> the gateway can run <strong>a catalogue the operator declared</strong> on <code>POST /v1/responses</code>
 and loop until the model answers:</p>
 <pre tabindex="0"><code>model turn ──► hosted call(s) the model asked for ──► model turn ──► … ──► answer
@@ -74,7 +74,7 @@ and loop until the model answers:</p>
 <tr>
 <td><code>http</code></td>
 <td>one <strong>fixed</strong> method (<code>GET</code> or <code>POST</code>) and URL template with declared scalar parameters</td>
-<td>the template's host, which must be on <code>hosted_tools.allowed_hosts</code>; redirects are never followed</td>
+<td>the template's host, which must be on <code>hosted_tools.allowed_hosts</code>, and under <code>security.locality_mode: local_only</code> (the default) a loopback address; redirects are never followed</td>
 </tr>
 <tr>
 <td><code>mcp</code></td>
@@ -146,7 +146,8 @@ hosted_tools:
 <ul>
 <li>Tool names are unique across the three kinds; <code>file_search</code> is reserved.</li>
 <li>An <code>http</code> or <code>mcp</code> URL must be <code>http(s)://host[:port]/…</code> without credentials or fragment, on
-  <code>allowed_hosts</code>. An <code>mcp</code> URL must be a loopback address.</li>
+  <code>allowed_hosts</code>. An <code>mcp</code> URL must be a loopback address. Under <code>security.locality_mode: local_only</code> (the
+  default) an <code>http</code> URL must be a loopback address too; a non-loopback tool host needs <code>allow_remote</code>.</li>
 <li><code>http</code> URL placeholders (<code>{name}</code>) may appear in the <strong>path</strong> and in <strong>query values</strong> only — never in
   the scheme, host, port or a query name. Every placeholder is a declared parameter; a path placeholder is
   a required one.</li>
@@ -167,9 +168,11 @@ printing a key:</p>
 API key #1: caller 9f2c41d0…(64 hex)…77ab  (audit id 9f2c41d0a1b2)  tools: handbook, notes, weather
 API key #2: caller 03be9a55…(64 hex)…c410  (audit id 03be9a55d6e7)  tools: (none)
 </code></pre>
-<p>The 12-character <em>audit id</em> is the caller id that decision records and the audit show. It is a display
-prefix of the digest and <strong>authorizes nothing</strong>: an <code>access</code> entry must carry the whole digest, the
-comparison is over the whole digest, and a prefix in the configuration is a load error.</p>
+<p>The 12-character <em>audit id</em> is the caller id that the hosted-tool call audit shows. It is a display prefix
+of the digest and <strong>authorizes nothing</strong>: an <code>access</code> entry must carry the whole digest, the comparison is
+over the whole digest, and a prefix in the configuration is a load error. Decision records do not carry a
+keyed caller id; their only caller field is <code>"caller": "loopback-trusted"</code>, on keyless requests accepted
+under <code>security.trust_loopback</code> (<a href="/docs/installation/#trust-loopback-opt-in-single-user-desktop">installation guide</a>).</p>
 <p>Tool connections discard cookies from responses and request uncompressed data. A server must return
 identity encoding. These rules keep the byte limit meaningful before decoding.</p>
 <p>A key can use a tool only when <code>default_tools</code> or its own <code>access</code> entry names it. A tool that is not in
@@ -394,7 +397,7 @@ cut in flight keeps an uncertain slot hold, and nothing is stored.</p>
 </tr>
 <tr>
 <td>no off-list network access</td>
-<td>every tool URL must be on <code>allowed_hosts</code> at load; a request cannot supply addresses; MCP is loopback only</td>
+<td>every tool URL must be on <code>allowed_hosts</code> at load; a request cannot supply addresses; MCP is loopback only, and so is <code>http</code> under <code>local_only</code> (<code>tests/test_locality_paths.py::test_local_only_hosted_http_tool_targets_stay_on_loopback</code>)</td>
 </tr>
 <tr>
 <td>no code or command execution</td>
@@ -485,7 +488,7 @@ redirecting and unreachable servers; a stale index; the CLI; authorization by th
 matching 12-character prefix grants nothing); separate MCP sessions for two keys on one server; the single
 deadline across planning, admission, the first and a later model turn, and embedding; the admin request
 bound.</p>
-<p>A <a href="https://github.com/gopalasubramanium/modelsaar/blob/b5fa1907f0c120ac56d28167aabbe4e9e439e42a/docs/live-runs/2026-12-05-gateway-capabilities/README.md#hosted-tools-through-the-responses-api">hardware run</a>
+<p>A <a href="https://github.com/gopalasubramanium/modelsaar/blob/f19027a6a9029e02264ed307024e69eeff2a23af/docs/live-runs/2026-12-05-gateway-capabilities/README.md#hosted-tools-through-the-responses-api">hardware run</a>
 exercised all three tool types with Qwen2.5-0.5B-Instruct, real document embeddings, and the official
 Python MCP SDK using both JSON and SSE. The official OpenAI Python client also read a streamed file search.
 Every final answer contained the fresh value returned by the corresponding tool. The two-document
@@ -498,7 +501,7 @@ chooses tools require evaluation on that workload.</p>
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/b5fa1907f0c120ac56d28167aabbe4e9e439e42a">b5fa1907f0c1</a> on 2026-12-06. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.2.0">v1.2.0</a> (commit 2dc41e7eb946), which the installer pins.</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/f19027a6a9029e02264ed307024e69eeff2a23af">f19027a6a902</a> on 2026-12-10. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.3.0">v1.3.0</a> (commit 85aa6b1927e7), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -510,6 +513,6 @@ chooses tools require evaluation on that workload.</p>
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=b5fa1907" defer></script>
+<script src="/assets/site.js?v=f19027a6" defer></script>
 </body>
 </html>

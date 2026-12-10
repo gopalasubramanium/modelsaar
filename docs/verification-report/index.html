@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=b5fa1907">
+<link rel="stylesheet" href="/assets/site.css?v=f19027a6">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Verification report", "description": "What was executed, where, with what outcome — including the live runs on real hardware and everything still NOT RUN.", "url": "https://modelsaar.com/docs/verification-report/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Verification report", "item": "https://modelsaar.com/docs/verification-report/"}]}</script>
 </head>
 <body>
@@ -49,7 +49,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 </header>
 <main id="main" class="docs">
 <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Verification report</li></ol></nav>
-<article class="doc"><header class="doc-head"><h1>Verification report</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/b5fa1907f0c120ac56d28167aabbe4e9e439e42a/docs/verification-report.md"><code>docs/verification-report.md</code></a> at commit <code>b5fa1907f0c1</code>. The repository file is authoritative.</p></header><p>This report lists what was actually executed, where, with what outcome. Anything not executed is
+<article class="doc"><header class="doc-head"><h1>Verification report</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/f19027a6a9029e02264ed307024e69eeff2a23af/docs/verification-report.md"><code>docs/verification-report.md</code></a> at commit <code>f19027a6a902</code>. The repository file is authoritative.</p></header><p>This report lists what was actually executed, where, with what outcome. Anything not executed is
 marked <strong>NOT RUN</strong> with the exact procedure to run it. Nothing below is a mocked result presented as
 real; simulated runs are labelled as such.</p>
 <h2 id="environments-used">Environments used</h2>
@@ -607,7 +607,8 @@ known to be best for a workload.</p>
 models (qwen3.6, gemma4) — a matched larger budget was not run in this pass; served context for
 unloaded models was assumed 4096; 3 of 8 deployments swept; one hardware/runtime; synthetic tasks.
 Complete sanitised per-request records: <code>eval-live.json.records.jsonl</code> (173 records: ids, status,
-latency, scorer detail; no prompts); machine-readable aggregates: <code>eval-live.json</code>.</p>
+latency, scorer detail; no prompts; written before WO 2.5a, so the scorer details include expected values,
+answer numbers, tool arguments and program error text); machine-readable aggregates: <code>eval-live.json</code>.</p>
 <h3 id="installer-and-website-branch-websitemodelsaar-com">Installer and website (branch <code>website/modelsaar-com</code>)</h3>
 <table tabindex="0">
 <thead>
@@ -937,7 +938,7 @@ to any registry were <strong>not</strong> performed. The repository is complete 
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/b5fa1907f0c120ac56d28167aabbe4e9e439e42a">b5fa1907f0c1</a> on 2026-12-06. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.2.0">v1.2.0</a> (commit 2dc41e7eb946), which the installer pins.</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/f19027a6a9029e02264ed307024e69eeff2a23af">f19027a6a902</a> on 2026-12-10. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.3.0">v1.3.0</a> (commit 85aa6b1927e7), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -949,6 +950,6 @@ to any registry were <strong>not</strong> performed. The repository is complete 
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=b5fa1907" defer></script>
+<script src="/assets/site.js?v=f19027a6" defer></script>
 </body>
 </html>

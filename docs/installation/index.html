@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=b5fa1907">
+<link rel="stylesheet" href="/assets/site.css?v=f19027a6">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Installation, upgrade, rollback, uninstall", "description": "Install ModelSaar from source, configure it, run it under Docker Compose, upgrade, roll back and uninstall.", "url": "https://modelsaar.com/docs/installation/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Installation, upgrade, rollback, uninstall", "item": "https://modelsaar.com/docs/installation/"}]}</script>
 </head>
 <body>
@@ -49,23 +49,41 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 </header>
 <main id="main" class="docs">
 <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Installation, upgrade, rollback, uninstall</li></ol></nav>
-<article class="doc"><header class="doc-head"><h1>Installation, upgrade, rollback, uninstall</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/b5fa1907f0c120ac56d28167aabbe4e9e439e42a/docs/installation.md"><code>docs/installation.md</code></a> at commit <code>b5fa1907f0c1</code>. The repository file is authoritative.</p></header><h2 id="install-version-120">Install version 1.2.0</h2>
+<article class="doc"><header class="doc-head"><h1>Installation, upgrade, rollback, uninstall</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/f19027a6a9029e02264ed307024e69eeff2a23af/docs/installation.md"><code>docs/installation.md</code></a> at commit <code>f19027a6a902</code>. The repository file is authoritative.</p></header><h2 id="install-version-130">Install version 1.3.0</h2>
 <p>For a first installation or an upgrade of an installer-managed service, follow the <a href="https://modelsaar.com/get-started/">installation guide</a>. The installer installs the one commit it pins — the page shows which release that is — and preserves existing keys and configuration during upgrades.</p>
-<p>To install the <a href="https://pypi.org/project/modelsaar/1.2.0/">Python distribution</a> inside a virtual environment, run <code>python -m pip install modelsaar==1.2.0</code>. To download the public container for Linux amd64 or arm64, run <code>docker pull ghcr.io/gopalasubramanium/modelsaar:v1.2.0</code>. <a href="/docs/releases/v1.2.0/">What 1.2 adds</a>.</p>
+<p>To install the <a href="https://pypi.org/project/modelsaar/1.3.0/">Python distribution</a> inside a virtual environment, run <code>python -m pip install modelsaar==1.3.0</code>. No container image is published for 1.3.0; the latest public container for Linux amd64 or arm64 is 1.2.0 (<code>docker pull ghcr.io/gopalasubramanium/modelsaar:v1.2.0</code>). <a href="/docs/releases/v1.3.0/">What 1.3 adds</a>.</p>
 <h2 id="windows-native-installation">Windows native installation</h2>
 <p>With Python 3.12 installed (any Python from 3.10 works; adjust the number), open PowerShell in a new directory and run:</p>
 <pre tabindex="0"><code class="language-powershell">py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install modelsaar==1.2.0
+.\.venv\Scripts\python.exe -m pip install modelsaar==1.3.0
 .\.venv\Scripts\modelsaar.exe init
 .\.venv\Scripts\modelsaar.exe serve
 </code></pre>
 <p>Configure your inference endpoint during setup or pass its URL to the documented init command. The Python wheel runs in the foreground. Keep the configuration and generated keys under your own Windows user profile. Folder access controls determine who can read them. WSL2 supports the Linux installation path.</p>
+<h2 id="packaging-templates-unpublished">Packaging templates (unpublished)</h2>
+<p>Homebrew and winget are not ways to install ModelSaar. The repository holds unpublished templates for
+maintainers only; <a href="/docs/release/#packaging-templates-maintainer-steps-unpublished">the release process</a> says how
+they are rendered. <!-- claim: T05 --> <!-- claim: T07 --></p>
+<ul>
+<li><code>packaging/homebrew/</code>: a Homebrew formula template and its renderer, <code>scripts/render_homebrew.py</code>. Tests
+  render it with fixture values and check that malformed input is refused. <!-- claim: T05 --></li>
+<li>
+<p>ModelSaar is in no Homebrew tap, and no <code>brew</code> command has been run against the formula: NOT RUN.
+  <!-- claim: T06 --></p>
+</li>
+<li>
+<p><code>packaging/winget/</code>: winget manifest templates (schema 1.6.0) and their renderer, <code>scripts/render_winget.py</code>.
+  Tests render them with fixture values and parse them as YAML. <!-- claim: T07 --></p>
+</li>
+<li>ModelSaar produces no Windows installer (MSI, MSIX or portable EXE), so no manifest can be validated or
+  installed. <code>winget validate</code> and <code>winget install</code>: NOT RUN. <!-- claim: T08 --></li>
+</ul>
 <h2 id="install-from-source">Install from source</h2>
 <p>Prerequisites: Python 3.10+ (<code>python3 --version</code>), <code>git</code>, and a running inference server with at
 least one model (e.g. <code>ollama serve</code> + <code>ollama pull gemma4:e4b</code>). ModelSaar does not download models
 for you: bring them with your runtime's own tools. (After 0.2.0 an administrator can opt in to asking a
 managed runtime for an allow-listed model — <a href="/docs/lifecycle/">lifecycle.md</a>; off by default.)</p>
-<pre tabindex="0"><code class="language-bash">git clone --branch v1.2.0 https://github.com/gopalasubramanium/modelsaar.git &amp;&amp; cd modelsaar
+<pre tabindex="0"><code class="language-bash">git clone --branch v1.3.0 https://github.com/gopalasubramanium/modelsaar.git &amp;&amp; cd modelsaar
 python3 -m venv .venv &amp;&amp; . .venv/bin/activate
 pip install -e .            # editable install from source; `pip install .` for a plain install
 modelsaar init              # discovers Ollama on 127.0.0.1:11434 or pass --endpoint/--type
@@ -86,13 +104,26 @@ to a ModelSaar gateway; an unrelated service on that port is reported as a colli
 ~/.modelsaar/keys/admin_key   generated admin key, mode 600
 ~/.modelsaar/state/modelsaar.db   probe evidence, measurements, decision log (metadata only)
 </code></pre>
-<p>From <code>v0.2.0</code> the release workflow also publishes <code>modelsaar</code> to PyPI (<code>pip install modelsaar==1.2.0</code>) and a
-multi-architecture image (<code>ghcr.io/gopalasubramanium/modelsaar:v1.2.0</code>, linux/amd64 and linux/arm64). Check
-that the version exists there before relying on it; installing from the tag (<code>git checkout v1.2.0 &amp;&amp; pip
+<p>From <code>v0.2.0</code> the release workflow also publishes <code>modelsaar</code> to PyPI (<code>pip install modelsaar==1.3.0</code>). Up to
+1.2.0 it also published a multi-architecture image (<code>ghcr.io/gopalasubramanium/modelsaar:v1.2.0</code>, linux/amd64
+and linux/arm64); from 1.3.0 the image jobs run only when the maintainer opts in, and no 1.3.0 image exists. Check
+that the version exists there before relying on it; installing from the tag (<code>git checkout v1.3.0 &amp;&amp; pip
 install .</code>) always works and gives the same package.</p>
 <p>Once the gateway runs, <code>http://127.0.0.1:8484/admin/ui</code> is the <a href="/docs/admin-console/">admin console</a>: health,
 recent requests with the reason each one went where it went, and the routing settings that can be changed
 without a restart. Sign in with the admin key (the content of <code>~/.modelsaar/keys/admin_key</code>).</p>
+<h2 id="optional-tray-companion-and-audit-export">Optional tray companion and audit export</h2>
+<ul>
+<li><strong>Tray companion (optional, from 1.3.0).</strong> <code>python -m pip install 'modelsaar[tray]==1.3.0'</code> (or
+  <code>pip install -e '.[tray]'</code> from a source checkout) adds <code>pystray</code> and Pillow for <code>modelsaar-tray</code>, a
+  separate process that shows gateway health, a "Why these models answered" feed and client app setup
+  (<a href="/docs/tray/">tray.md</a>). The core never imports them; without the extra, <code>modelsaar-tray</code> prints the install command
+  and exits non-zero. <!-- claim: UI01 --></li>
+<li><strong>Tray on a real desktop: NOT RUN.</strong> Installing the extra and running the companion on macOS, Windows or Linux
+  have not been done; its evidence is headless model-layer tests. <!-- claim: UI05 --></li>
+<li><strong>Audit export needs no extra (from 1.3.0).</strong> <code>modelsaar audit export</code> and <code>modelsaar audit verify</code> are part of the core
+  package (<a href="/docs/audit-export/">audit-export.md</a>). <!-- claim: AE01 --></li>
+</ul>
 <h2 id="configuration-essentials">Configuration essentials</h2>
 <pre tabindex="0"><code class="language-yaml">version: 1
 server: { host: 127.0.0.1, port: 8484 }
@@ -121,10 +152,43 @@ embeddings:
 </code></pre>
 <p><code>modelsaar config validate|show|example</code>. Reload by restarting <code>serve</code> (in-flight requests keep
 their snapshot).</p>
+<h3 id="trust-loopback-opt-in-single-user-desktop">Trust loopback (opt-in, single-user desktop)</h3>
+<p><code>security.trust_loopback</code> is off by default. Set it in <code>config.yaml</code>, or for one run with
+<code>modelsaar serve --trust-loopback</code>, which leaves the file untouched (a settings change applied from the admin
+console keeps it for that run and does not write it either). The configuration loader refuses it, naming the
+blocker and the remedy, unless all of these hold: <!-- claim: T01 --></p>
+<ul>
+<li><code>server.host</code> is exactly <code>127.0.0.1</code>. <code>localhost</code>, <code>::1</code>, <code>0.0.0.0</code>, <code>::</code> and LAN addresses are refused. <!-- claim: T01 --></li>
+<li><code>security.allow_lan</code> is false. <!-- claim: T01 --></li>
+<li>No container marker is present: <code>MODELSAAR_IN_CONTAINER=1</code> (set by the ModelSaar image), <code>/.dockerenv</code>
+  (Docker), <code>/run/.containerenv</code> (Podman), <code>KUBERNETES_SERVICE_HOST</code> (every Kubernetes pod) or a non-empty
+  <code>container</code> variable (systemd-nspawn, LXC, Podman). No single signal is reliable everywhere: a runtime that
+  sets none of these is not detected, so do not turn the setting on inside a container. <!-- claim: T01 --></li>
+</ul>
+<p>With the setting on, an API request whose TCP peer is <code>127.0.0.1</code> and that carries no credential at all (no
+<code>Authorization</code> and no <code>x-api-key</code> header) is accepted as the caller <code>loopback-trusted</code>; its decision record
+says <code>"caller": "loopback-trusted"</code>. Everything else is unchanged: <!-- claim: T02 --> <!-- claim: T03 --></p>
+<ul>
+<li>A wrong or malformed key is still refused (401), from 127.0.0.1 too. <!-- claim: T02 --></li>
+<li>Any other peer, <code>::1</code> included, still needs a valid key. <!-- claim: T02 --></li>
+<li><code>X-Forwarded-For</code>, <code>X-Real-IP</code> and <code>Forwarded</code> are ignored: while the setting is on, <code>serve</code> turns off
+  uvicorn's proxy-header rewriting, so the peer is the connection's own address. <!-- claim: T02 --></li>
+<li>The admin API and the admin console always require the admin key. <!-- claim: T02 --></li>
+<li><code>serve</code> still requires both key files, and prints a one-line warning while the setting is on. <!-- claim: T01 --></li>
+<li>Cluster jobs (<code>/v1/cluster/jobs</code>) still need a key. <!-- claim: T02 --></li>
+</ul>
+<p>Use it only on a single-user desktop with no local tunnel or reverse proxy (the tunnel and proxy case is
+NOT RUN): <!-- claim: T03 --> <!-- claim: T04 --></p>
+<ul>
+<li>Every keyless local client is the same caller. Any local process can read the stored responses and
+  conversations that another keyless process created, and can delete those responses. <!-- claim: T03 --></li>
+<li>A tunnel or reverse proxy on the same machine (an SSH remote forward, a tunnelling agent, nginx and the
+  like) connects from 127.0.0.1, so the remote clients it forwards would be accepted without a key. No tunnel or proxy was tested: NOT RUN. <!-- claim: T04 --></li>
+</ul>
 <h2 id="run-the-published-container-image">Run the published container image</h2>
 <p>The image contains the gateway only; your models stay with the inference server on the host. It needs a
 configuration that binds inside the container and points at the host's server —
-<a href="https://github.com/gopalasubramanium/modelsaar/blob/b5fa1907f0c120ac56d28167aabbe4e9e439e42a/examples/config.docker.yaml"><code>examples/config.docker.yaml</code></a> is exactly that for Ollama.</p>
+<a href="https://github.com/gopalasubramanium/modelsaar/blob/f19027a6a9029e02264ed307024e69eeff2a23af/examples/config.docker.yaml"><code>examples/config.docker.yaml</code></a> is exactly that for Ollama.</p>
 <pre tabindex="0"><code class="language-bash">curl -fsSLO https://raw.githubusercontent.com/gopalasubramanium/modelsaar/v1.2.0/examples/config.docker.yaml
 docker run -d --name modelsaar \
   -p 127.0.0.1:8484:8484 \
@@ -258,7 +322,7 @@ and runs in CI.</p></article>
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/b5fa1907f0c120ac56d28167aabbe4e9e439e42a">b5fa1907f0c1</a> on 2026-12-06. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.2.0">v1.2.0</a> (commit 2dc41e7eb946), which the installer pins.</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/f19027a6a9029e02264ed307024e69eeff2a23af">f19027a6a902</a> on 2026-12-10. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.3.0">v1.3.0</a> (commit 85aa6b1927e7), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -270,6 +334,6 @@ and runs in CI.</p></article>
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=b5fa1907" defer></script>
+<script src="/assets/site.js?v=f19027a6" defer></script>
 </body>
 </html>

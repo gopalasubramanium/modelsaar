@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=b5fa1907">
+<link rel="stylesheet" href="/assets/site.css?v=f19027a6">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Responses and Messages APIs", "description": "Supported request and response fields for the OpenAI and Anthropic clients, including the optional local response store.", "url": "https://modelsaar.com/docs/protocols/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Responses and Messages APIs", "item": "https://modelsaar.com/docs/protocols/"}]}</script>
 </head>
 <body>
@@ -49,11 +49,12 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 </header>
 <main id="main" class="docs">
 <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Responses and Messages APIs</li></ol></nav>
-<article class="doc"><header class="doc-head"><h1>Responses and Messages APIs</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/b5fa1907f0c120ac56d28167aabbe4e9e439e42a/docs/protocols.md"><code>docs/protocols.md</code></a> at commit <code>b5fa1907f0c1</code>. The repository file is authoritative.</p></header><p>ModelSaar's native surface is OpenAI Chat Completions (<code>POST /v1/chat/completions</code>). Two further
-protocols are accepted as <strong>stateless, fail-closed translations onto that same path</strong>: the request is
+<article class="doc"><header class="doc-head"><h1>Responses and Messages APIs</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/f19027a6a9029e02264ed307024e69eeff2a23af/docs/protocols.md"><code>docs/protocols.md</code></a> at commit <code>f19027a6a902</code>. The repository file is authoritative.</p></header><p>ModelSaar's native surface is OpenAI Chat Completions (<code>POST /v1/chat/completions</code>). Two further
+protocols are accepted as <strong>fail-closed translations onto that same path</strong>, stateless unless the operator enables the
+opt-in response store (below): the request is
 translated, then routed, admitted, dispatched and committed by exactly the code that serves chat
 completions (<code>server.py::_chat_core</code>), and the answer is translated back. No protocol gets a second,
-weaker routing path, and nothing is renamed to look stateful.</p>
+weaker routing path, and nothing is renamed to look stateful. <!-- claim: A01 --> <!-- claim: A06 --> <!-- claim: A15 --> <!-- claim: W26 --></p>
 <p><em>Fail-closed</em> means: a field or item that would change what the model is asked, or that depends on state
 or tools hosted by the original provider, is refused with a typed <code>400</code> <strong>before any backend is
 contacted</strong>. Two purely advisory markers are recorded as translation notes on the routing decision
@@ -61,8 +62,12 @@ contacted</strong>. Two purely advisory markers are recorded as translation note
 <p>Evidence: <code>tests/test_protocol_translations.py</code> (real HTTP against the controlled fake backend) and
 <code>scripts/protocol_sdk_check.py</code> (the installed <code>modelsaar serve</code> driven by the official <code>openai</code> and
 <code>anthropic</code> Python SDKs — real client libraries, <strong>simulated</strong> models; record in
-<code>docs/live-runs/2026-12-04-roadmap/protocol-sdk-check.txt</code>). Not run: a real model behind either
-protocol, and any real agent client (Codex CLI, Claude Code) end to end.</p>
+<code>docs/live-runs/2026-12-04-roadmap/protocol-sdk-check.txt</code>). Live at v0.2.0 (2026-12-05, GX10, operator-reported;
+<code>docs/live-runs/2026-12-05-gx10-0.2.0-canary/</code>): plain requests to both protocols with a real model, by direct HTTP and
+through the official SDKs. Live at development commit <code>b105a1ac</code> (before 0.3.0): a streamed function call and its
+follow-up over both protocols, by direct HTTP (<code>docs/live-runs/2026-12-05-gateway-capabilities/</code>). No live run is
+recorded for 1.2.0. NOT RUN: image input over either protocol with a real model, and any real agent client (Codex CLI,
+Claude Code) end to end. <!-- claim: A06 --> <!-- claim: A15 --></p>
 <h2 id="post-v1responses-stateless-subset"><code>POST /v1/responses</code> — stateless subset</h2>
 <table tabindex="0">
 <thead>
@@ -98,11 +103,11 @@ protocol, and any real agent client (Codex CLI, Claude Code) end to end.</p>
 </tr>
 <tr>
 <td><code>store: true</code>, <code>previous_response_id</code></td>
-<td><strong>default: 400 <code>unsupported_stateful_feature</code></strong>; with the opt-in local response store (below) they are real state</td>
+<td><strong>default: 400 <code>unsupported_stateful_feature</code></strong>; with the opt-in local response store (below) they are real state <!-- claim: A09s --> <!-- claim: A09p --> <!-- claim: A10s --> <!-- claim: A10p --></td>
 </tr>
 <tr>
 <td><code>conversation</code></td>
-<td><strong>400 <code>unsupported_stateful_feature</code></strong> in 0.2.0 and by default; accepted with the opt-in Conversations API (after 0.2.0, below)</td>
+<td><strong>400 <code>unsupported_stateful_feature</code></strong> in 0.2.0 and by default; accepted with the opt-in Conversations API (from 0.3.0, below) <!-- claim: C00 --> <!-- claim: C06 --></td>
 </tr>
 <tr>
 <td><code>background</code>, <code>prompt</code>, <code>item_reference</code> items, encrypted <code>reasoning</code> items</td>
@@ -114,19 +119,23 @@ protocol, and any real agent client (Codex CLI, Claude Code) end to end.</p>
 </tr>
 <tr>
 <td>hosted tools (<code>file_search</code>, <code>mcp</code>, <code>modelsaar_http</code>), <code>max_tool_calls</code></td>
-<td><strong>400</strong> in 0.2.0 and by default; with the opt-in catalogue (after 0.2.0, <a href="/docs/hosted-tools/">hosted-tools.md</a>) the gateway runs them</td>
+<td><strong>400</strong> in 0.2.0 and by default; with the opt-in catalogue (from 0.3.0, <a href="/docs/hosted-tools/">hosted-tools.md</a>) the gateway runs them <!-- claim: W36 --> <!-- claim: M55 --></td>
 </tr>
 <tr>
 <td><code>web_search</code>, <code>code_interpreter</code>, <code>computer_use</code>, <code>image_generation</code>, any other tool type</td>
 <td><strong>400 <code>unsupported_responses_feature</code></strong> (always)</td>
 </tr>
 <tr>
-<td><code>GET/DELETE /v1/responses/{id}</code></td>
-<td><strong>501</strong> by default; served from the opt-in local response store when enabled</td>
+<td><code>GET /v1/responses/{id}</code></td>
+<td><strong>501 <code>unsupported_protocol</code></strong> while the response store is off (the default); served from the opt-in local response store when enabled <!-- claim: A12g --> <!-- claim: A13g --></td>
 </tr>
 <tr>
-<td><code>/v1/responses/{id}/cancel</code>, <code>/input_items</code></td>
-<td><strong>501 <code>unsupported_protocol</code></strong> (always)</td>
+<td><code>DELETE /v1/responses/{id}</code></td>
+<td>deletes from the opt-in local response store when enabled; with the store off, NOT RUN (no test sends it) <!-- claim: A13d --> <!-- claim: A12d --></td>
+</tr>
+<tr>
+<td><code>POST /v1/responses/{id}/cancel</code>, <code>GET /v1/responses/{id}/input_items</code></td>
+<td><strong>501</strong> (always; the status is tested, the error code is not asserted) <!-- claim: A14c --> <!-- claim: A14i --></td>
 </tr>
 </tbody>
 </table>
@@ -139,7 +148,7 @@ stream with <strong><code>response.failed</code></strong> carrying the gateway's
 second model's text.</p>
 <h3 id="stateful-responses-the-opt-in-local-response-store">Stateful Responses: the opt-in local response store</h3>
 <p>The original build brief lists <em>stateful Responses</em> as later work and forbids emulating it "by renaming
-Chat Completions fields". It is therefore implemented as actual state, and only when an operator turns it on:</p>
+Chat Completions fields". It is therefore implemented as actual state, and only when an operator turns it on: <!-- claim: A09s --> <!-- claim: A10s --></p>
 <pre tabindex="0"><code class="language-yaml">protocols:
   responses_store:
     enabled: true      # default false
@@ -154,7 +163,7 @@ Chat Completions fields". It is therefore implemented as actual state, and only 
   as ordinary history (text and tool calls) before the new <code>input</code>, and the request is routed and filtered
   like any other. A chain is one affinity session, so follow-up turns prefer the deployment that answered
   before. Unknown, expired or foreign ids → <code>404 previous_response_not_found</code>; longer than <code>max_chain</code> → <code>400</code>.</li>
-<li><code>GET /v1/responses/{id}</code> returns the stored object; <code>DELETE</code> removes it (and breaks continuation from it).</li>
+<li><code>GET /v1/responses/{id}</code> returns the stored object; <code>DELETE</code> removes it (and breaks continuation from it). <!-- claim: A13g --> <!-- claim: A13d --> <!-- claim: A10p --></li>
 <li>A failed or truncated stream is never stored. Stored <code>reasoning</code> items are returned on retrieval but are
   <strong>not</strong> replayed into the next turn (recorded as a protocol note on the decision).</li>
 <li>Still not state this gateway has, and still refused: background runs, <code>prompt</code> templates,
@@ -162,13 +171,14 @@ Chat Completions fields". It is therefore implemented as actual state, and only 
   (<a href="/docs/hosted-tools/">hosted-tools.md</a>). The Conversations API is
   refused in 0.2.0 and exists as a separate opt-in after it (next section).</li>
 </ul>
-<p>Evidence: <code>tests/test_responses_store.py</code> (5); live on the GX10 (owner's check, 2026-12-05): create, GET,
-<code>previous_response_id</code> recalled a synthetic word, DELETE → 404.</p>
-<h3 id="conversations-api-opt-in-unreleased-after-020">Conversations API (opt-in; unreleased, after 0.2.0)</h3>
+<p>Evidence: <code>tests/test_responses_store.py</code> (5); live on the 0.2.0 application source on the GX10 (owner's check,
+2026-12-05, <code>docs/live-runs/2026-12-05-gateway-capabilities/</code>): create, GET, <code>previous_response_id</code> recalled a
+synthetic word, DELETE → 404. No live run is recorded for 1.2.0. <!-- claim: F03 --> <!-- claim: FL03v --></p>
+<h3 id="conversations-api-opt-in-from-030">Conversations API (opt-in; from 0.3.0)</h3>
 <pre tabindex="0"><code class="language-yaml">protocols:
   responses_store: {enabled: true}       # required: conversations are stored state
   conversations:
-    enabled: true                        # default false -&gt; every /v1/conversations route is 501, `conversation` is 400
+    enabled: true                        # default false -&gt; /v1/conversations answers 501 (POST and GET are tested), `conversation` is 400 (claim C00)
     ttl_s: 604800                        # since the last write; expiry removes the conversation and its items
     max_items: 500                       # per conversation
     max_item_bytes: 200000               # UTF-8 bytes of the item as it is stored
@@ -176,7 +186,7 @@ Chat Completions fields". It is therefore implemented as actual state, and only 
     turn_timeout_s: 600                  # a response's hold on its conversation, counted from its last sign of life
 </code></pre>
 <p>A conversation is an ordered list of items — the item shapes <code>POST /v1/responses</code> takes as <code>input</code> and
-returns as <code>output</code> — owned by the API key that created it.</p>
+returns as <code>output</code> — owned by the API key that created it. <!-- claim: W36 --></p>
 <table tabindex="0">
 <thead>
 <tr>
@@ -187,27 +197,31 @@ returns as <code>output</code> — owned by the API key that created it.</p>
 <tbody>
 <tr>
 <td><code>POST /v1/conversations</code> <code>{items?, metadata?}</code></td>
-<td>creates it; returns <code>{id: "conv_…", object: "conversation", created_at, metadata}</code></td>
+<td>creates it; returns <code>{id: "conv_…", object: "conversation", created_at, metadata}</code> <!-- claim: C01 --></td>
 </tr>
 <tr>
-<td><code>GET</code> / <code>POST</code> / <code>DELETE /v1/conversations/{id}</code></td>
-<td>retrieve; update <code>metadata</code>; delete with all items</td>
+<td><code>GET</code> / <code>DELETE /v1/conversations/{id}</code></td>
+<td>retrieve; delete with all items <!-- claim: C02 --> <!-- claim: C02d --></td>
 </tr>
 <tr>
-<td><code>POST /v1/conversations/{id}/items</code> <code>{items: [...]}</code> (≤ 20 per call)</td>
-<td>appends; returns the stored items with their ids</td>
+<td><code>POST /v1/conversations/{id}</code></td>
+<td>updates <code>metadata</code>; NOT RUN (no test sends it) <!-- claim: C02u --></td>
+</tr>
+<tr>
+<td><code>POST /v1/conversations/{id}/items</code> <code>{items: [...]}</code></td>
+<td>appends; returns the stored items with their ids. The bound of 20 items per call is NOT RUN (no test sends 21) <!-- claim: C03 --> <!-- claim: C03b --></td>
 </tr>
 <tr>
 <td><code>GET /v1/conversations/{id}/items?limit=&amp;order=&amp;after=</code></td>
-<td>cursor pagination (<code>limit</code> 1–100, default 20; <code>order</code> <code>desc</code> by default; <code>after</code> = an item id); <code>{object: "list", data, first_id, last_id, has_more}</code></td>
+<td>cursor pagination in both orders (<code>limit</code> 1–100; <code>order</code> <code>asc</code>/<code>desc</code>; <code>after</code> = an item id); <code>{object: "list", data, first_id, last_id, has_more}</code>. The defaults (<code>limit</code> 20, <code>order</code> <code>desc</code>) are NOT RUN (not asserted) <!-- claim: C04 --> <!-- claim: C04d --></td>
 </tr>
 <tr>
 <td><code>GET</code> / <code>DELETE /v1/conversations/{id}/items/{item_id}</code></td>
-<td>one item</td>
+<td>one item <!-- claim: C05 --></td>
 </tr>
 <tr>
 <td><code>POST /v1/responses</code> with <code>conversation: "conv_…"</code> (or <code>{"id": …}</code>)</td>
-<td>replays the stored items as history in front of <code>input</code>, then appends this turn's input items and output items; the response carries <code>conversation: {id}</code></td>
+<td>replays the stored items as history in front of <code>input</code>, then appends this turn's input items and output items; the response carries <code>conversation: {id}</code> <!-- claim: C06 --></td>
 </tr>
 </tbody>
 </table>
@@ -244,7 +258,7 @@ returns as <code>output</code> — owned by the API key that created it.</p>
   <code>422 conversation_output_not_replayable</code> (the message carries the model's refusal text), or a terminal
   <code>response.failed</code> on a stream — and the conversation is unchanged and usable. Outside a conversation a
   refusal is returned as an ordinary answer. A streaming response carries the refusal fragments in
-  <code>response.refusal.delta</code> and the complete refusal in <code>response.refusal.done</code>.</li>
+  <code>response.refusal.delta</code> and the complete refusal in <code>response.refusal.done</code>. <!-- claim: C08 --></li>
 <li><strong>One stored representation.</strong> An item is serialised once, as compact UTF-8 JSON; <code>max_item_bytes</code> is the
   size of exactly those bytes (three-byte characters count as three), and those bytes are what is stored.</li>
 <li><strong>Storable items</strong> are the ones the Responses translation can replay: <code>message</code> (text and inline image
@@ -252,7 +266,7 @@ returns as <code>output</code> — owned by the API key that created it.</p>
   produced (<a href="/docs/hosted-tools/">hosted-tools.md</a>; a caller cannot append one of its own). <code>reasoning</code> items,
   files, audio and <code>item_reference</code> are refused at the door (<code>400 unsupported_conversation_item</code>), not at
   the next turn.
-  Output <code>reasoning</code> items of a turn are returned in that response and not stored.</li>
+  Output <code>reasoning</code> items of a turn are returned in that response and not stored. <!-- claim: C07 --></li>
 <li><strong><code>conversation</code> and <code>previous_response_id</code></strong> are two ways to continue; sending both is <code>400</code>. <code>store: true</code>
   still stores the response object independently.</li>
 <li><strong>Affinity.</strong> One conversation is one affinity session, so later turns prefer the deployment that
@@ -268,7 +282,9 @@ models); live on the GX10 (owner's check, 2026-12-05): a stored fact recalled in
 <h2 id="post-v1messages-anthropic-messages"><code>POST /v1/messages</code> — Anthropic Messages</h2>
 <p>Authentication accepts <code>x-api-key: &lt;ModelSaar key&gt;</code> or <code>Authorization: Bearer</code>; <code>anthropic-version</code> is
 accepted and ignored. Errors use Anthropic's envelope (<code>{"type": "error", "error": {...}}</code>) and keep the
-gateway's <code>code</code> and <code>modelsaar</code> diagnostics.</p>
+gateway's <code>code</code> and <code>modelsaar</code> diagnostics. Every <code>400</code> refusal of something the gateway does not translate
+names what to change in <code>error.modelsaar.remedies</code> (since WO 3.5; for example "omit <code>thinking</code> or send
+{"type": "disabled"}"); a malformed request is typed but carries a remedy only where one is spelled out.</p>
 <table tabindex="0">
 <thead>
 <tr>
@@ -306,8 +322,8 @@ gateway's <code>code</code> and <code>modelsaar</code> diagnostics.</p>
 <td><strong>400 <code>unsupported_stateful_feature</code></strong> (opaque provider state)</td>
 </tr>
 <tr>
-<td><code>/v1/messages/count_tokens</code>, <code>/v1/messages/batches</code></td>
-<td><strong>501 <code>unsupported_protocol</code></strong></td>
+<td><code>POST /v1/messages/count_tokens</code>, <code>POST /v1/messages/batches</code></td>
+<td><strong>501 <code>unsupported_protocol</code></strong>; the <code>GET</code> forms are registered but untested (NOT RUN) <!-- claim: A17 --> <!-- claim: A18 --> <!-- claim: A18g --> <!-- claim: A19 --></td>
 </tr>
 </tbody>
 </table>
@@ -319,17 +335,17 @@ Streaming emits <code>message_start</code>, strictly sequential <code>content_bl
 cannot express, so each <code>tool_use</code> block is emitted whole at the end of the turn (one <code>input_json_delta</code>
 per call). A post-commit backend failure ends the stream with an <code>error</code> event and no <code>message_stop</code>.</p>
 <h2 id="what-the-translations-do-not-establish">What the translations do not establish</h2>
-<p>Protocol acceptance only. A local model's tool-calling or reasoning behaviour is whatever that deployment
+<p>NOT RUN, and not established by the tests: anything beyond protocol acceptance. A local model's tool-calling or reasoning behaviour is whatever that deployment
 does under Chat Completions; a client built around a hosted provider's model (prompt formats, hosted tools,
 thinking signatures) may still behave differently. Per-client compatibility remains a tested property of
-an exact client, gateway and deployment combination.</p></article>
+an exact client, gateway and deployment combination. <!-- claim: E01 --></p></article>
 </main>
 <footer class="foot">
   <div class="foot-grid">
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/b5fa1907f0c120ac56d28167aabbe4e9e439e42a">b5fa1907f0c1</a> on 2026-12-06. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.2.0">v1.2.0</a> (commit 2dc41e7eb946), which the installer pins.</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/f19027a6a9029e02264ed307024e69eeff2a23af">f19027a6a902</a> on 2026-12-10. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.3.0">v1.3.0</a> (commit 85aa6b1927e7), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -341,6 +357,6 @@ an exact client, gateway and deployment combination.</p></article>
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=b5fa1907" defer></script>
+<script src="/assets/site.js?v=f19027a6" defer></script>
 </body>
 </html>

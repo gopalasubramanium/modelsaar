@@ -1,0 +1,200 @@
+<!doctype html>
+<!--
+ModelSaar. Created by Gopala Subramanium: https://me.sgopala.com
+Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
+-->
+<html lang="en" data-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claude Code · ModelSaar</title>
+<meta name="description" content="Generated Claude Code settings for ModelSaar; real use NOT RUN.">
+<meta name="author" content="Gopala Subramanium">
+<link rel="canonical" href="https://modelsaar.com/docs/clients/claude-code/">
+
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="ModelSaar">
+<meta property="og:title" content="Claude Code · ModelSaar">
+<meta property="og:description" content="Generated Claude Code settings for ModelSaar; real use NOT RUN.">
+<meta property="og:url" content="https://modelsaar.com/docs/clients/claude-code/">
+<meta property="og:image" content="https://modelsaar.com/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="ModelSaar — one address for your local AI">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Claude Code · ModelSaar">
+<meta name="twitter:description" content="Generated Claude Code settings for ModelSaar; real use NOT RUN.">
+<meta name="twitter:image" content="https://modelsaar.com/assets/og.png">
+<meta name="theme-color" content="#0f5c50">
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/assets/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="sitemap" type="application/xml" href="/sitemap.xml">
+<link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/site.css?v=f19027a6">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Claude Code", "description": "Generated Claude Code settings for ModelSaar; real use NOT RUN.", "url": "https://modelsaar.com/docs/clients/claude-code/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "clients", "item": "https://modelsaar.com/docs/clients/"}, {"@type": "ListItem", "position": 4, "name": "Claude Code", "item": "https://modelsaar.com/docs/clients/claude-code/"}]}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <a class="wordmark" href="/" aria-label="ModelSaar home">
+    <svg class="mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" focusable="false"><path d="M3 6h7l4 8-4 8H3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="M14 14h11" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M10 6h5M10 22h5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" opacity=".45"/></svg>
+    <span>ModelSaar</span>
+  </a>
+  <nav class="main-nav" aria-label="Main">
+    <ul id="nav-list"><li><a href="/get-started/">Get started</a></li><li><a href="/how-it-works/">How it works</a></li><li><a href="/integrations/">Integrations</a></li><li><a href="/docs/" aria-current="page">Docs</a></li><li><a href="/benchmarks/">Benchmarks</a></li><li><a href="/privacy/">Privacy</a></li><li><a href="/roadmap/">Roadmap</a></li><li><a href="https://github.com/gopalasubramanium/modelsaar" rel="noopener">Source on GitHub</a></li></ul>
+  </nav>
+</header>
+<main id="main" class="docs">
+<nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Claude Code</li></ol></nav>
+<article class="doc"><header class="doc-head"><h1>Claude Code</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/f19027a6a9029e02264ed307024e69eeff2a23af/docs/clients/claude-code.md"><code>docs/clients/claude-code.md</code></a> at commit <code>f19027a6a902</code>. The repository file is authoritative.</p></header><p><code>modelsaar client-config claude-code</code> prints the settings Claude Code reads to use a custom Anthropic-compatible
+endpoint, and <code>--apply</code> merges them into its settings file. Test status: fixture tests
+(<code>tests/test_client_config_claude_code.py</code>, <code>-k "client_config and claude"</code>). A real Claude Code session through
+ModelSaar is <strong>NOT RUN</strong>. <!-- claim: E03 --> <!-- claim: VC05 --> <!-- claim: VC10 --></p>
+<h2 id="sources-read-2026-12-08">Sources (read 2026-12-08)</h2>
+<ul>
+<li>
+<p><a href="https://code.claude.com/docs/en/llm-gateway-connect">https://code.claude.com/docs/en/llm-gateway-connect</a>: <code>ANTHROPIC_BASE_URL</code> is the gateway's address without
+  <code>/v1</code> (the page's own test request posts to <code>$ANTHROPIC_BASE_URL/v1/messages</code>); <code>ANTHROPIC_AUTH_TOKEN</code> is sent in
+  <code>Authorization: Bearer</code>, <code>ANTHROPIC_API_KEY</code> in <code>x-api-key</code>, and an <code>apiKeyHelper</code> value in both; do not put the
+  gateway credential in a committed <code>.claude/settings.json</code>. The page was read; a real Claude Code run is NOT RUN.
+  <!-- claim: E03 --></p>
+</li>
+<li>
+<p><a href="https://code.claude.com/docs/en/llm-gateway-protocol">https://code.claude.com/docs/en/llm-gateway-protocol</a>: the gateway must serve the Anthropic Messages format at
+  <code>/v1/messages</code>; <code>/v1/messages/count_tokens</code> is optional; <code>anthropic-version</code> and <code>anthropic-beta</code> are forwarded.
+  The page was read; a real Claude Code run is NOT RUN. <!-- claim: E03 --></p>
+</li>
+<li><a href="https://code.claude.com/docs/en/settings">https://code.claude.com/docs/en/settings</a>: the user settings file is <code>~/.claude/settings.json</code> (project:
+  <code>.claude/settings.json</code>, <code>.claude/settings.local.json</code>); settings files are strict JSON; environment variables go
+  in an <code>env</code> object.</li>
+<li><a href="https://code.claude.com/docs/en/env-vars">https://code.claude.com/docs/en/env-vars</a>: <code>ANTHROPIC_BASE_URL</code>, <code>ANTHROPIC_AUTH_TOKEN</code> ("prefixed with
+  <code>Bearer</code>"), <code>ANTHROPIC_MODEL</code>, and <code>ANTHROPIC_DEFAULT_OPUS_MODEL</code> / <code>ANTHROPIC_DEFAULT_SONNET_MODEL</code> /
+  <code>ANTHROPIC_DEFAULT_HAIKU_MODEL</code> (the model each alias resolves to; the haiku one is also used for background
+  work).</li>
+</ul>
+<p>None of these pages shows a "last updated" date; the date above is when they were read. That these settings work
+with a real Claude Code release against ModelSaar is NOT RUN. <!-- claim: E03 --></p>
+<h2 id="what-it-prints">What it prints</h2>
+<pre tabindex="0"><code class="language-text">$ modelsaar client-config claude-code
+# Claude Code -&gt; ModelSaar  (checked against code.claude.com docs 2026-12-08)
+...
+Key: read from /home/me/.modelsaar/keys/api_keys at render time; shown masked: &lt;hidden: ModelSaar API key from /home/me/.modelsaar/keys/api_keys, caller id 3f1c0a9b2d4e&gt;.
+
+## Option 1: environment variables (the key is read from the key file by the shell, never printed)
+export ANTHROPIC_BASE_URL=http://127.0.0.1:8484
+export ANTHROPIC_AUTH_TOKEN=&quot;$(awk 'NF &amp;&amp; !/^#/ {print $1; exit}' /home/me/.modelsaar/keys/api_keys)&quot;
+export ANTHROPIC_MODEL=auto
+export ANTHROPIC_DEFAULT_OPUS_MODEL=auto
+export ANTHROPIC_DEFAULT_SONNET_MODEL=auto
+export ANTHROPIC_DEFAULT_HAIKU_MODEL=auto-fast
+
+## Option 2: user settings file ~/.claude/settings.json (strict JSON; &quot;env&quot; object; merged, other settings kept)
+{
+  &quot;env&quot;: {
+    &quot;ANTHROPIC_BASE_URL&quot;: &quot;http://127.0.0.1:8484&quot;,
+    &quot;ANTHROPIC_AUTH_TOKEN&quot;: &quot;&lt;hidden: ModelSaar API key from /home/me/.modelsaar/keys/api_keys, caller id 3f1c0a9b2d4e&gt;&quot;,
+    &quot;ANTHROPIC_MODEL&quot;: &quot;auto&quot;,
+    ...
+  }
+}
+</code></pre>
+<p>(Paths and the caller id are illustrative.) The caller id is the first 12 hex characters of the key's SHA-256, the
+same display id the gateway's audit uses; it authorizes nothing.</p>
+<ul>
+<li><strong>Base URL:</strong> the gateway root, without <code>/v1</code>.</li>
+<li><strong>Token:</strong> <code>ANTHROPIC_AUTH_TOKEN</code>, which Claude Code sends as <code>Authorization: Bearer</code>. ModelSaar accepts that
+  header and <code>x-api-key</code>. <!-- claim: A15 --></li>
+<li><strong>Models:</strong> ModelSaar aliases. <code>ANTHROPIC_MODEL</code> and the opus and sonnet settings name the first alias with a usable
+  deployment (<code>auto</code> by default). The haiku setting, also used for background work, names <code>auto-fast</code> when that alias
+  exists, otherwise the same first alias. An Anthropic model name is not a ModelSaar alias and gets <code>404
+  model_not_found</code>. To accept a name the client insists on, add an alias of that name.</li>
+</ul>
+<h2 id="the-key">The key</h2>
+<ul>
+<li>It is read from the ModelSaar API key file (<code>server.api_keys_file</code>, first key) when the command runs.</li>
+<li><strong>Masked in everything printed</strong>: the rendered text, <code>--dry-run</code>'s proposed file, <code>--apply</code>'s messages and the
+  error when no key exists. This is the order's stated choice for <code>--apply</code>. Only the settings file that <code>--apply</code>
+  writes holds the real key.</li>
+<li>Never logged: the command logs nothing about it (test: a <code>DEBUG</code> log capture holds no key).</li>
+<li>The environment-variable form reads the key in your shell from the key file, so it is not copied into your
+  shell profile by the command.</li>
+<li>With no key in the file, the printed settings show <code>&lt;your ModelSaar API key&gt;</code>, and <code>--apply</code>/<code>--dry-run</code> stop
+  with "no ModelSaar API key found in …"; nothing is written.</li>
+</ul>
+<h2 id="-apply-and-dry-run"><code>--apply</code> and <code>--dry-run</code></h2>
+<p>The same rules as the other targets:</p>
+<ul>
+<li>The default file is <code>~/.claude/settings.json</code>; <code>--path</code> chooses another, for example a project's
+  <code>.claude/settings.local.json</code>. Do not use a committed <code>.claude/settings.json</code>: the key would be committed.</li>
+<li>Strict JSON only. A file with comments is refused ("not parseable as strict JSON"), and nothing is written.</li>
+<li>The file is merged: other settings and other <code>env</code> variables are kept, and the six keys above are set.</li>
+<li>An existing file gets a <code>.bak-&lt;timestamp&gt;</code> backup with the same mode. It keeps its mode, which is never weakened
+  and not changed. A new file is created with mode 0600. The write is atomic: a <code>.tmp</code> sibling created with
+  <code>O_EXCL</code>, then renamed.</li>
+<li>If the file is readable by other users (any group or other bit set), the command warns that it holds, or would
+  hold, the key, and suggests <code>chmod 600</code>. It does not change the mode itself.</li>
+<li>On Windows there are no permission bits (every writable file reports mode 0666) and the folder's ACL decides
+  who can read the file, which ModelSaar does not inspect. The command says so in a note, as <code>modelsaar doctor</code>
+  does, and suggests <code>icacls</code>; it does not claim the file is readable by other users.</li>
+<li>Re-applying is idempotent: "already up to date (idempotent)", with no backup.</li>
+<li><code>--dry-run</code> prints the proposed file (key masked) and writes nothing.</li>
+</ul>
+<h2 id="claude-code-shaped-traffic-wo-35-fixture-tests">Claude Code-shaped traffic (WO 3.5, fixture tests)</h2>
+<p><code>tests/test_protocol_translations.py</code> (<code>-k claude_code</code>) sends requests shaped like what Claude Code's gateway page
+<a href="https://code.claude.com/docs/en/llm-gateway-protocol">https://code.claude.com/docs/en/llm-gateway-protocol</a> (read 2026-12-08) says it sends, to the fixture backend. A
+real Claude Code session is NOT RUN. <!-- claim: E03 --> <!-- claim: VC06 --> What the fixture tests show:</p>
+<ul>
+<li><strong>Served:</strong> block-form <code>system</code> with <code>cache_control</code> (recorded as advisory), several custom tools,
+  <code>tool_choice</code> <code>auto</code> and <code>none</code>, <code>metadata.user_id</code>, streamed turns with the full event sequence through
+  <code>message_stop</code>, base64 image blocks (only a vision deployment qualifies), <code>thinking: {"type": "disabled"}</code>.</li>
+<li><strong>Pinned tool follow-up:</strong> a streamed turn returns two <code>tool_use</code> blocks. The turn that carries their
+  <code>tool_result</code> blocks stays on the deployment that issued them, with <code>failover_allowed=false</code> and
+  <code>pin_reason</code> <code>tool_round_trip</code>. When that deployment fails with HTTP 500, the answer is <code>502</code> and no other model
+  is asked; an ordinary turn at the same moment fails over. Once the deployment answers again, the follow-up is
+  served there.</li>
+<li><strong>Refused before any model is asked, each with a typed error and a remedy in <code>error.modelsaar.remedies</code>:</strong></li>
+<li><code>thinking: {"type": "adaptive"}</code> and <code>{"type": "enabled", "budget_tokens": N}</code>;</li>
+<li><code>output_config</code>, <code>context_management</code>, tool <code>strict</code> and <code>defer_loading</code>, server tools, <code>top_k</code>;</li>
+<li><code>role: "system"</code> entries in <code>messages</code>, documents, images inside a tool result, file-id images, citations,
+    unknown fields.</li>
+</ul>
+<p><code>tool_choice</code> <code>any</code> or a named tool is refused on the Ollama path rather than weakened.
+* <strong>422, not dropped:</strong> replayed assistant <code>thinking</code> blocks need reasoning continuation. Where no deployment has
+  it verified, the turn is refused with blockers and remedies.
+* <strong>Token counting:</strong> <code>POST /v1/messages/count_tokens</code> keeps its typed <code>501 unsupported_protocol</code> and reaches no
+  model. Claude Code's page calls this endpoint optional and says Claude Code then estimates from characters; how a
+  real Claude Code reacts to a <code>501</code> is NOT RUN. <!-- claim: A17 --> <!-- claim: E03 -->
+* <strong>Nothing logged:</strong> a canary in every request reaches no decision record and no log line.</p>
+<p><strong>Finding (documentation evidence, not a run).</strong> Claude Code's gateway page says it sends
+<code>thinking: {"type": "adaptive"}</code> for model ids it does not recognise. ModelSaar alias names are such ids, and
+ModelSaar refuses that field. The page also says that after a <code>400</code> naming the thinking type, Claude Code retries
+once with the other type, which is refused too. So a real Claude Code turn through ModelSaar may be refused unless
+thinking is off on the client side. The page names a switch (<code>CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING=1</code>) only for
+specific Anthropic models. Whether any Claude Code setting avoids it for an alias, and whether Claude Code then
+works, is NOT RUN. <!-- claim: E03 --> <!-- claim: VC10 --></p>
+<p>No Claude Code plugin is provided, and the Anthropic translation is unchanged by WO 3.4. WO 3.5 adds only the
+remedies on refusals.</p></article>
+</main>
+<footer class="foot">
+  <div class="foot-grid">
+    <div>
+      <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
+      <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/f19027a6a9029e02264ed307024e69eeff2a23af">f19027a6a902</a> on 2026-12-10. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.3.0">v1.3.0</a> (commit 85aa6b1927e7), which the installer pins.</p>
+    </div>
+    <ul class="foot-links">
+      <li><a href="/get-started/">Get started</a></li>
+      <li><a href="/docs/">Documentation</a></li>
+      <li><a href="/benchmarks/">Benchmarks and evidence</a></li>
+      <li><a href="/privacy/">Privacy</a></li>
+      <li><a href="https://github.com/gopalasubramanium/modelsaar/issues">Report a problem</a></li>
+      <li><a href="/llms.txt">llms.txt</a></li>
+    </ul>
+  </div>
+</footer>
+<script src="/assets/site.js?v=f19027a6" defer></script>
+</body>
+</html>

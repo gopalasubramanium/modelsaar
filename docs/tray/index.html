@@ -1,0 +1,777 @@
+<!doctype html>
+<!--
+ModelSaar. Created by Gopala Subramanium: https://me.sgopala.com
+Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
+-->
+<html lang="en" data-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tray companion · ModelSaar</title>
+<meta name="description" content="The optional modelsaar-tray process: gateway health, why each model answered, and client app setup with preview and undo.">
+<meta name="author" content="Gopala Subramanium">
+<link rel="canonical" href="https://modelsaar.com/docs/tray/">
+
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="ModelSaar">
+<meta property="og:title" content="Tray companion · ModelSaar">
+<meta property="og:description" content="The optional modelsaar-tray process: gateway health, why each model answered, and client app setup with preview and undo.">
+<meta property="og:url" content="https://modelsaar.com/docs/tray/">
+<meta property="og:image" content="https://modelsaar.com/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="ModelSaar — one address for your local AI">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Tray companion · ModelSaar">
+<meta name="twitter:description" content="The optional modelsaar-tray process: gateway health, why each model answered, and client app setup with preview and undo.">
+<meta name="twitter:image" content="https://modelsaar.com/assets/og.png">
+<meta name="theme-color" content="#0f5c50">
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/assets/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="sitemap" type="application/xml" href="/sitemap.xml">
+<link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/site.css?v=f19027a6">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Tray companion", "description": "The optional modelsaar-tray process: gateway health, why each model answered, and client app setup with preview and undo.", "url": "https://modelsaar.com/docs/tray/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Tray companion", "item": "https://modelsaar.com/docs/tray/"}]}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <a class="wordmark" href="/" aria-label="ModelSaar home">
+    <svg class="mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" focusable="false"><path d="M3 6h7l4 8-4 8H3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="M14 14h11" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M10 6h5M10 22h5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" opacity=".45"/></svg>
+    <span>ModelSaar</span>
+  </a>
+  <nav class="main-nav" aria-label="Main">
+    <ul id="nav-list"><li><a href="/get-started/">Get started</a></li><li><a href="/how-it-works/">How it works</a></li><li><a href="/integrations/">Integrations</a></li><li><a href="/docs/" aria-current="page">Docs</a></li><li><a href="/benchmarks/">Benchmarks</a></li><li><a href="/privacy/">Privacy</a></li><li><a href="/roadmap/">Roadmap</a></li><li><a href="https://github.com/gopalasubramanium/modelsaar" rel="noopener">Source on GitHub</a></li></ul>
+  </nav>
+</header>
+<main id="main" class="docs">
+<nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Tray companion</li></ol></nav>
+<article class="doc"><header class="doc-head"><h1>Tray companion</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/f19027a6a9029e02264ed307024e69eeff2a23af/docs/tray.md"><code>docs/tray.md</code></a> at commit <code>f19027a6a902</code>. The repository file is authoritative.</p></header><p>Status: <strong>features (a) gateway health (WO 5.6), (b) the decision feed (WO 5.7) and (c) client app setup
+(WO 5.8) are implemented.</strong> The tray code is in <code>src/modelsaar/tray/</code>:
+* <code>health.py</code>: the health model layer;
+* <code>feed.py</code>: the decision-feed model layer;
+* <code>setup.py</code>: the client-setup model layer;
+* <code>transport.py</code>: the loopback-only HTTP path;
+* <code>gui.py</code>: the thin pystray adapter.</p>
+<p>The gateway side of the feed is <code>src/modelsaar/decision_feed.py</code> and the route <code>GET /admin/decisions/feed</code>. The
+model layers are tested headlessly in <code>tests/test_tray_health.py</code> and <code>tests/test_decision_feed.py</code> (fake
+transports) and <code>tests/test_tray_setup.py</code> (every file under <code>tmp_path</code>). Order of work:</p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>Order</th>
+<th>Adds</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>WO 5.5</td>
+<td>this design, the optional <code>tray</code> extra, the <code>modelsaar-tray</code> entry point and the core-isolation guard <code>tests/test_core_isolation.py</code></td>
+</tr>
+<tr>
+<td>WO 5.6</td>
+<td>gateway health, the loopback transport and the GUI adapter (done)</td>
+</tr>
+<tr>
+<td>WO 5.7</td>
+<td>the decision feed (done)</td>
+</tr>
+<tr>
+<td>WO 5.8</td>
+<td>app setup (done)</td>
+</tr>
+</tbody>
+</table>
+<p><strong>No GUI has been run on any desktop: every platform below is NOT RUN.</strong> The GUI smoke test
+(<code>test_tray_gui_smoke_builds_the_icon_without_running_it</code>) runs only where the extra is installed. It is not
+installed in this repository's gate, so the test is skipped there.</p>
+<h2 id="using-it-phase-5-summary">Using it (Phase 5 summary)</h2>
+<pre tabindex="0"><code class="language-bash">pip install -e '.[tray]'          # from a source checkout; no published release contains the tray yet
+modelsaar-tray                    # or: modelsaar-tray --config PATH
+</code></pre>
+<ul>
+<li><strong>Optional and separate.</strong> The companion is the optional <code>tray</code> extra and the <code>modelsaar-tray</code> entry point.
+  <code>import modelsaar</code>, <code>import modelsaar.server</code> and <code>modelsaar --help</code> attempt no tray, GUI, PII-engine or
+  cloud-SDK import, the core keeps its five dependencies, and without the extra <code>modelsaar-tray</code> prints
+  <code>pip install 'modelsaar[tray]'</code> and exits non-zero (section 9). <!-- claim: UI01 --></li>
+<li>
+<p><strong>Health.</strong> It polls <code>GET /admin/status</code> on a numeric loopback address with the admin key and shows healthy,
+  degraded, down or an auth failure with its remedy, backing off from 5 s to at most 60 s after failures; it
+  refuses a non-loopback gateway before any connection, and never shows a key or an error's text (section 6).
+  <!-- claim: UI02 --></p>
+</li>
+<li>
+<p><strong>"Why these models answered".</strong> The feed (<code>GET /admin/decisions/feed</code>, admin key only) carries exactly the
+  fields of section 7.1: <code>projection.v1</code> fields, derived counts and the two <code>feed.v1</code> fields. Canary content in
+  prompts, completions, tools, reasoning, images, a session id, an unknown record field or the free-text reasons
+  reaches neither the feed nor the tray's rendered lines, and the audit export is unchanged by it (section 7).
+  <!-- claim: UI03 --></p>
+</li>
+<li>
+<p><strong>Set up a client app.</strong> A pick shows a preview (the app, the resolved path and a masked diff); Cancel is the
+  default and nothing is written without a confirm that carries the current preview's token; a stale preview
+  aborts; apply keeps the file's mode and writes a unique backup; undo restores the exact earlier bytes and mode,
+  or removes a file apply created, and stays available until another successful apply or an undo. Every test
+  runs under <code>tmp_path</code> with a write guard and never touches a real app configuration (section 8).
+  <!-- claim: UI04 --></p>
+</li>
+<li>
+<p><strong>Real desktop: NOT RUN.</strong> The icon, its menus, the setup dialog and its Copy control have not been run on
+  macOS, Windows or Linux, and the GUI smoke test is skipped because the extra is not installed in the gate
+  (section 4). <!-- claim: UI05 --></p>
+</li>
+<li><strong>Real client apps: NOT RUN.</strong> No real client app's configuration has been set up from the tray, and no client
+  app has then been used through the gateway; the setup evidence is synthetic files under <code>tmp_path</code>.
+  <!-- claim: UI06 -->
+</li>
+</ul>
+<h2 id="1-what-it-is-and-what-it-is-not">1. What it is, and what it is not</h2>
+<p>The companion is a small, separate process that sits in the system tray or menu bar of the machine running
+the gateway. It has three features and a short menu:</p>
+<table tabindex="0">
+<thead>
+<tr>
+<th></th>
+<th>Feature</th>
+<th>Order</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>(a)</td>
+<td><strong>Gateway health</strong>: healthy, degraded or down, from <code>GET /admin/status</code> on loopback</td>
+<td>WO 5.6</td>
+</tr>
+<tr>
+<td>(b)</td>
+<td><strong>"Why Model X answered"</strong>: the most recent routing decisions, from sanitised metadata only</td>
+<td>WO 5.7</td>
+</tr>
+<tr>
+<td>(c)</td>
+<td><strong>One-click app setup</strong>: configure a supported client app after a preview and an explicit confirm</td>
+<td>WO 5.8</td>
+</tr>
+<tr>
+<td></td>
+<td>Menu: <strong>Open admin console</strong> (<code>/admin/ui</code>), <strong>Open status page</strong> (<code>/admin/ui/classic</code>), <strong>Quit</strong></td>
+<td>WO 5.6</td>
+</tr>
+</tbody>
+</table>
+<p>Non-goals:
+* starting, stopping or restarting the gateway;
+* notifications;
+* auto-start installers or app bundles;
+* restarting client apps;
+* any remote or network action other than the loopback calls below.</p>
+<h2 id="2-architecture">2. Architecture</h2>
+<pre tabindex="0"><code>modelsaar (core, five dependencies)          modelsaar.tray (extra &quot;tray&quot;; never imported by core)
+┌──────────────────────────────┐   HTTP     ┌───────────────────────────────────────────────┐
+│ gateway on 127.0.0.1         │◀──────────│ model layer: pure Python, no GUI import         │
+│  GET /admin/status           │ loopback   │  health poller · feed list · setup controller │
+│  GET /admin/decisions/feed   │ admin key  ├───────────────────────────────────────────────┤
+└──────────────────────────────┘            │ GUI adapter: imported only by `modelsaar-tray` │
+                                            │  pystray icon + menu; browser via webbrowser   │
+                                            └───────────────────────────────────────────────┘
+</code></pre>
+<ul>
+<li><strong>Two layers.</strong></li>
+<li>The <em>model layer</em> holds every decision: poll states and backoff, mapping a response to a state and a
+    tooltip, which menu items are enabled, the feed list and the setup state machine. It imports no GUI library
+    and is tested headlessly with a fake HTTP transport (WO 5.6 to WO 5.8).</li>
+<li>The <em>GUI adapter</em> only draws what the model layer decides. It is imported only when the <code>modelsaar-tray</code>
+    entry point runs.</li>
+<li><strong>Separate process, HTTP only.</strong> The companion talks to the gateway the way <code>modelsaar status</code> does: over
+  HTTP, to the loopback address of the configured port (<code>localaddr.local_url</code>). It never imports <code>modelsaar.server</code>
+  or opens the decision store. It refuses a non-loopback gateway address, so it never contacts a LAN host.</li>
+<li><strong>Core isolation.</strong> Nothing in core imports <code>modelsaar.tray</code>, and the companion's dependencies are only in
+  the <code>tray</code> extra. <code>tests/test_core_isolation.py</code> guards this (section 8).</li>
+</ul>
+<h2 id="3-library-decision-pystray-with-pillow-for-the-icon">3. Library decision: <code>pystray</code> (with Pillow for the icon)</h2>
+<p>The <code>tray</code> extra is <code>pystray&gt;=0.19,&lt;1</code> and <code>pillow&gt;=10</code>.</p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>Option</th>
+<th>Platforms</th>
+<th>Why it was not chosen, or was</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>pystray</strong></td>
+<td>macOS, Windows, Linux (AppIndicator, GTK or Xorg backend)</td>
+<td><strong>Chosen.</strong> One small API for an icon and a menu on all three platforms, and pure Python. Pillow (already used by optional extras) draws the icon</td>
+</tr>
+<tr>
+<td>rumps</td>
+<td>macOS only</td>
+<td>One platform</td>
+</tr>
+<tr>
+<td>PySide6 / PyQt</td>
+<td>all</td>
+<td>A large Qt runtime for one icon and a menu; heavy for an optional companion</td>
+</tr>
+<tr>
+<td>wxPython</td>
+<td>all</td>
+<td>Large native build; same objection</td>
+</tr>
+<tr>
+<td>tkinter</td>
+<td>all</td>
+<td>Has no system-tray icon</td>
+</tr>
+</tbody>
+</table>
+<p>Notes, NOT RUN here (the extra is not installed in this repository's environment):
+* pystray is distributed under the LGPL-3.0. It is an optional, separately installed dependency, and ModelSaar
+  ships no copy of it. Re-check its licence and version when the extra is first installed.
+* On Linux, the AppIndicator backend needs PyGObject and an AppIndicator library from the system's packages; pip
+  does not install those. Without them pystray falls back to another backend, which may not support every menu
+  feature.
+* The setup preview (WO 5.8) needs a window, not just a menu. The adapter shows it in a dialog built with the
+  standard library's <code>tkinter</code> (<code>gui.ask</code>), imported only when a preview is shown, so no dependency is added.
+  Cancel has focus and is the default button: Return activates the focused button, and Escape or closing the
+  window cancel. Only a click on Apply confirms. The dialog's text is read-only but can be selected and copied,
+  and an instructions-only target's dialog has a "Copy" control that puts the instructions on the clipboard
+  without closing the dialog; it is never the default. Whether <code>tkinter</code> is present (some Linux Python builds omit it)
+  and whether its dialog coexists with pystray's event loop on each platform is <strong>NOT RUN</strong>.</p>
+<h2 id="4-platform-matrix">4. Platform matrix</h2>
+<table tabindex="0">
+<thead>
+<tr>
+<th>Platform</th>
+<th>Backend</th>
+<th>Status</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>macOS (menu bar)</td>
+<td>pystray <code>darwin</code> (uses PyObjC)</td>
+<td><strong>NOT RUN</strong></td>
+</tr>
+<tr>
+<td>Windows (notification area)</td>
+<td>pystray <code>win32</code></td>
+<td><strong>NOT RUN</strong></td>
+</tr>
+<tr>
+<td>Linux with AppIndicator (GNOME with the AppIndicator extension, KDE, and others)</td>
+<td>pystray <code>appindicator</code> (PyGObject and AppIndicator from system packages)</td>
+<td><strong>NOT RUN</strong></td>
+</tr>
+<tr>
+<td>Linux without AppIndicator</td>
+<td>pystray <code>gtk</code> or <code>xorg</code> fallback; a menu may be limited</td>
+<td><strong>NOT RUN</strong></td>
+</tr>
+</tbody>
+</table>
+<p>A platform moves from NOT RUN only when a run on that platform is recorded, with its date, OS version and what
+was exercised. Headless model-layer tests (WO 5.6 to WO 5.8) are not a platform run.</p>
+<h2 id="5-keys">5. Keys</h2>
+<ul>
+<li><strong>It reads the admin key file only to authenticate its loopback calls.</strong> That is <code>server.admin_key_file</code>, as
+  <code>modelsaar status</code> reads it (<code>cli._admin_client</code>). The key is held in memory and sent only in the
+  <code>Authorization</code> header to the loopback gateway.</li>
+<li><strong>It never displays, logs or copies a key.</strong> Not the admin key, and not an API key. No menu item, tooltip or
+  dialog shows one, and nothing is put on the clipboard.</li>
+<li><strong>The browser gets a URL, never a key.</strong> Open admin console and Open status page pass only the URL. The page
+  asks for the admin key itself, as it does today (<code>docs/admin-console.md</code>).</li>
+<li><strong>Setup (feature (c)) shows any key masked.</strong> Section 8.2 has the details.</li>
+</ul>
+<h2 id="6-feature-a-gateway-health-wo-56">6. Feature (a): gateway health (WO 5.6)</h2>
+<p>The companion polls <code>GET /admin/status</code> (admin key) on loopback. It maps the response to one state with the same
+rule as the admin console's health (<code>admin_console.health</code>), using only fields <code>/admin/status</code> returns:</p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>State</th>
+<th>When</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>down</strong></td>
+<td>no connection; any HTTP status other than 200, 401 or 403; a response that is not the expected JSON; <code>ready</code> is false; or no enabled generative deployment in <code>deployments[]</code> is healthy (<code>state.healthy</code>), or there is none</td>
+</tr>
+<tr>
+<td><strong>auth failure</strong></td>
+<td>401 or 403, or the admin key file is missing or empty. With no key, nothing is requested. Shown with the remedy <code>modelsaar keys rotate --admin</code>; the key is never shown</td>
+</tr>
+<tr>
+<td><strong>degraded</strong></td>
+<td>not down, but <code>last_refresh_error</code> is set or some enabled generative deployments are unhealthy</td>
+</tr>
+<tr>
+<td><strong>healthy</strong></td>
+<td>otherwise</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>Polling.</strong> Every 5 s while healthy or degraded. After each failure (down or auth failure) the interval
+  doubles: 10, 20, 40, then 60 s at most. It returns to 5 s on the next success. The model layer (<code>Poller</code>)
+  never sleeps; the adapter's background thread waits for the interval.</li>
+<li><strong>Tooltip.</strong> It shows:</li>
+<li>the state;</li>
+<li>the version, only when it is a plain version string;</li>
+<li><code>healthy/total</code> generative deployments;</li>
+<li>the first reason;</li>
+<li>the remedy, when there is one.</li>
+</ul>
+<p>There is a remedy for:
+  * auth failure: <code>run `modelsaar keys rotate --admin`, then restart the tray</code>;
+  * a missing or empty key file: <code>run `modelsaar keys rotate --admin` or `modelsaar init`</code>;
+  * an unreachable gateway: <code>start it with `modelsaar serve`</code>.</p>
+<p>The tooltip is at most 120 characters. The remedy is always shown whole;
+  only the reason is shortened to fit.</p>
+<p>Free text (<code>last_refresh_error</code>, and the reason a connection failed) is shown only after:
+  * <code>admin_console.scrub_text</code>, which removes credentials and query values from URLs;
+  * <code>security.redact</code>, which removes key-like strings;
+  * joining onto one line.
+* <strong>Transport.</strong> <code>transport.LoopbackTransport</code> is the only network path. It makes one <code>GET /admin/status</code> to
+  the address <code>localaddr.local_url</code> gives; a wildcard bind becomes loopback.
+  * The host handed to the HTTP client is always a numeric loopback literal (<code>127.0.0.0/8</code> or <code>::1</code>), so no
+    name is ever resolved. The exact name <code>localhost</code> is rewritten to <code>127.0.0.1</code> before the transport is built.
+    Any other host that is not a loopback address is refused before any connection, and <code>modelsaar-tray</code> exits 2
+    with the reason. That includes names such as <code>localhost.example.com</code> or <code>ip6-localhost</code>.
+  * Proxy environment variables are ignored (<code>trust_env=False</code>), and redirects are not followed.
+  * The timeout is 3 s.
+  * The admin key travels only in the <code>Authorization</code> header, and the transport's <code>repr</code> hides it.
+* <strong>Entry point.</strong> <code>modelsaar-tray [--config PATH]</code> goes through these steps in order, and exits 2 with a
+  one-line message whenever one fails:
+  1. It checks for the extra without importing it. If the extra is missing, it prints
+     <code>pip install 'modelsaar[tray]'</code>.
+  2. It loads the configuration.
+  3. It refuses a non-loopback gateway.
+  4. It reads the configured admin key file, and only that file. If reading it fails with an OS error, it shows
+     only the error's type (for example <code>IsADirectoryError</code> or <code>PermissionError</code>), never its message, the path or
+     the file's content.
+  5. It imports the GUI adapter. If the extra is installed but cannot be loaded, it says so.
+  6. It runs the icon.
+* <strong>Menu.</strong> Open admin console and Open status page are enabled whenever the gateway address is loopback, even
+  when it is down (the page explains). Quit is always enabled.</p>
+<h2 id="7-feature-b-why-model-x-answered-wo-57">7. Feature (b): "Why Model X answered" (WO 5.7)</h2>
+<p>The companion shows the most recent decisions, newest first, as a bounded list (default 20, refreshed by poll),
+from <code>GET /admin/decisions/feed?since=&lt;cursor&gt;&amp;limit=&lt;n&gt;</code> (admin key; WO 5.7).</p>
+<h3 id="71-feed-fields">7.1 Feed fields</h3>
+<p>Every field but two comes from the WO 5.1 allow-list projection (<code>audit_export.project</code>, <code>projection.v1</code>,
+<a href="/docs/audit-export/#3-the-allow-list-projection-projectionv1">audit-export.md section 3</a>). The projection code is
+reused, never a second copy. A field marked <em>derived</em> is computed only from projected values. "Proj. #" is the
+field's number in that table.</p>
+<p>The two exceptions are <code>runner_up</code> and <code>top_factors</code>, marked <em>feed-only</em>. They come from a separate feed-only
+allow-list, <code>feed.v1</code>, described after the table.</p>
+<p><strong>Display rule.</strong> Every string shown passes through <code>admin_console.scrub_text</code> before display. This includes:
+* projected strings, recognised alias and deployment names included;
+* derived and feed-only strings.</p>
+<p>No field is ever displayed as arbitrary raw text from the record.</p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>Feed field</th>
+<th>Proj. #</th>
+<th>Source</th>
+<th>Shown as</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>request_id</code></td>
+<td>1</td>
+<td><code>request_id</code></td>
+<td>not shown; the feed cursor and the link to the console</td>
+</tr>
+<tr>
+<td><code>created_at</code></td>
+<td>2</td>
+<td><code>created_at</code></td>
+<td>relative time ("12 s ago")</td>
+</tr>
+<tr>
+<td><code>endpoint</code></td>
+<td>4</td>
+<td><code>endpoint</code></td>
+<td>label</td>
+</tr>
+<tr>
+<td><code>requested_model</code></td>
+<td>7</td>
+<td><code>requested_model</code>: verbatim only when it is a recognised alias or deployment name, otherwise <code>unrecognised:sha256:&lt;64 hex&gt;</code> (section 3.2)</td>
+<td>through <code>scrub_text</code>, recognised names included; an unrecognised value stays in its <code>unrecognised:sha256:</code> hash form. Raw text is never displayed</td>
+</tr>
+<tr>
+<td><code>alias</code></td>
+<td>8</td>
+<td><code>alias</code></td>
+<td>through <code>scrub_text</code></td>
+</tr>
+<tr>
+<td><code>explicit</code></td>
+<td>9</td>
+<td><code>explicit</code></td>
+<td>"named directly" when true</td>
+</tr>
+<tr>
+<td><code>task</code></td>
+<td>10</td>
+<td><code>primary_task</code></td>
+<td>label</td>
+</tr>
+<tr>
+<td><code>chosen</code></td>
+<td>11</td>
+<td><code>chosen</code></td>
+<td>"Why <code>&lt;chosen&gt;</code> answered"</td>
+</tr>
+<tr>
+<td><code>outcome</code></td>
+<td>12</td>
+<td><code>outcome</code></td>
+<td>label</td>
+</tr>
+<tr>
+<td><code>stream</code></td>
+<td>13</td>
+<td><code>stream</code></td>
+<td>marker</td>
+</tr>
+<tr>
+<td><code>failover_allowed</code></td>
+<td>14</td>
+<td><code>failover_allowed</code></td>
+<td>"pinned, no failover" when false</td>
+</tr>
+<tr>
+<td><code>failover_note</code></td>
+<td>15</td>
+<td><code>failover_note</code> (sanitised, section 3.3)</td>
+<td>as projected</td>
+</tr>
+<tr>
+<td><code>pin_reason</code></td>
+<td>16</td>
+<td><code>pin_reason</code></td>
+<td><code>tool_round_trip</code>, <code>continuation</code> or <code>session</code></td>
+</tr>
+<tr>
+<td><code>failover_attempts</code></td>
+<td>17</td>
+<td><code>failover_attempts</code> (<code>{deployment, retryable}</code> only)</td>
+<td>"tried after N other(s)"</td>
+</tr>
+<tr>
+<td><code>excluded_count</code></td>
+<td>18, derived</td>
+<td>number of keys of <code>blockers</code></td>
+<td>"N excluded"</td>
+</tr>
+<tr>
+<td><code>blocker_kinds</code></td>
+<td>18, derived</td>
+<td>each sanitised <code>blockers</code> string mapped to a kind by a fixed pattern table (<code>decision_feed.BLOCKER_KINDS</code>, first match wins): <code>capability_unsupported</code>, <code>capability_unknown</code>, <code>context</code>, <code>health</code>, <code>disabled</code>, <code>role</code>, <code>tags</code>, <code>field_support</code>, <code>locality</code>, <code>budget</code>, <code>redaction</code>, <code>other</code>; counted per kind</td>
+<td>"2 capability_unknown, 1 health"</td>
+</tr>
+<tr>
+<td><code>escalated_to_cloud</code></td>
+<td>21</td>
+<td><code>escalated_to_cloud</code></td>
+<td>"cloud" marker when true</td>
+</tr>
+<tr>
+<td><code>escalation_reason</code></td>
+<td>22</td>
+<td><code>escalation_reason</code> (fixed code)</td>
+<td>label</td>
+</tr>
+<tr>
+<td><code>routing_ms</code></td>
+<td>28</td>
+<td><code>routing_ms</code></td>
+<td>ms</td>
+</tr>
+<tr>
+<td><code>first_byte_ms</code></td>
+<td>31</td>
+<td><code>first_byte_ms</code></td>
+<td>ms</td>
+</tr>
+<tr>
+<td><code>service_ms</code></td>
+<td>30</td>
+<td><code>service_ms</code></td>
+<td>ms</td>
+</tr>
+<tr>
+<td><code>runner_up</code></td>
+<td>feed-only (<code>feed.v1</code>)</td>
+<td>the <code>deployment</code> of the highest-ranked entry in <code>candidates</code> whose deployment differs from the actual <code>chosen</code>: a configured deployment id. <code>null</code> when <code>chosen</code> is null or no candidate differs</td>
+<td>through <code>scrub_text</code>: "runner-up <code>&lt;id&gt;</code>"</td>
+</tr>
+<tr>
+<td><code>top_factors</code></td>
+<td>feed-only (<code>feed.v1</code>)</td>
+<td>the recorded numeric factors of the <code>candidates</code> entry whose <code>deployment</code> equals the actual <code>chosen</code>, each as <code>{"factor": &lt;fixed label&gt;, "value": &lt;number&gt;}</code>. An empty list when no entry matches</td>
+<td>"quality 0.82, latency_cost 0.1"</td>
+</tr>
+<tr>
+<td><code>why</code></td>
+<td>derived</td>
+<td>one sentence built only from <code>chosen</code>, <code>alias</code>, <code>task</code>, <code>excluded_count</code>, <code>failover_allowed</code>, <code>pin_reason</code>, <code>escalated_to_cloud</code> and <code>outcome</code></td>
+<td>the line shown</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Decision (approved by the orchestrator for WO 5.7): the runner-up and the top factors come from a separate
+feed-only allow-list.</strong> The work order asks for the runner-up and the top ranking reasons, and <code>projection.v1</code>
+contains neither:
+* the runner-up is in <code>candidates</code>, which the projection drops;
+* the ranking <code>reasons</code> are free text, and some quote client-chosen values (for example
+  <code>model '&lt;requested_model&gt;' is neither an alias nor a known deployment</code>).</p>
+<p>Both fields are keyed to the record's actual <code>chosen</code>, never to a position in <code>candidates</code>. <code>candidates</code> keeps
+the order the ranking produced. After a successful failover or a spill, <code>server.py</code> sets <code>chosen</code> to the
+deployment that actually answered, so <code>candidates[0]</code> need not be the deployment that answered.</p>
+<p>WO 5.7 therefore adds a separate feed-only allow-list and schema, <code>feed.v1</code>, with exactly two fields:
+* <strong><code>runner_up</code>:</strong> the <code>deployment</code> of the first entry in ranked order, that is the highest-ranked, whose
+  <code>deployment</code> is a string different from <code>chosen</code>. It is a configured deployment id. It is <code>null</code> when <code>chosen</code>
+  is null or no candidate has a different deployment.
+* <strong><code>top_factors</code>:</strong> taken from the <code>candidates</code> entry whose <code>deployment</code> equals <code>chosen</code>. The field is an empty
+  list when <code>chosen</code> is null or no entry matches. The entries are up to three: the first three, in this fixed
+  order, of <code>quality</code>, <code>latency_cost</code>, <code>residency_cost</code> and <code>affinity_adjust</code> whose recorded value is a finite
+  number. Each entry is <code>{"factor": &lt;one of those four labels&gt;, "value": &lt;the number&gt;}</code>. A missing or non-numeric
+  factor is skipped and never estimated. With none present the field is an empty list. The labels are fixed
+  strings from this list, never text from the record.</p>
+<p>Rules for <code>feed.v1</code>:
+* <strong>Free-text <code>reasons</code> are never included,</strong> in any field, in any form.
+* <strong>The audit export is unchanged.</strong> <code>projection.v1</code>, the export's fields, its canonical form and its hash chain
+  stay byte-for-byte as they are. <code>feed.v1</code> fields never enter an export, and the export tests of WO 5.2 and
+  WO 5.3 still pass unchanged.
+* <strong>The feed's key set is fixed.</strong> It is the <code>projection.v1</code>-sourced and derived fields in the table above plus
+  exactly these two. The WO 5.7 key-set test lists them all, and an unknown record key holding a canary must not
+  leak.</p>
+<h3 id="711-the-endpoint-paging-and-the-tray-view-as-implemented-wo-57">7.1.1 The endpoint, paging and the tray view (as implemented, WO 5.7)</h3>
+<ul>
+<li><strong>Response.</strong> <code>{"format": "feed.v1", "entries": [...], "cursor": &lt;string or null&gt;, "more": &lt;bool&gt;, "limit": &lt;n&gt;}</code>.
+  Entries are newest first, in <code>(recorded time, request_id)</code> order, so decisions recorded in the same instant
+  keep a fixed order.</li>
+<li><strong><code>limit</code>.</strong> Default 20, at most 100; a larger value is lowered to 100 and a value below 1 is raised to 1. A
+  <code>limit</code> that is not an integer returns 400.</li>
+<li><strong>Cursor.</strong> <code>cursor</code> names the newest entry returned. Without <code>since</code>, a request returns the newest <code>limit</code>
+  decisions. With <code>since=&lt;cursor&gt;</code>, it returns the next <code>limit</code> decisions recorded after that position (newest
+  first within the page) and <code>more: true</code> when newer ones remain. Polling forward with each returned cursor
+  therefore sees every new decision exactly once, and the same cursor returns the same page while those records
+  are retained. When nothing is newer, <code>entries</code> is empty and <code>cursor</code> is the one sent. A <code>since</code> that is not a
+  cursor from this endpoint returns 400.</li>
+<li><strong>Admin key.</strong> Without the admin key, or with an inference key, the route returns 403 (<code>permission_error</code>) and
+  no entries.</li>
+<li><strong>422 decisions.</strong> A request no deployment could serve has <code>chosen: null</code>, its <code>outcome</code> (for example
+  <code>no_eligible</code>) and its <code>blocker_kinds</code>. The blocker sentences and their remedies are not in the feed.</li>
+<li><strong>Tray view.</strong> <code>tray/feed.py</code> <code>FeedView</code> keeps at most 20 entries, polls with its last cursor while the gateway
+  is healthy or degraded, and keeps its entries when a poll fails. <code>render_entry</code> gives one line per entry of at
+  most 280 characters, in this order: relative time, endpoint, the <code>why</code> sentence, the pin note when
+  <code>failover_allowed</code> is false, the blocker kinds, then "named directly", "stream", the runner-up, the top factors,
+  "tried after N other(s)", the cloud marker and the latency. <code>request_id</code> is not shown. Every line passes
+  <code>health.safe_text</code> (<code>scrub_text</code>, then key redaction, then one line). The GUI shows the lines in a "Why these
+  models answered" submenu; that GUI is <strong>NOT RUN</strong> (section 4).</li>
+</ul>
+<h3 id="72-excluded-from-the-feed">7.2 Excluded from the feed</h3>
+<p>Excluded always, whatever <code>security.log_prompts</code> says (the feed ignores that setting):
+* <strong>Request and response content:</strong> prompt, system and instruction text, messages, completion text, choices,
+  reasoning text, tool arguments, tool results, tool definitions, images and other media, and their text parts.
+* <strong>Client-chosen identifiers:</strong> session ids, the <code>user</code> field, the raw <code>requested_model</code> when it is not
+  recognised, tool names and tool-call ids.
+* <strong>The caller:</strong> <code>caller_hash</code>. The feed answers "why this model"; who asked is for the audit export.
+* <strong>Upstream error text</strong>, the free-text ranking <code>reasons</code>, and every key not in the table above, including
+  keys added by later record versions.</p>
+<p>This is the allow-list of <a href="/docs/audit-export/#7-excluded-field-classes">audit-export.md section 7</a>, narrowed further.
+WO 5.7 proves it with canary tests: content canaries, a client-chosen session id and alias, and an unknown
+record field holding a canary. It also checks that the feed's key set equals the table exactly.</p>
+<h2 id="8-feature-c-one-click-app-setup-wo-58">8. Feature (c): one-click app setup (WO 5.8)</h2>
+<h3 id="81-targets">8.1 Targets</h3>
+<table tabindex="0">
+<thead>
+<tr>
+<th>Target (<code>clientconfig.CLIENTS</code>)</th>
+<th>What setup does</th>
+<th>Key in the written file</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>openclaw</code>, <code>opencode</code>, <code>opencode-v2</code>, <code>hermes</code></td>
+<td>patches the file at <code>default_path(client)</code></td>
+<td>no: a reference to <code>MODELSAAR_API_KEY</code></td>
+</tr>
+<tr>
+<td><code>claude-code</code></td>
+<td>patches <code>~/.claude/settings.json</code></td>
+<td>yes (<code>ANTHROPIC_AUTH_TOKEN</code>), so it is masked in the preview</td>
+</tr>
+<tr>
+<td><code>open-webui</code>, <code>cursor</code>, <code>cline</code></td>
+<td>shows copy-ready instructions (<code>clientconfig.render</code>) and writes nothing</td>
+<td>none</td>
+</tr>
+</tbody>
+</table>
+<h3 id="82-flow">8.2 Flow</h3>
+<pre tabindex="0"><code>pick ──choose target──▶ preview ──Cancel (default)──▶ cancelled            (nothing written)
+                          │  ▲
+                          │  └── token stale, or file changed since preview: abort, new preview
+                          │
+                          └──confirm(token)──▶ applied ──undo──▶ undone
+                                               apply_patch(dry_run=False):     backup restored byte for byte,
+                                               mode kept, unique backup        or the file apply created removed
+</code></pre>
+<ol>
+<li><strong>Pick.</strong> The user picks a target from section 8.1.</li>
+<li><strong>Preview.</strong> It shows:
+   * the target app;
+   * the exact resolved file path, and whether the file exists;
+   * a unified diff of the proposed change.</li>
+</ol>
+<p>The diff is <code>apply_patch(..., dry_run=True)</code>'s <code>before</code> against its <code>after</code>. Every line passes through
+   <code>clientconfig.redact</code>, which masks the ModelSaar key, and then <code>security.redact</code>, which masks other key-like
+   strings already in the file. An instructions-only target shows its instructions instead, and nothing can be
+   applied.</p>
+<p>The preview carries a token: a SHA-256 of the file's bytes, or "absent", plus a random nonce.
+3. <strong>Confirm or cancel.</strong> Cancel is the default and has focus. Nothing is written without an explicit confirm
+   action that carries the preview's token. A stale token, or a file whose bytes changed since the preview,
+   aborts and returns to a new preview.
+4. <strong>Apply.</strong> The change is written through the existing <code>clientconfig.apply_patch(client, target, path,
+   dry_run=False)</code>. That function:
+   * keeps the file's mode, and creates a new file at mode <code>0600</code>;
+   * writes a unique backup (<code>.bak-&lt;stamp&gt;[-n]</code>) of an existing file with <code>_write_with_mode</code>, which uses
+     <code>O_EXCL</code>;
+   * replaces the file atomically.</p>
+<p>Apply returns the backup path, or none for a new file.
+5. <strong>Undo.</strong> Undo restores the backup byte for byte, with the same mode, or removes the file that apply created.
+   It refuses, and says so, if the file changed after apply.</p>
+<p>Nothing is sent over the network, and client apps are not restarted.</p>
+<p>As implemented (<code>tray/setup.py</code>, WO 5.8):
+* <code>SetupController(target_for)</code> has <code>pick</code>, <code>preview</code>, <code>dialog</code>, <code>cancel</code>, <code>confirm(token)</code> and <code>undo</code>. <code>confirm</code>
+  is the only method that writes, and a token works once: after a confirm, whether it succeeded or aborted, a
+  new preview is needed. <code>target_for(client)</code> builds the <code>ClientTarget</code> (<code>tray.client_target</code>: only
+  <code>claude-code</code> reads the API key file).
+* The preview's <code>dialog()</code> lists <code>Cancel</code> and <code>Apply</code>, with <code>Cancel</code> as <code>default</code>. An instructions-only target,
+  or a file that is already up to date, has only <code>Cancel</code>. An instructions-only target's dialog also carries
+  <code>copy_text</code> (the masked instructions) for the GUI's Copy control; copying is not a dialog button.
+* Undo stays available for the most recent successful apply while another target is picked, previewed or
+  cancelled, or a confirm aborts (<code>can_undo</code>; the GUI's "Undo the last setup" item uses <code>undo_enabled</code>). Only
+  another successful apply replaces it, and an undo consumes it. An undo leaves a preview in progress as it is;
+  if that preview is of the same file, its token no longer matches the file and its confirm aborts.
+* Undo writes back the bytes read at confirm, which equal the backup's bytes, with the file's earlier mode. The
+  backup file is kept. For a file with CRLF line endings, <code>apply_patch</code>'s backup holds LF endings (it reads the
+  file as text); undo still restores the original CRLF bytes, because it uses the bytes read at confirm.
+* Messages and errors pass through <code>clientconfig.redact</code> and <code>security.redact</code>, and nothing is logged.</p>
+<h3 id="83-tests-never-stat-read-or-write-a-real-app-configuration-path">8.3 Tests never stat, read or write a real app configuration path</h3>
+<p><code>default_path</code> resolves under <code>Path.home()</code>, so a careless test could touch the user's real configuration.
+Every setup test therefore follows these rules (WO 5.8):</p>
+<ul>
+<li><code>HOME</code>, <code>USERPROFILE</code>, <code>APPDATA</code>, <code>XDG_CONFIG_HOME</code> and <code>MODELSAAR_HOME</code> are set to directories under
+  <code>tmp_path</code> before any <code>clientconfig</code> call. Explicit target paths are under <code>tmp_path</code>.</li>
+<li>Default-path resolution is checked by comparing strings only: the resolved path starts with <code>tmp_path</code>. There
+  is no filesystem call on a path outside <code>tmp_path</code>.</li>
+<li>An autouse write guard fails the test on any write-mode <code>open</code>, or on <code>os.replace</code>, <code>os.rename</code>, <code>os.chmod</code>,
+  <code>os.remove</code>, <code>os.unlink</code>, <code>shutil.copy*</code>, <code>Path.write_text</code> or <code>Path.write_bytes</code>, when the path does not
+  resolve under <code>tmp_path</code>. One test proves the guard fires, with a synthetic path it never touches.
+  <code>shutil.copyfileobj</code> takes file objects: its destination is checked by the object's <code>name</code> when that is a
+  path (<code>str</code>, <code>bytes</code> or path-like). A destination whose <code>name</code> is a descriptor was opened through the guarded
+  <code>os.open</code>, and one without a <code>name</code> (an in-memory buffer) is not a file; tests cover all three.</li>
+<li>No test compares a real path before and after, and no test names a real home directory.</li>
+</ul>
+<p>The same rule covers this order's own test: <code>tests/test_core_isolation.py</code> runs its subprocesses with <code>HOME</code>
+and the other variables pointed at <code>tmp_path</code>.</p>
+<h2 id="9-the-core-isolation-guard-wo-55">9. The core-isolation guard (WO 5.5)</h2>
+<p><code>tests/test_core_isolation.py</code> checks the lean core (invariant 4):</p>
+<ul>
+<li><strong>Imports.</strong> <code>import modelsaar</code>, <code>import modelsaar.server</code> and <code>modelsaar --help</code> (the console script's
+  <code>modelsaar.cli:main</code>) run in a fresh interpreter. A recorder at the front of <code>sys.meta_path</code> sees every import
+  the interpreter attempts. The test fails if any of these is attempted, even if it fails or is caught:</li>
+<li><strong>tray:</strong> <code>modelsaar.tray</code>, <code>pystray</code>, a GUI toolkit or PyObjC;</li>
+<li><strong>PII engine:</strong> <code>modelsaar.pii_engine</code>, Presidio or spaCy;</li>
+<li><strong>cloud SDKs:</strong> <code>openai</code>, <code>anthropic</code>, <code>boto3</code> and <code>botocore</code>, Google's and Azure's AI SDKs, <code>cohere</code>,
+    <code>mistralai</code>, <code>litellm</code> and others.</li>
+</ul>
+<p>The builtin redactor <code>modelsaar.pii</code> is standard-library core by design (WO 4.5) and is not on the list. The
+  heavier engine is.
+* <strong>Dependencies.</strong> <code>[project].dependencies</code> equals the baseline five: <code>starlette</code>, <code>uvicorn</code>, <code>httpx</code>,
+  <code>pydantic</code> and <code>pyyaml</code>, with their pins.
+* <strong>The extra and the entry point.</strong> The <code>tray</code> extra is declared and none of its packages is a core
+  dependency. <code>modelsaar-tray</code> points at <code>modelsaar.tray:main</code>. Importing <code>modelsaar.tray</code> imports no GUI
+  library. Without the extra, the entry point exits non-zero and prints the install remedy.</p>
+<h2 id="10-decisions">10. Decisions</h2>
+<table tabindex="0">
+<thead>
+<tr>
+<th>#</th>
+<th>Decision</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td><code>pystray</code> and Pillow in the <code>tray</code> extra</td>
+<td>The smallest cross-platform tray API (section 3)</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Separate process; HTTP to loopback only; no import of server or store</td>
+<td>Core stays lean and the companion cannot reach records directly; it sees what the admin API returns</td>
+</tr>
+<tr>
+<td>3</td>
+<td>Health uses <code>/admin/status</code> and the console's health rule</td>
+<td>One definition of healthy, degraded and down</td>
+</tr>
+<tr>
+<td>4</td>
+<td>Feed fields from <code>projection.v1</code> plus derived counts; every displayed string through <code>scrub_text</code></td>
+<td>One sanitisation path for anything leaving the record (section 7.1)</td>
+</tr>
+<tr>
+<td>5</td>
+<td><code>runner_up</code> (the highest-ranked candidate other than the actual <code>chosen</code>) and fixed-label numeric <code>top_factors</code> (from the candidate equal to the actual <code>chosen</code>) in a separate feed-only allow-list (<code>feed.v1</code>); free-text <code>reasons</code> never; <code>projection.v1</code> and its hash chain byte-for-byte unchanged. <strong>Approved by the orchestrator for WO 5.7</strong></td>
+<td>Neither is in <code>projection.v1</code>; free-text reasons can quote client input</td>
+</tr>
+<tr>
+<td>6</td>
+<td>Setup reuses <code>apply_patch</code>; preview token from file bytes; Cancel default</td>
+<td>No second writer; no write without a current, confirmed preview</td>
+</tr>
+<tr>
+<td>7</td>
+<td>Every platform NOT RUN until a recorded run</td>
+<td>Invariant 5</td>
+</tr>
+</tbody>
+</table></article>
+</main>
+<footer class="foot">
+  <div class="foot-grid">
+    <div>
+      <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
+      <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/f19027a6a9029e02264ed307024e69eeff2a23af">f19027a6a902</a> on 2026-12-10. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.3.0">v1.3.0</a> (commit 85aa6b1927e7), which the installer pins.</p>
+    </div>
+    <ul class="foot-links">
+      <li><a href="/get-started/">Get started</a></li>
+      <li><a href="/docs/">Documentation</a></li>
+      <li><a href="/benchmarks/">Benchmarks and evidence</a></li>
+      <li><a href="/privacy/">Privacy</a></li>
+      <li><a href="https://github.com/gopalasubramanium/modelsaar/issues">Report a problem</a></li>
+      <li><a href="/llms.txt">llms.txt</a></li>
+    </ul>
+  </div>
+</footer>
+<script src="/assets/site.js?v=f19027a6" defer></script>
+</body>
+</html>

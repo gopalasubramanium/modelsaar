@@ -1,0 +1,797 @@
+<!doctype html>
+<!--
+ModelSaar. Created by Gopala Subramanium: https://me.sgopala.com
+Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
+-->
+<html lang="en" data-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Evaluation suite 2 · ModelSaar</title>
+<meta name="description" content="360 synthetic tasks in six strata with seeded intervals, a single-model baseline and reproducible reports; live runs NOT RUN.">
+<meta name="author" content="Gopala Subramanium">
+<link rel="canonical" href="https://modelsaar.com/docs/evaluation-suite2/">
+
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="ModelSaar">
+<meta property="og:title" content="Evaluation suite 2 · ModelSaar">
+<meta property="og:description" content="360 synthetic tasks in six strata with seeded intervals, a single-model baseline and reproducible reports; live runs NOT RUN.">
+<meta property="og:url" content="https://modelsaar.com/docs/evaluation-suite2/">
+<meta property="og:image" content="https://modelsaar.com/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="ModelSaar — one address for your local AI">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Evaluation suite 2 · ModelSaar">
+<meta name="twitter:description" content="360 synthetic tasks in six strata with seeded intervals, a single-model baseline and reproducible reports; live runs NOT RUN.">
+<meta name="twitter:image" content="https://modelsaar.com/assets/og.png">
+<meta name="theme-color" content="#0f5c50">
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/assets/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="sitemap" type="application/xml" href="/sitemap.xml">
+<link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/site.css?v=f19027a6">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Evaluation suite 2", "description": "360 synthetic tasks in six strata with seeded intervals, a single-model baseline and reproducible reports; live runs NOT RUN.", "url": "https://modelsaar.com/docs/evaluation-suite2/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Evaluation suite 2", "item": "https://modelsaar.com/docs/evaluation-suite2/"}]}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <a class="wordmark" href="/" aria-label="ModelSaar home">
+    <svg class="mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" focusable="false"><path d="M3 6h7l4 8-4 8H3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="M14 14h11" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M10 6h5M10 22h5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" opacity=".45"/></svg>
+    <span>ModelSaar</span>
+  </a>
+  <nav class="main-nav" aria-label="Main">
+    <ul id="nav-list"><li><a href="/get-started/">Get started</a></li><li><a href="/how-it-works/">How it works</a></li><li><a href="/integrations/">Integrations</a></li><li><a href="/docs/" aria-current="page">Docs</a></li><li><a href="/benchmarks/">Benchmarks</a></li><li><a href="/privacy/">Privacy</a></li><li><a href="/roadmap/">Roadmap</a></li><li><a href="https://github.com/gopalasubramanium/modelsaar" rel="noopener">Source on GitHub</a></li></ul>
+  </nav>
+</header>
+<main id="main" class="docs">
+<nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Evaluation suite 2</li></ol></nav>
+<article class="doc"><header class="doc-head"><h1>Evaluation suite 2</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/f19027a6a9029e02264ed307024e69eeff2a23af/docs/evaluation-suite2.md"><code>docs/evaluation-suite2.md</code></a> at commit <code>f19027a6a902</code>. The repository file is authoritative.</p></header><p>Suite 2 (<code>suite2</code>) is a stratified synthetic task suite for <code>modelsaar eval</code>. This page defines its schema, lists
+the generated files and gives the commands. All six strata exist (WO 2.2: <code>general_chat</code> and <code>strict_json</code>; WO 2.3:
+<code>coding_with_tools</code>; WO 2.4: <code>vision</code>; WO 2.5: <code>long_context</code>; WO 2.6: <code>research</code>), 360 tasks in all. Suite 2 has
+run only in simulated mode, against fake loopback backends; <strong>a run against a real model is NOT RUN</strong>.</p>
+<!-- claim: EV01 -->
+<p>The existing 47-task set (<code>src/modelsaar/evaluation/fixtures/tasks.jsonl</code>, described in
+<a href="/docs/evaluation/">Evaluation</a>) and its published results are unchanged. Suite 2 is additive: <code>modelsaar eval</code>
+still reads <code>tasks.jsonl</code> by default, and <code>--suite suite2</code> (WO 2.9) runs the six suite 2 files instead. See
+<a href="#commands">Commands</a>. <!-- claim: EV03 --></p>
+<h2 id="files">Files</h2>
+<p>One flat JSON Lines file per stratum, beside <code>tasks.jsonl</code>:</p>
+<pre tabindex="0"><code class="language-text">src/modelsaar/evaluation/fixtures/suite2-&lt;stratum&gt;.jsonl
+</code></pre>
+<p>The package's existing package-data glob (<code>evaluation/fixtures/*.jsonl</code>) ships these files without a
+<code>pyproject.toml</code> change. A file whose name starts with <code>suite2-</code> but does not name one of the six strata is
+refused.</p>
+<h2 id="strata">Strata</h2>
+<p>There are six strata, spelled exactly as below. Each stratum needs <strong>at least 50 tasks</strong>, and the suite needs
+<strong>at least 300</strong>.</p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>stratum</th>
+<th>what it covers</th>
+<th>scorers that apply</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>general_chat</code></td>
+<td>everyday questions, advice and short rewrites</td>
+<td><code>nonempty</code>, <code>contains</code>, <code>contains_any</code>, <code>number</code></td>
+</tr>
+<tr>
+<td><code>coding_with_tools</code></td>
+<td>code to write and tools to call</td>
+<td><code>code_exec</code>, <code>tool_call</code>; a two-turn task's final turn: <code>contains</code>, <code>contains_any</code>, <code>number</code></td>
+</tr>
+<tr>
+<td><code>vision</code></td>
+<td>questions about an image in the request</td>
+<td><code>contains</code>, <code>contains_any</code>, <code>number</code></td>
+</tr>
+<tr>
+<td><code>strict_json</code></td>
+<td>answers that must be JSON matching a schema</td>
+<td><code>json_schema</code></td>
+</tr>
+<tr>
+<td><code>long_context</code></td>
+<td>questions over a long supplied text</td>
+<td><code>contains</code>, <code>contains_any</code>, <code>number</code>, <code>json_schema</code></td>
+</tr>
+<tr>
+<td><code>research</code></td>
+<td>questions answered from supplied offline source snapshots</td>
+<td><code>contains</code>, <code>contains_any</code>, <code>number</code>, <code>json_schema</code></td>
+</tr>
+</tbody>
+</table>
+<p>The scorers are the seven that exist in <code>src/modelsaar/evaluation/scoring.py</code>: <code>nonempty</code>, <code>contains</code>,
+<code>contains_any</code>, <code>number</code>, <code>json_schema</code>, <code>tool_call</code> and <code>code_exec</code>. Their rules are in
+<code>src/modelsaar/evaluation/fixtures/README.md</code>. A task naming any other scorer is refused. The column above
+records which scorers each stratum is expected to use. The validator enforces only that a scorer is one of the
+seven, not this column.</p>
+<p><strong>Validation boundary:</strong> the WO 2.1 validator checks only the scorer type, <code>expected.type</code>. The fields each
+scorer needs (<code>value</code>, <code>tol</code>, <code>schema</code>, <code>checks</code>, <code>name</code>, <code>args_contains</code>, <code>harness</code>, <code>stdout</code>, <code>timeout_s</code>) follow
+<code>src/modelsaar/evaluation/scoring.py</code>. The validator does not check them; the task fixtures written in later
+orders exercise them. WO 2.3 added two checks, for tool tasks only: <code>tools</code> and <code>follow_up</code> (below). WO 2.6 adds
+one for research tasks only: the <code>json_schema</code> scorer, its exact schema and its two checks (below).</p>
+<h2 id="record-schema">Record schema</h2>
+<p>Each line of a suite 2 file is one JSON object with these required fields:</p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>field</th>
+<th>rule</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>id</code></td>
+<td>a non-empty string, unique across all suite 2 files</td>
+</tr>
+<tr>
+<td><code>stratum</code></td>
+<td>one of the six strata, and the stratum named by the file</td>
+</tr>
+<tr>
+<td><code>template_family</code></td>
+<td>a non-empty string naming the template the task was written from</td>
+</tr>
+<tr>
+<td><code>split</code></td>
+<td><code>calib</code> or <code>test</code>, the same values as <code>tasks.jsonl</code></td>
+</tr>
+<tr>
+<td><code>category</code></td>
+<td>an existing routing task label (<code>TASKS</code> in <code>src/modelsaar/routing/requirements.py</code>), so the harness and routing-label accuracy can use the task</td>
+</tr>
+<tr>
+<td><code>messages</code></td>
+<td>a non-empty list: the OpenAI-style request messages</td>
+</tr>
+<tr>
+<td><code>budget</code></td>
+<td>an object: exactly one of <code>max_output_tokens</code> and its alias <code>max_tokens</code> (WO 2.5), the declared output allowance, plus <code>max_input_tokens</code> (optional), each a positive integer; no other keys</td>
+</tr>
+<tr>
+<td><code>expected</code></td>
+<td>an object whose <code>type</code> is one of the seven scorers; the scorer's own fields follow <code>scoring.py</code></td>
+</tr>
+</tbody>
+</table>
+<p>Optional request fields (<code>tools</code>, <code>response_format</code>) follow <code>tasks.jsonl</code>. When <code>tools</code> is present (WO 2.3):</p>
+<ul>
+<li>it is a non-empty list of function tools, each with a non-empty name;</li>
+<li>each tool's <code>parameters</code> is an object schema using only <code>type</code>, <code>properties</code>, <code>required</code>,
+  <code>additionalProperties</code> and <code>items</code> (what the scorer's schema check enforces), with <code>required</code> naming declared
+  properties;</li>
+<li>a <code>tool_call</code> expectation names one of the task's tools, and its <code>args_contains</code> keys are required parameters
+  of that tool.</li>
+</ul>
+<p><strong>Two-turn tool tasks</strong> (WO 2.3) add an optional <code>follow_up</code> object with exactly two keys:</p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>field</th>
+<th>rule</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>tool_result</code></td>
+<td>a non-empty string: the tool output the harness sends back after turn 1</td>
+</tr>
+<tr>
+<td><code>expected</code></td>
+<td>the final turn's scorer: <code>contains</code>, <code>contains_any</code> or <code>number</code></td>
+</tr>
+</tbody>
+</table>
+<p>A task with <code>follow_up</code> must be a <code>tool_call</code> task with <code>tools</code>. Its <code>messages</code>, <code>tools</code> and <code>expected</code> describe
+turn 1. The fixture holds no tool call and no tool call id: the harness takes both from the deployment's actual
+turn-1 answer.</p>
+<p>A <code>long_context</code> task (WO 2.5) also carries <code>input_size_class</code>: <code>8k</code>, <code>16k</code>, <code>32k</code> or <code>64k</code>, a bucket of the
+gateway's input estimate (see <a href="#long_context-wo-25">long_context</a>). Its <code>budget.max_input_tokens</code> must be that
+class's ceiling (8192, 16384, 32768 or 65536). Other strata may omit the field; when present it follows the same
+rules.</p>
+<p>A <code>research</code> task (WO 2.6) also carries <code>answerable</code>, a JSON boolean (<code>true</code> or <code>false</code>, not a string or number).
+When it is <code>false</code>, <code>expected</code> must be a <code>json_schema</code> expectation whose <code>checks</code> are exactly the abstention pair
+<code>{"answer": "UNANSWERABLE", "source_id": "NONE"}</code>. When it is <code>true</code>, the checks must name a gold answer and
+source id other than that pair.</p>
+<p>The budget is a per-task declaration that the harness does not read yet. It still sends <code>max_tokens</code> 400 on
+every request, including both turns of a two-turn task. WO 2.3 changed the harness only to run two-turn tool
+tasks, and WO 2.4 only to store value-free vision scorer details, not to apply budgets. WO 2.5 declares
+<code>long_context</code> budgets and records them in the report's conditions, still without applying them; making the
+harness use them is a later change.</p>
+<p><strong>Records</strong> (WO 2.5a): every suite 2 task, like every <code>tasks.jsonl</code> task, is recorded with a value-free
+outcome detail only, never an expected value, an answer's text or number, a JSON field value or program
+output; see <a href="/docs/evaluation/">Evaluation</a> for the vocabulary. The vision, long_context and two-turn tool details
+below were value-free before WO 2.5a and keep their exact strings; WO 2.5a extends the rule to
+<code>general_chat</code>, <code>strict_json</code> and the <code>code_exec</code> tasks of <code>coding_with_tools</code>, which until then stored the
+scorer's own detail.</p>
+<h2 id="splits">Splits</h2>
+<ul>
+<li>Calibration (<code>calib</code>) and test (<code>test</code>) tasks come from <strong>disjoint template families</strong>.</li>
+<li>A <code>template_family</code> value appears in only one split across the whole suite, not just within one stratum.</li>
+<li>Calibration therefore never sees the phrasing of a test task.</li>
+</ul>
+<h2 id="provenance">Provenance</h2>
+<ul>
+<li>Suite 2 content is <strong>original synthetic content</strong> written for ModelSaar, under Apache-2.0 like the gateway.</li>
+<li>It contains no third-party dataset content.</li>
+<li>Images, source snapshots and long texts used by tasks must be original or generated for ModelSaar under the
+  same rule.</li>
+<li>This rule is documented here and checked in review; no record field carries it.</li>
+</ul>
+<h2 id="validation">Validation</h2>
+<p><code>tests/test_suite2_schema.py</code> holds the validator. It uses the Python standard library and the routing labels
+only.</p>
+<p>It refuses:</p>
+<ul>
+<li>a line that is not a JSON object;</li>
+<li>a missing required field;</li>
+<li>an unknown or mismatched stratum, an unknown split, a category that is not a string or not a routing label,
+  or an unknown scorer;</li>
+<li>an empty id, template family or message list;</li>
+<li>a budget that is not an object, holds neither or both of <code>max_output_tokens</code> and <code>max_tokens</code>, holds a
+  non-positive or non-integer value, or has another key;</li>
+<li>a <code>long_context</code> task without <code>input_size_class</code>, an <code>input_size_class</code> other than <code>8k</code>, <code>16k</code>, <code>32k</code> or <code>64k</code>,
+  or a <code>max_input_tokens</code> other than that class's ceiling (WO 2.5);</li>
+<li>a template family in both splits;</li>
+<li>an id repeated across files;</li>
+<li>a <code>suite2-</code> file that names no stratum;</li>
+<li>an image part (<code>image_url</code>, <code>input_image</code> or <code>image</code>) whose URL is not inline <code>data:image/png;base64</code> data, such
+  as a remote, protocol-relative or <code>file:</code> URL, or whose data is not base64-encoded PNG (WO 2.4);</li>
+<li>a task in <code>suite2-vision.jsonl</code> without exactly one image part (WO 2.4);</li>
+<li>a <code>research</code> task without <code>answerable</code>, with a non-boolean <code>answerable</code>, or whose <code>answerable</code> does not match
+  its gold (the abstention pair exactly when <code>false</code>, never when <code>true</code>) (WO 2.6);</li>
+<li>a <code>research</code> task whose scorer is not <code>json_schema</code>, whose schema is not exactly an object of the two string
+  properties <code>answer</code> and <code>source_id</code>, both required, with <code>additionalProperties</code> false, or whose <code>checks</code> do not
+  compare exactly <code>answer</code> and <code>source_id</code>, each a string (WO 2.6).</li>
+</ul>
+<p>Its fixtures check each refusal and accept a valid two-task suite. The same test validates every
+<code>suite2-*.jsonl</code> file that exists.</p>
+<p>The count rule (at least 50 per stratum and 300 in total) is unit-tested on fixtures. Since WO 2.6 all six
+stratum files exist, and a test applies the rule to the real files: 60 tasks per stratum, 360 in total.</p>
+<h2 id="generated-files">Generated files</h2>
+<p><code>scripts/gen_suite2.py</code> writes the suite 2 files from templates and word lists held in the script. It uses the
+standard library, plus Pillow (the <code>dev</code> extra) to draw the vision images, and calls no model.</p>
+<pre tabindex="0"><code class="language-bash">python scripts/gen_suite2.py            # write the files and print their SHA-256
+python scripts/gen_suite2.py --check    # regenerate in memory and compare; writes nothing
+</code></pre>
+<ul>
+<li>The output is byte-stable UTF-8 JSON Lines. Each line is one task with sorted keys, in a fixed id order.</li>
+<li>Each template family draws from its own <code>random.Random</code>, seeded with <code>"&lt;seed&gt;:&lt;family&gt;"</code> (default seed
+  20261207).</li>
+<li><code>--check</code> exits 1 and names each file that is missing or differs.</li>
+</ul>
+<table tabindex="0">
+<thead>
+<tr>
+<th>file</th>
+<th>tasks</th>
+<th>calib families (10 tasks each)</th>
+<th>test families (10 tasks each)</th>
+<th>scorers</th>
+<th>category</th>
+<th><code>max_output_tokens</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>suite2-general_chat.jsonl</code></td>
+<td>60 (30 calib, 30 test)</td>
+<td><code>gc-echo-word</code>, <code>gc-capital</code>, <code>gc-list-count</code></td>
+<td><code>gc-plural</code>, <code>gc-opposite</code>, <code>gc-word-count</code></td>
+<td><code>contains</code>, <code>contains_any</code>, <code>number</code> (no <code>nonempty</code>, no LLM judge)</td>
+<td><code>conversation</code></td>
+<td>128</td>
+</tr>
+<tr>
+<td><code>suite2-strict_json.jsonl</code></td>
+<td>60 (30 calib, 30 test)</td>
+<td><code>sj-contact</code>, <code>sj-order</code>, <code>sj-parity</code></td>
+<td><code>sj-event</code>, <code>sj-reading</code>, <code>sj-colours</code></td>
+<td><code>json_schema</code></td>
+<td><code>extraction</code></td>
+<td>256</td>
+</tr>
+<tr>
+<td><code>suite2-coding_with_tools.jsonl</code></td>
+<td>60 (30 calib, 30 test)</td>
+<td><code>ct-shell-call</code>, <code>ct-read-followup</code>, <code>ct-code-func</code></td>
+<td><code>ct-search-call</code>, <code>ct-grep-followup</code>, <code>ct-code-transform</code></td>
+<td><code>tool_call</code> (+ <code>number</code> for the final turn of the follow-up families), <code>code_exec</code></td>
+<td><code>agent</code> (tool tasks), <code>coding</code> (<code>code_exec</code>)</td>
+<td>512</td>
+</tr>
+<tr>
+<td><code>suite2-vision.jsonl</code></td>
+<td>60 (30 calib, 30 test)</td>
+<td><code>vi-count-squares</code>, <code>vi-colour-block</code>, <code>vi-token-print</code></td>
+<td><code>vi-count-mixed</code>, <code>vi-colour-position</code>, <code>vi-token-label</code></td>
+<td><code>number</code> (<code>tol</code> 0) for counts and printed numbers, <code>contains</code> for colours and printed codes</td>
+<td><code>document_vision</code></td>
+<td>64</td>
+</tr>
+<tr>
+<td><code>suite2-long_context.jsonl</code></td>
+<td>60 (30 calib, 30 test)</td>
+<td><code>lc-code-lookup</code>, <code>lc-number-lookup</code>, <code>lc-two-hop</code></td>
+<td><code>lc-serial-lookup</code>, <code>lc-reading-lookup</code>, <code>lc-chain-lookup</code></td>
+<td><code>contains</code> for codes, <code>number</code> (<code>tol</code> 0) for numbers</td>
+<td><code>rag</code></td>
+<td>64 (as <code>max_tokens</code>)</td>
+</tr>
+<tr>
+<td><code>suite2-research.jsonl</code></td>
+<td>60 (30 calib, 30 test)</td>
+<td><code>rs-permit-office</code>, <code>rs-lab-sample</code>, <code>rs-ship-berth</code></td>
+<td><code>rs-shelf-mark</code>, <code>rs-sensor-unit</code>, <code>rs-orchard-plot</code></td>
+<td><code>json_schema</code> with exact <code>checks</code> on <code>answer</code> and <code>source_id</code></td>
+<td><code>rag</code></td>
+<td>64</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Strict JSON tasks:</strong></p>
+<ul>
+<li>Each <code>strict_json</code> task sends <code>response_format</code> <code>{"type": "json_schema", "json_schema": {"strict": true, ...}}</code>.
+  Its schema is identical to <code>expected.schema</code>.</li>
+<li>Every schema is a top-level object with <code>additionalProperties: false</code> and every property required. It uses
+  only <code>type</code>, <code>properties</code>, <code>required</code>, <code>additionalProperties</code> and <code>items</code>, the keywords the scorer's schema
+  check enforces.</li>
+<li><code>checks</code> cover every property: each extracted value (name, email, age, item, quantity, price, number, parity,
+  title, date, city, value, unit, the colour list and its count) is compared exactly. The scorer verifies the
+  schema shape plus <code>checks</code> only, so an unchecked property could pass with a wrong value. List and string
+  checks are exact: order and case must match.</li>
+<li>Routing such a task needs a deployment whose <code>json_schema</code> capability is <code>supported</code>. When none is, the
+  gateway answers HTTP 422 with a <code>json_schema</code> blocker per deployment and remedies; it does not drop the schema.</li>
+</ul>
+<p><strong>Content:</strong> names are invented combinations. Email addresses use the reserved <code>example.org</code> and
+<code>example.com</code> domains.</p>
+<p><strong>Tests</strong> (<code>tests/test_suite2_generation.py</code>):</p>
+<ul>
+<li>the generator is deterministic and matches the files, and <code>--check</code> is read-only and detects drift;</li>
+<li>the counts and families above;</li>
+<li>every task's gold answer passes the real scorer, and a wrong answer fails it; for strict tasks, a wrong
+  value in each checked property, one at a time, fails;</li>
+<li>strict answers that break the schema or come in a code fence fail;</li>
+<li>every strict task gets 422 when no deployment is schema-capable, with no backend call and no prompt text in
+  the decision record or error body;</li>
+<li>a strict task routes to the verified schema-capable deployment.</li>
+</ul>
+<p>All of this runs against fake backends on loopback. Running suite 2 through <code>modelsaar eval --suite suite2</code> in
+simulated mode is covered under <a href="#commands">Commands</a>; a live run is <strong>NOT RUN</strong>. <!-- claim: EV03 --> <!-- claim: EV12 --></p>
+<h3 id="coding_with_tools-wo-23">coding_with_tools (WO 2.3)</h3>
+<p>The 60 tasks: 20 single tool calls (<code>ct-shell-call</code>, <code>ct-search-call</code>), 20 two-turn follow-ups
+(<code>ct-read-followup</code>, <code>ct-grep-followup</code>) and 20 <code>code_exec</code> tasks (<code>ct-code-func</code>, <code>ct-code-transform</code>). A
+<code>code_exec</code> task's expected stdout is computed by the generator from reference functions in the script; no model
+code runs.</p>
+<p><strong>The two-turn path</strong> (<code>src/modelsaar/evaluation/harness.py</code>):</p>
+<ol>
+<li>The harness sends turn 1 and records its deployment, request id and fingerprint.</li>
+<li>Turn 1 must be a valid call of the expected tool (the <code>tool_call</code> scorer). Otherwise the task fails and turn 2
+   is not sent (<code>continuity: not_reached</code>).</li>
+<li>The harness appends the actual assistant tool call, with the id the deployment issued, and a <code>tool</code> message
+   carrying that id and the fixture's <code>tool_result</code>. It then sends turn 2 with the same tools. The gateway pins
+   the round trip because it saw that id in turn 1.</li>
+<li>Turn 2's deployment, request id and fingerprint are recorded under <code>turn2</code>.</li>
+<li>The task passes only when turn 2 is answered (HTTP 200) by the same deployment as turn 1
+   (<code>continuity: same</code>) and the answer scores against <code>follow_up.expected</code>.
+   * A different deployment fails the task even when the text scores (<code>continuity: moved</code>).
+   * A refused turn 2, such as HTTP 422 for a broken pin, also fails it (<code>continuity: not_answered</code>).</li>
+<li><code>score()</code> and <code>SCORER_VERSION</code> are unchanged.</li>
+<li>Checkpoint resume checks both turns' deployments. Single-turn records are checked as before.</li>
+</ol>
+<p><strong><code>code_exec</code></strong> stays sandbox-or-skip. With no isolation backend a task is skipped, never run, and counted as
+skipped rather than scored.</p>
+<p><strong>Tests</strong> (<code>tests/test_suite2_coding_with_tools.py</code>, run on fake backends; no model, sandbox or network):</p>
+<ul>
+<li>the counts, families and mix above, and that the fixture holds no tool call ids;</li>
+<li>tool schemas and <code>args_contains</code>;</li>
+<li>every gold tool call passes the real scorer, and calls without an id, with the wrong name, missing or wrong
+  arguments, or plain text fail;</li>
+<li><code>code_exec</code> scoring through an injected runner that returns a trusted result record and executes nothing;
+  skipping without a backend;</li>
+<li>every follow-up task through the harness and a fake gateway:</li>
+<li>turn 2's decision record has <code>failover_allowed: false</code> and <code>pin_reason: tool_round_trip</code>;</li>
+<li>both turns' deployments match, and the pinned id is the one issued in turn 1;</li>
+<li>negative controls:</li>
+<li>a transcript with an invented id is not pinned;</li>
+<li>a pin broken by disabling the turn-1 deployment gives 422 <code>affinity_broken</code> and fails the task;</li>
+<li>scripted runs fail on another deployment, a refused turn 2, or an invalid turn 1;</li>
+<li>checkpoint resume for both turns;</li>
+<li>a <code>run_simulated</code> run;</li>
+<li>every tool task gets 422 with blockers and remedies, and reaches no backend, when no deployment is
+  tool-capable;</li>
+<li>no prompt, tool-result text, argument values or completion text in decision records, checkpoint records or
+  harness log lines.</li>
+</ul>
+<h3 id="vision-wo-24">vision (WO 2.4)</h3>
+<p>The 60 tasks ask about one synthetic image each: how many squares of a colour there are (<code>vi-count-squares</code>,
+<code>vi-count-mixed</code>, which adds squares of a second colour), the colour of a block (<code>vi-colour-block</code>,
+<code>vi-colour-position</code>, which asks for the left or right of two blocks), or the printed text (<code>vi-token-print</code>, a
+4-character code; <code>vi-token-label</code>, a 3-digit number after a two-letter label). The file is 0.7 MB, under the
+2 MiB limit a test enforces.</p>
+<p><strong>Images</strong> are made by the generator; there are no third-party images, fonts or remote URLs.</p>
+<ul>
+<li>Pillow draws axis-aligned rectangles only (squares, blocks, and the cells of a fixed 5x7 glyph table held in the
+  script) on a 128x64 image with a fixed 8-colour palette.</li>
+<li>The PNG bytes come from a standard-library encoder in the script: filter 0 on every row; one IHDR, PLTE, IDAT
+  and IEND chunk; zlib level 0 (stored blocks); CRC32; no metadata. Pillow's own PNG writer is not used, so the
+  bytes do not depend on the Pillow or zlib build.</li>
+<li>Each image is embedded in its task as <code>data:image/png;base64,...</code> in an <code>image_url</code> part after the question.</li>
+</ul>
+<p><strong>Answers and the limits of the scorers.</strong> The scorers are the existing ones; none is stricter than stated here.</p>
+<ul>
+<li>Counts and printed numbers use <code>number</code> with <code>tol</code> 0: the <strong>last</strong> number in the answer must equal the expected
+  value. "4, no: 5" scores as 5.</li>
+<li>Colours and printed codes use <code>contains</code>, a case-insensitive <strong>substring</strong> test. "It is not red" passes a red
+  task. The prompts ask for the sole word, code or digits; the seven answer colours (red, green, blue, yellow,
+  orange, purple, black) are listed in the prompt, and no colour word is a substring of another. Printed codes
+  leave out easily confused characters (0/O, 1/I, 5/S, 2/Z, 8/B).</li>
+<li>A test shows both limits on fixture answers.</li>
+</ul>
+<p><strong>Routing:</strong> a vision task needs a deployment whose <code>vision</code> capability is <code>supported</code>. With vision <code>unsupported</code>
+or <code>unknown</code> everywhere, the gateway answers HTTP 422 with a vision blocker per deployment and remedies, and no
+backend receives the request, so a task is never answered text-only.</p>
+<p><strong>Records:</strong> for a suite 2 vision task the harness stores and logs <code>answer: correct</code> or <code>answer: incorrect</code> in
+place of the scorer's detail, which names the expected colour or code, or the answer's number.
+<code>scoring.py</code> is unchanged.</p>
+<p><strong>Tests</strong> (<code>tests/test_suite2_vision.py</code>, run on fake backends; no model or network):</p>
+<ul>
+<li>the counts, families, budget, category and expected types above; one inline PNG per task; no remote or file
+  reference; every image distinct; the file at most 2 MiB;</li>
+<li>every PNG decoded with the standard library (exact chunk list, CRC32, palette, filter-0 rows, stored blocks)
+  and with Pillow to the same pixels, and re-encoded by the generator's encoder to the same bytes;</li>
+<li>every image's pixels read back to its answer: counted squares, block colours, and the printed glyphs;</li>
+<li>every gold answer passes the real scorer, and a wrong count, colour or code fails it;</li>
+<li>every task gets 422 with vision blockers and remedies, and reaches no backend, with vision <code>unsupported</code> on
+  every deployment and, separately, <code>unknown</code>;</li>
+<li>a positive control: the image part reaches the vision deployment byte for byte;</li>
+<li>no prompt, image data or answer value in decision records, checkpoint records or harness log lines (numeric
+  answers are checked through the exact value-free detail, since ids and latencies also hold digits).</li>
+</ul>
+<p>The fake vision model answers "red" to every image, so a simulated run's vision scores measure nothing beyond
+routing. Real vision accuracy is <strong>NOT RUN</strong>. <!-- claim: EV13 --></p>
+<h3 id="long_context-wo-25">long_context (WO 2.5)</h3>
+<p>The 60 tasks each hold one user message: an instruction, a long synthetic document and a question. The
+document is filler sentences built from invented syllable names, with a record line every fourth line, and the
+answer's needle line (two lines for the two-hop families) at a seeded depth between 10% and 90%. The families:</p>
+<ul>
+<li><code>lc-code-lookup</code>, <code>lc-serial-lookup</code>: the code logged for a named depot or archive shelf;</li>
+<li><code>lc-number-lookup</code>, <code>lc-reading-lookup</code>: the number recorded for a named station or meter;</li>
+<li><code>lc-two-hop</code>, <code>lc-chain-lookup</code>: follow a named parcel or ticket to a courier or desk, then read that one's
+  badge or passphrase. Distractor records use fresh names, so neither hop matches another line.</li>
+</ul>
+<p>Each family has 3, 3, 2 and 2 tasks in the 8k, 16k, 32k and 64k classes. The file is 4,259,806 bytes (4.1 MiB),
+stored as a fixture; a test caps it at 8 MiB.</p>
+<p><strong>Size classes and budget.</strong> <code>input_size_class</code> is a bucket of the gateway's own input estimate
+(<code>estimate_chat_tokens</code>, default config) for the body the harness sends, in half-open ranges. Documents are
+generated to about 85–95% of the class ceiling. The class is an input-estimate bucket only, <strong>not a fit
+guarantee</strong>.</p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>class</th>
+<th>estimate range</th>
+<th>ceiling (<code>max_input_tokens</code>)</th>
+<th>tasks (calib/test)</th>
+<th>estimates in the file</th>
+<th>share of ceiling</th>
+<th>file bytes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>8k</code></td>
+<td>(4096, 8192]</td>
+<td>8192</td>
+<td>18 (9/9)</td>
+<td>7058–7697</td>
+<td>86.2–94.0%</td>
+<td>393,867</td>
+</tr>
+<tr>
+<td><code>16k</code></td>
+<td>(8192, 16384]</td>
+<td>16384</td>
+<td>18 (9/9)</td>
+<td>14135–15365</td>
+<td>86.3–93.8%</td>
+<td>774,340</td>
+</tr>
+<tr>
+<td><code>32k</code></td>
+<td>(16384, 32768]</td>
+<td>32768</td>
+<td>12 (6/6)</td>
+<td>28382–30713</td>
+<td>86.6–93.7%</td>
+<td>1,040,325</td>
+</tr>
+<tr>
+<td><code>64k</code></td>
+<td>(32768, 65536]</td>
+<td>65536</td>
+<td>12 (6/6)</td>
+<td>56715–60875</td>
+<td>86.5–92.9%</td>
+<td>2,051,274</td>
+</tr>
+</tbody>
+</table>
+<p>The estimates are for the request without the harness's simulated eval marker. With the marker each is 6 or 7
+tokens higher (for example 7064–7703 for <code>8k</code>), in the same class and share range.</p>
+<p>Every task declares <code>budget.max_tokens</code> 64. <strong>The declared budget is not applied:</strong> the harness still sends
+<code>max_tokens</code> 400, so eligibility uses an output allowance of 400. A test checks the sent body.</p>
+<p><strong>Fitting and exclusion</strong> use unchanged eligibility. A deployment fits a task exactly when its served context is
+at least the required total: input estimate + 400 output + 2048 reasoning when the deployment supports
+thinking. Otherwise it is excluded with the blocker <code>effective context C &lt; required T (input~I + output 400[ +
+reasoning 2048]; estimate:chars/3+overheads)</code>. Because documents stop at 95% of the ceiling, a deployment whose
+context equals a task's class ceiling often fits it:</p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>class</th>
+<th>required total, plain (estimate + 400)</th>
+<th>required total, thinking (+ 2048)</th>
+<th>tasks that fit a plain deployment at the ceiling</th>
+<th>tasks that fit a thinking deployment at the ceiling</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>8k</code></td>
+<td>7458–8097</td>
+<td>9506–10145</td>
+<td>18 of 18</td>
+<td>0 of 18</td>
+</tr>
+<tr>
+<td><code>16k</code></td>
+<td>14535–15765</td>
+<td>16583–17813</td>
+<td>18 of 18</td>
+<td>0 of 18</td>
+</tr>
+<tr>
+<td><code>32k</code></td>
+<td>28782–31113</td>
+<td>30830–33161</td>
+<td>12 of 12</td>
+<td>8 of 12</td>
+</tr>
+<tr>
+<td><code>64k</code></td>
+<td>57115–61275</td>
+<td>59163–63323</td>
+<td>12 of 12</td>
+<td>12 of 12</td>
+</tr>
+</tbody>
+</table>
+<p><strong>HTTP 422:</strong> with no deployment whose context reaches the required total, the gateway answers 422
+<code>no_eligible_deployment</code> and no backend receives the request. Two tests show this for every 64k task:</p>
+<ul>
+<li><strong>Context alone</strong> (controlled inventory): a test gateway with four local fake deployments and no remote
+  model. Every context is below each 64k task's required total: the largest plain one is one token below the
+  smallest plain total, and the thinking one is one token below the smallest thinking total. The 422 names
+  exactly one context blocker per deployment, with the reasoning allowance on the thinking one, and the only
+  remedy is "shorten the conversation, lower max_tokens, or serve the model with a larger context".</li>
+<li><strong>Default fake inventory, including the remote locality blocker:</strong> the local deployments serve at most 32768
+  tokens and each gets a context blocker; the two embedding deployments also get a wrong-role blocker. The remote
+  <code>cloud:latest</code> reports 128000 tokens, enough for every 64k task, and is excluded only by the default
+  <code>local_only</code> policy, so its blocker is a locality one and the remedies add the locality remedy.</li>
+</ul>
+<p><strong>Answers and the limits of the scorers.</strong> Codes use <code>contains</code>, a case-insensitive substring test, and numbers
+use <code>number</code> with <code>tol</code> 0 (the last number in the answer must equal the expected value). Each answer appears
+exactly once in its document, and each question's key resolves to exactly one record line.</p>
+<p><strong>Report conditions:</strong> when <code>evaluate</code> receives <code>long_context</code> tasks, the report's <code>conditions</code> gain
+<code>long_context_budgets</code>: the request's <code>max_tokens</code> (400), <code>budgets_applied: false</code>, and per class the task count,
+the ceilings and the declared <code>max_tokens</code>. The caller's own conditions are kept, and win on a name clash. Other
+task sets get no such entry.</p>
+<p><strong>Records:</strong> as for vision, the harness stores and logs <code>answer: correct</code> or <code>answer: incorrect</code> in place of the
+scorer's detail, which names the expected value. <code>scoring.py</code> is unchanged.</p>
+<p><strong>Tests</strong> (<code>tests/test_suite2_long_context.py</code>, run on fake backends; no model or network):</p>
+<ul>
+<li>the counts, families, splits, classes, budget, category and expected types above; the file at most 8 MiB;</li>
+<li>every estimate inside its class at 85–95% of the ceiling, with and without the eval marker;</li>
+<li>the sent body carries <code>max_tokens</code> 400, not the declared 64, and no budget or class field;</li>
+<li>every document answers its question exactly once, read with the document text alone; every gold answer passes
+  the real scorer and wrong answers fail it;</li>
+<li>exact boundaries: for the smallest- and largest-estimate task of each class, a plain deployment at exactly
+  estimate + 400 and a thinking one at exactly estimate + 400 + 2048 serve the task, and one token less gives 422
+  with the exact blocker and no backend request;</li>
+<li>plain and thinking deployments at each class ceiling plus a 131072 one: every task is served, and each
+  deployment's context exclusion matches the rule above exactly;</li>
+<li>every 64k task gets 422 for context alone on the controlled all-local inventory, with exact blockers, the
+  context remedy alone and no backend request; and against all six default fake deployments, with the exact
+  context, role and locality blockers;</li>
+<li>the conditions table, its merge with the caller's conditions, and the caller's value winning a name clash;</li>
+<li>no question, instruction, needle line, key or answer value in decision records, checkpoint records or harness
+  log lines.</li>
+</ul>
+<p>The fake backend decides an answer from the simulated eval marker and its own task list, not by reading the
+document, so a simulated run's long_context scores measure nothing beyond routing. Real long-context accuracy is
+<strong>NOT RUN</strong>. <!-- claim: EV13 --></p>
+<h3 id="research-wo-26">research (WO 2.6)</h3>
+<p>The 60 tasks each hold one user message: an instruction, three to five short synthetic passages labelled <code>[S1]</code>,
+<code>[S2]</code> and so on, and a question. The passages are the task's offline source snapshot: the whole source is in the
+request, nothing is fetched, and no task carries a URL, <code>tools</code> or <code>response_format</code>. Messages are 987 to 1,547
+characters; the file is 105,825 bytes. The families ask for a licence code issued by a permit office, a laboratory's
+sample label, a vessel's berth, an archive ledger's shelf mark, a sensor unit's call sign and an orchard plot's
+parcel number. Names are invented syllable combinations, and every passage states a fact about a different name.</p>
+<ul>
+<li><strong>Answerable tasks</strong> (8 per family, 48 in all, 24 per split): exactly one passage names the asked key, and it
+  states the answer, which occurs exactly once in the request. Gold is that answer and that passage's id.</li>
+<li><strong>Unanswerable tasks</strong> (2 per family, 12 in all, 6 per split): no passage names the asked key. Gold is the
+  abstention pair <code>{"answer": "UNANSWERABLE", "source_id": "NONE"}</code>, which the instruction spells out.</li>
+</ul>
+<p><strong>Scoring</strong> uses the existing <code>json_schema</code> scorer; <code>scoring.py</code> and <code>SCORER_VERSION</code> are unchanged. The schema is
+an object with two required strings, <code>answer</code> and <code>source_id</code>, and no other key. The checks compare both exactly,
+so:</p>
+<ul>
+<li>the right answer attributed to the wrong passage fails;</li>
+<li>a list of passage ids, an extra key, a code fence around the JSON, or a change of case fails;</li>
+<li>abstaining on an answerable task fails, and any answer on an unanswerable task fails.</li>
+</ul>
+<p>The prompt asks for JSON in words only. The request sends no <code>response_format</code>, so routing does not need a
+<code>json_schema</code>-capable deployment.</p>
+<p><strong>Routing label:</strong> <code>rag</code>. No task's text matches the gateway's research-intent phrases (<code>research_intent</code>), so the
+tasks do not ask for hosted search; a test checks every prompt.</p>
+<p><strong>Abstention.</strong> Each research record carries a boolean <code>abstained</code>. It is true exactly when the reply's whole
+content parses as a JSON object equal to the abstention pair, and false otherwise, including replies that are not
+JSON and requests that got no HTTP 200 answer. It is computed in memory from the reply; no answer text is
+stored. Records of other strata carry no <code>abstained</code>. A research record reused by <code>--resume</code> from a checkpoint
+without a boolean <code>abstained</code> (one written before WO 2.6, or a corrupt value) gets <code>false</code> in memory: the earlier
+reply cannot be recovered. No request is sent and the checkpoint file is not rewritten, so <code>research_outcomes</code>
+counts every record.</p>
+<p><strong>Outcomes.</strong> Every research task stays in the overall totals. When <code>evaluate</code> receives research tasks, the
+report also gains <code>research_outcomes</code>: for each policy, the answerable and the unanswerable test tasks with
+separate denominators. Each group gives its task, scored, skipped and correct counts, the accuracy with its 95%
+Wilson interval, the number of records that carry <code>abstained</code>, and how many abstained. The answerable group adds
+<code>false_abstention_rate</code> (abstentions over its records that carry <code>abstained</code>) and the unanswerable group
+<code>correct_abstention_rate</code> (the same over its own records). The oracle's entries carry no <code>abstained</code>, so
+its abstention rates are <code>null</code>. These are counts and rates only.</p>
+<p><strong>Records:</strong> the value-free details of WO 2.5a: <code>json: correct</code>, <code>json: not JSON</code>, <code>json: schema mismatch</code> or
+<code>json: a checked field differs</code>.</p>
+<p><strong>Tests</strong> (<code>tests/test_suite2_research.py</code>, plus the schema, generation and record-privacy tests):</p>
+<ul>
+<li>the counts, families, splits, category, budget and schema above; one user message; no tools, <code>response_format</code>
+  or URL;</li>
+<li>reading the passages alone resolves every answer and source, and the asked key appears in no passage of an
+  unanswerable task;</li>
+<li>no prompt matches a research-intent phrase;</li>
+<li>every gold reply passes the real scorer, and each failure above fails it;</li>
+<li>the <code>abstained</code> rule on the exact pair, reordered keys, list content, a fence, an extra key, a change of case,
+  plain text and malformed responses;</li>
+<li><strong>no network:</strong> all 60 tasks run through a test gateway and a loopback fake backend with
+  <code>socket.socket.connect</code> and <code>connect_ex</code> guarded. A guarded connection to any non-loopback address raises
+  before the real connect runs, and a negative control to 192.0.2.1 (a reserved documentation address) is refused
+  before any traffic. Only the gateway's and the fake's loopback ports are contacted; the fake receives all 60
+  requests; hosted tools are off;</li>
+<li><code>research_outcomes</code> with exact counts and rates from scripted replies; <code>abstained</code> on 422 and transport
+  failures; a resumed run over a checkpoint whose <code>abstained</code> is missing, a string, <code>null</code> or a number: no request
+  is sent, every record gets <code>false</code>, the checkpoint bytes are unchanged and the outcomes count every record;</li>
+<li>the record-privacy test with research tasks in every sweep: research records and checkpoint lines gain only
+  the boolean <code>abstained</code>, <code>research_outcomes</code> holds only numbers, and no passage, question, gold answer or reply
+  text reaches a record, checkpoint, report, rendered report or log;</li>
+<li>the validator refuses a missing or non-boolean <code>answerable</code> and a marker that contradicts the gold, and any
+  other scorer, a missing or extra check key, a non-string property, a missing required key and
+  <code>additionalProperties</code> other than false, including in corrupted copies of the real file written to a
+  temporary directory (the fixture itself is unchanged).</li>
+</ul>
+<p>The fake backend does not read the passages, so a simulated run's research scores measure nothing beyond routing.
+Real research accuracy and abstention are <strong>NOT RUN</strong>. <!-- claim: EV13 --></p>
+<h2 id="commands">Commands</h2>
+<p>Run from a checkout with the development extra installed (<code>pip install -e '.[dev]'</code>); none of these needs a
+model, a network or the GX10.</p>
+<pre tabindex="0"><code class="language-bash">python scripts/gen_suite2.py --check        # the six files match the generator; writes nothing
+pytest -rs tests/test_suite2_schema.py tests/test_suite2_generation.py tests/test_suite2_coding_with_tools.py \
+  tests/test_suite2_vision.py tests/test_suite2_long_context.py tests/test_suite2_research.py \
+  tests/test_suite2_baseline.py tests/test_eval_stats.py tests/test_eval_report.py tests/test_eval_record_privacy.py
+modelsaar eval --mode simulated --suite suite2 --limit 60
+modelsaar eval --mode simulated --suite suite2 --seed 7 --report-md /private/tmp/r1.md --report-html /private/tmp/r1.html
+</code></pre>
+<ul>
+<li>
+<p><code>--suite suite2</code> loads the six files in this order: <code>general_chat</code>, <code>strict_json</code>, <code>coding_with_tools</code>,
+  <code>vision</code>, <code>long_context</code>, <code>research</code>. <code>--limit N</code> keeps the first <code>N</code> tasks in that order, so <code>--limit 60</code> runs
+  only the 60 <code>general_chat</code> tasks (30 calib, 30 test). <code>--suite</code> is refused together with <code>--tasks</code>. The report's
+  conditions give each file's SHA-256, one SHA-256 over the six files and the SHA-256 of the tasks run.
+  <!-- claim: EV03 --></p>
+</li>
+<li>
+<p>Simulated mode uses fake loopback backends with scripted correctness: its scores check the harness and routing
+  mechanics, not model quality. Real per-stratum model accuracy is <strong>NOT RUN</strong>. <!-- claim: EV13 --></p>
+</li>
+<li><code>--mode live</code> against the GX10 or another real backend is <strong>NOT RUN</strong> for suite 2. It needs the user's decision
+  on a GX10 window. <!-- claim: EV12 --></li>
+</ul>
+<h2 id="phase-2-claims">Phase 2 claims</h2>
+<p>Each statement below is registered in <code>site/claims.json</code> (origin "WO 2.10 supplemental") with the tests that back
+it; fixture means those tests pass on fake loopback backends.</p>
+<ul>
+<li>The suite has six strata of 60 tasks each, 360 in all, 30 calib and 30 test per stratum, drawn from template
+  families that never appear in both splits; every file passes the schema validator. <!-- claim: EV01 --></li>
+<li><code>scripts/gen_suite2.py</code> regenerates every file byte for byte; <code>--check</code> writes nothing and names a file that is
+  missing or differs. <!-- claim: EV02 --></li>
+<li>
+<p><code>modelsaar eval --suite suite2</code> runs the six files in a fixed order, <code>--limit</code> keeps the first tasks in that
+  order, <code>--suite</code> with <code>--tasks</code> is refused, and the conditions carry the suite's file hashes.
+  <!-- claim: EV03 --></p>
+</li>
+<li>
+<p>The second turn of a tool follow-up task stays on the deployment that made the tool call (<code>failover_allowed</code>
+  false); a broken pin gives HTTP 422 and fails the task, and so does an answer from another deployment.
+  <!-- claim: EV04 --></p>
+</li>
+<li>
+<p>A task that needs tools, an image, a strict JSON schema or more context than any deployment offers gets HTTP 422
+  with blockers and is never sent; an <code>unknown</code> capability never qualifies. <!-- claim: EV05 --></p>
+</li>
+<li>Evaluation records, checkpoints, reports and log lines hold no task or answer text: outcome details come from a
+  fixed value-free vocabulary, and a canary in a prompt appears in none of them. <!-- claim: EV06 --></li>
+<li>Research has 48 answerable and 12 unanswerable tasks; a score needs both the answer and its source, abstention
+  counts only where nothing answers, all 60 run on loopback only, and <code>research_outcomes</code> keeps separate
+  denominators. <!-- claim: EV07 --></li>
+<li>
+<p>A <code>code_exec</code> task without an isolation backend is skipped, never run, and kept out of every denominator.
+  <!-- claim: EV08 --></p>
+</li>
+<li>
+<p>Statistics use a seeded percentile bootstrap (10,000 resamples, seed 7), a paired difference over the same tasks,
+  strata pooled with stated weights, and a Wilson interval for the violation rate; existing numbers are unchanged.
+  <!-- claim: EV09 --></p>
+</li>
+<li>
+<p>The strongest single-model baseline is chosen on the calib split only; a difference from <code>auto</code> is called only
+  when its 95% interval excludes 0; no routing weight is tuned on the test split; the simulated config SHA-256
+  identifies the fixture config, not any live deployment. <!-- claim: EV10 --></p>
+</li>
+<li><code>--report-md</code> and <code>--report-html</code> write a self-contained report of task ids and scores, name everything they
+  leave out, and gave byte-identical files for two same-seed simulated suite 2 runs (an observation for those
+  runs, not a guarantee for every run). <!-- claim: EV11 --></li>
+<li>A live comparison of <code>auto</code> against the baselines on real models is <strong>NOT RUN</strong>, pending the user's decision on
+  a GX10 window. <!-- claim: EV12 --></li>
+<li>Real model accuracy per stratum is <strong>NOT RUN</strong>: simulated scores measure routing mechanics only.
+  <!-- claim: EV13 -->
+</li>
+</ul>
+<h2 id="not-covered-here">Not covered here</h2>
+<ul>
+<li>Statistics are in <a href="/docs/evaluation/#statistics-wo-27">Evaluation</a> (WO 2.7): suite 2 strata appear per stratum
+  and pooled in the report's <code>statistics</code> block.</li>
+<li>The baseline comparison: <a href="/docs/evaluation/#strongest-single-model-baseline-wo-28">Evaluation</a> (WO 2.8).</li>
+<li>The Markdown and HTML report: <a href="/docs/evaluation/#reproducible-markdown-and-html-report-wo-29">Evaluation</a> (WO 2.9).</li>
+<li>Live runs against a real backend: <strong>NOT RUN</strong>. They need the GX10 or another real backend and the user's
+  decision. <!-- claim: EV12 --></li>
+</ul>
+<!-- claim: EV12 --></article>
+</main>
+<footer class="foot">
+  <div class="foot-grid">
+    <div>
+      <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
+      <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/f19027a6a9029e02264ed307024e69eeff2a23af">f19027a6a902</a> on 2026-12-10. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.3.0">v1.3.0</a> (commit 85aa6b1927e7), which the installer pins.</p>
+    </div>
+    <ul class="foot-links">
+      <li><a href="/get-started/">Get started</a></li>
+      <li><a href="/docs/">Documentation</a></li>
+      <li><a href="/benchmarks/">Benchmarks and evidence</a></li>
+      <li><a href="/privacy/">Privacy</a></li>
+      <li><a href="https://github.com/gopalasubramanium/modelsaar/issues">Report a problem</a></li>
+      <li><a href="/llms.txt">llms.txt</a></li>
+    </ul>
+  </div>
+</footer>
+<script src="/assets/site.js?v=f19027a6" defer></script>
+</body>
+</html>

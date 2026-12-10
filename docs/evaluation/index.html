@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=b5fa1907">
+<link rel="stylesheet" href="/assets/site.css?v=f19027a6">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Evaluation harness", "description": "How `modelsaar eval` compares automatic routing with fixed, rules, random and oracle policies.", "url": "https://modelsaar.com/docs/evaluation/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Evaluation harness", "item": "https://modelsaar.com/docs/evaluation/"}]}</script>
 </head>
 <body>
@@ -49,9 +49,11 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 </header>
 <main id="main" class="docs">
 <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Evaluation harness</li></ol></nav>
-<article class="doc"><header class="doc-head"><h1>Evaluation harness</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/b5fa1907f0c120ac56d28167aabbe4e9e439e42a/docs/evaluation.md"><code>docs/evaluation.md</code></a> at commit <code>b5fa1907f0c1</code>. The repository file is authoritative.</p></header><p><code>modelsaar eval</code> is an executable harness that compares <code>auto</code> against strong fixed policies on a
+<article class="doc"><header class="doc-head"><h1>Evaluation harness</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/f19027a6a9029e02264ed307024e69eeff2a23af/docs/evaluation.md"><code>docs/evaluation.md</code></a> at commit <code>f19027a6a902</code>. The repository file is authoritative.</p></header><p><code>modelsaar eval</code> is an executable harness that compares <code>auto</code> against strong fixed policies on a
 compact, inspectable task set with executable or exact scoring. It reports per-category results with
-95 % Wilson intervals, completion rate, capability violations, latency and routing overhead.</p>
+95 % Wilson intervals, completion rate, capability violations, latency and routing overhead. Since WO 2.7 the
+report also carries seeded bootstrap intervals per stratum and pooled, latency percentiles by a stated method and
+the capability-violation rate with its own interval (<a href="#statistics-wo-27">Statistics</a>). <!-- claim: EV09 --></p>
 <h2 id="task-set">Task set</h2>
 <p><code>src/modelsaar/evaluation/fixtures/tasks.jsonl</code>: 47 original synthetic tasks (Apache-2.0, no
 third-party data) across conversation, coding, agent/tools, math, extraction (strict schema),
@@ -86,8 +88,15 @@ No LLM judge is used. See <code>src/modelsaar/evaluation/fixtures/README.md</cod
 <li>Probe every local generative deployment (<code>streaming</code>, <code>tools</code>, <code>json_object</code>, <code>json_schema</code>,
    <code>vision</code>) so capability evidence is real, not declared.</li>
 <li>Sweep the calib split over every deployment → per-deployment quality/latency. This calibrates
-   the <strong>fixed-strong</strong> (best calib success) and <strong>fixed-fast</strong> (lowest calib p50) baselines and, with
-   <code>--save-measurements</code>, becomes routing evidence keyed by fingerprint.</li>
+   the <strong>fixed-strong</strong> (best calib success) and <strong>fixed-fast</strong> (lowest calib p50) baselines and the
+   <strong>strongest single model</strong> (WO 2.8; <a href="#strongest-single-model-baseline-wo-28">below</a>) and, with
+   <code>--save-measurements</code>, becomes routing evidence keyed by fingerprint.
+   A simulated run (<code>--simulated</code>) saves fixture latencies as that evidence instead of the measured p50/p95:
+   its fake backends answer in a few milliseconds, so the measured figure is scheduler noise, and on a
+   busy machine it changed close routes between two runs with the same seed. The fixture is derived from
+   each fake model's scripted per-token delay (<code>simulated_evidence_latency_ms</code>) and is recorded in the
+   report's <code>conditions</code>. The report's calibration latencies and the fixed-fast pick stay measured; a
+   live run is unchanged.</li>
 <li>Sweep the test split over every deployment → per-deployment results and the <strong>oracle</strong> (a task
    counts as solvable if any deployment solved it; an offline upper bound, unavailable at runtime).</li>
 <li>Run <strong>auto</strong> live through the gateway on the test split (routing overhead measured per request
@@ -136,8 +145,53 @@ modelsaar eval --mode live --probe --save-measurements --out eval-$(date +%F).js
 admission cannot coordinate with another instance using the same backends, the run refuses to start
 while a gateway listens on the configured port unless you pass <code>--allow-concurrent</code>. Long runs are
 resumable: <code>--checkpoint PATH</code> (default <code>&lt;out&gt;.records.jsonl</code> with <code>--out</code>) appends one sanitised
-record per request (ids, status, latency, scorer detail — never prompts), and <code>--resume</code> skips
-recorded tasks whose deployment fingerprint is unchanged. The report records exact deployments
+record per request (ids, status, latency, and a value-free outcome detail — never prompts), and <code>--resume</code>
+skips recorded tasks whose deployment fingerprint is unchanged.</p>
+<p><strong>Record details are value-free</strong> (WO 2.5a). The scorers' own details can quote the expected value, the
+answer's number, JSON field values, captured program output, stderr and runner errors, so the harness records
+only an outcome from a fixed vocabulary, on every path (single requests, both turns of a two-turn task,
+records reused by <code>--resume</code>, the report's records and oracle, <code>skip_reasons</code>, the printed report): <!-- claim: EV06 --></p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>scorer</th>
+<th>recorded detail</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>contains</code>, <code>contains_any</code>, <code>number</code></td>
+<td><code>answer: correct</code> or <code>answer: incorrect</code></td>
+</tr>
+<tr>
+<td><code>json_schema</code></td>
+<td><code>json: correct</code>, <code>json: not JSON</code>, <code>json: schema mismatch</code> or <code>json: a checked field differs</code></td>
+</tr>
+<tr>
+<td><code>tool_call</code></td>
+<td><code>tool call &lt;name&gt;: valid</code>, or a fixed reason such as <code>arguments lack the expected content</code></td>
+</tr>
+<tr>
+<td><code>code_exec</code></td>
+<td><code>[&lt;sandbox&gt;] passed</code>, or <code>[&lt;sandbox&gt;] failed:</code> with <code>exit code N</code>, <code>no result record</code>, <code>output differs</code> or <code>runner reported a failure</code>; a skipped task keeps its sandbox reason</td>
+</tr>
+<tr>
+<td><code>nonempty</code></td>
+<td><code>nonempty</code> or <code>empty</code></td>
+</tr>
+<tr>
+<td>two-turn tool task (suite 2, WO 2.3)</td>
+<td><code>turn 1: tool call &lt;name&gt;: &lt;reason&gt;</code>, then, when turn 2 was answered by the same deployment, <code>; turn 2: final answer: correct</code> or <code>; turn 2: final answer: incorrect</code> (the final turn's <code>contains</code>, <code>contains_any</code> or <code>number</code> detail is never kept)</td>
+</tr>
+</tbody>
+</table>
+<p>A non-200 answer is recorded as <code>HTTP &lt;status&gt;: &lt;code&gt;: &lt;message&gt;</code> with the gateway's own message; for
+<code>upstream_*</code> codes, whose message is the backend's relayed error text, the message is replaced by
+<code>upstream message withheld</code>. Scores, success rates, denominators and <code>SCORER_VERSION</code> are unchanged. A
+checkpoint file written before WO 2.5a is not rewritten: its lines keep their raw details, and only the
+records a resumed run reuses are mapped. The published runs under <code>docs/live-runs/</code> predate WO 2.5a and stay
+unchanged (Phase 2 keeps published reports as they are): their record details include expected values,
+answer numbers, tool arguments and program error text, but no prompts. The report records exact deployments
 (model, parameter size, quantization, runtime, context, fingerprint, endpoint), the conditions
 (<code>max_tokens</code>, temperature, seed, scorer version, git commit, sandbox backend, dataset revision),
 date, sample counts and every request's outcome. <code>scripts/live_verify.sh</code> wraps probes, wire-level
@@ -185,7 +239,8 @@ rerun — when it happens — will be reported as a separate run with its own sc
 32/32 vs 31/32 and recorded 0 vs 1 capability violations; reported end-to-end p95 7.958 s vs 4.760 s;
 routing overhead p95 0.98 ms (a separate quantity). The <code>long-01</code> difference occurred on the same
 model and its cause has not been isolated; the live classifier was disabled. Full manifest, exact
-comparison and the 173 sanitised records: <code>live-runs/2026-10-11-gx10-hardening/MANIFEST.md</code> (the
+comparison and the 173 sanitised records (written before WO 2.5a; see above for what their details hold):
+<code>live-runs/2026-10-11-gx10-hardening/MANIFEST.md</code> (the
 aggregates reproduce from the records with <code>scripts/eval_aggregate.py</code>; the run has
 <code>resumed_records = 0</code>). This is the result the website quotes.</p>
 <h3 id="historical-simulated-configuration-2026-10-11-source-c26ee44-before-scorer-versioning">Historical: simulated configuration (2026-10-11, source <code>c26ee44</code> — before scorer versioning)</h3>
@@ -329,6 +384,266 @@ of the 2026-10-11 review (F01–F18). 3-deployment subset:</p>
 <p>In that run <code>auto</code> did not match the best fixed model (it mostly chose that model); its measurable
 gains were coverage (no capability violations, 100 % completion) at the price of p95 latency when a
 thinking model was selected. Context and the defects it exposed: <a href="/docs/verification-report/">verification-report.md</a>.</p>
+<h2 id="statistics-wo-27">Statistics (WO 2.7)</h2>
+<p><code>src/modelsaar/evaluation/stats.py</code> uses the Python standard library only. Its functions:</p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>function</th>
+<th>what it returns</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>bootstrap_ci(values, *, resamples=10000, seed=7, confidence=0.95)</code></td>
+<td>the mean and a percentile bootstrap interval</td>
+</tr>
+<tr>
+<td><code>paired_bootstrap_diff(arm, baseline, *, resamples=10000, seed=7, confidence=0.95)</code></td>
+<td>the mean of <code>arm[t] - baseline[t]</code> over the same task ids, with a paired bootstrap interval; different task sets are refused</td>
+</tr>
+<tr>
+<td><code>stratified_bootstrap(strata, *, weights=None, resamples=10000, seed=7, confidence=0.95)</code></td>
+<td>the weighted pooled mean, the stated weights and a stratified bootstrap interval</td>
+</tr>
+<tr>
+<td><code>percentile(values, q, method="linear")</code>, <code>latency_percentiles(latencies_ms, method="linear")</code></td>
+<td>percentiles by a named method</td>
+</tr>
+<tr>
+<td><code>wilson_interval(k, n, z=1.96)</code>, <code>violation_rate(violations, n)</code></td>
+<td>the violation rate with a Wilson score interval</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Methods:</strong></p>
+<ul>
+<li><strong>Percentile bootstrap:</strong> each of the 10,000 resamples draws <code>n</code> values with replacement from
+  <code>random.Random(seed)</code> and takes the mean. The interval is the 2.5th and 97.5th percentiles (<code>linear</code>) of those
+  means. The same values, seed and resample count give the same interval. An all-success or all-failure sample
+  gives a zero-width interval at the point. <!-- claim: EV09 --></li>
+<li><strong>Paired difference:</strong> each resample draws task ids, and both arms' outcomes for each drawn task. Identical arms
+  give a difference of 0 with the interval <code>[0, 0]</code>. <!-- claim: EV09 --></li>
+<li><strong>Stratified pooling:</strong> each resample redraws every stratum from its own outcomes, keeping its size. By default
+  a stratum's weight is its share of the scored tasks, so the pooled success equals the overall success. <!-- claim: EV09 --></li>
+<li><strong>Percentiles:</strong> <code>linear</code> is Hyndman and Fan type 7 (the R and NumPy default); its median equals
+  <code>statistics.median</code>. <code>nearest_rank</code> returns the <code>ceil(q/100 * n)</code>-th smallest value.</li>
+<li><strong>Violation rate:</strong> a Wilson score interval (<code>z</code> 1.96) over all recorded requests. With no violation observed,
+  a percentile bootstrap would give <code>[0, 0]</code>; the Wilson interval keeps an upper bound above 0. <!-- claim: EV09 --></li>
+<li>An empty input gives no estimate (<code>null</code>).</li>
+</ul>
+<p><strong>In the report:</strong> <code>evaluate</code> adds <code>statistics</code>:</p>
+<ul>
+<li><code>method</code>: the resample count, the run's seed, the confidence, and each method above.</li>
+<li><code>policies</code>: per policy,</li>
+<li><code>per_stratum</code>: for each stratum of the test split, the scored count, the skipped count, the success and its
+    bootstrap interval. <code>tasks.jsonl</code> tasks have no stratum and appear as <code>legacy</code>.</li>
+<li><code>pooled</code>: the weighting rule, the weight of each stratum, any stratum with no scored task, the scored count,
+    the pooled success and its stratified bootstrap interval.</li>
+<li><code>latency_ms</code>: <code>n</code>, <code>p50</code> and <code>p95</code> (<code>linear</code>) over HTTP 200 latencies.</li>
+<li><code>capability_violations</code>: the count, <code>n</code>, the rate and its Wilson interval.</li>
+</ul>
+<p>The rendered report adds one table with these figures and the stratum weights. The block holds numbers and
+stratum names only.</p>
+<p><strong>Unchanged:</strong> <code>_wilson</code>, <code>summarize</code>, and every existing number in <code>results</code>, <code>per_deployment_test</code>, <code>calibration</code>,
+<code>routing</code> and <code>research_outcomes</code>, including the Wilson <code>ci95</code>, <code>p50_ms</code> and <code>p95_ms</code>. The existing <code>p95_ms</code>
+takes the value at index <code>max(0, int(0.95 * n) - 1)</code> of the sorted latencies, which matches neither method above
+(for <code>n</code> = 2 it is the smaller value). The new <code>latency_ms.p95</code> is the stated <code>linear</code> value, so the two can
+differ. The two <code>p50</code> figures agree. <!-- claim: EV09 --></p>
+<p><strong>Paired comparison:</strong> <code>paired_bootstrap_diff</code> is used by the baseline comparison (WO 2.8, below).</p>
+<p><strong>Run-to-run variation (existing behaviour):</strong> the fixed-fast baseline is the deployment with the lowest measured
+calibration p50, and fixed-strong breaks success ties on it. Two runs can therefore pick different deployments,
+and with them different fixed-fast and rules results. A test compares two simulated runs on every
+statistic except measured latency: oracle, auto and random always; fixed-strong, fixed-fast and rules when both
+runs made the same picks.</p>
+<p><strong>Tests</strong> (<code>tests/test_eval_stats.py</code>):</p>
+<ul>
+<li>standard-library imports only;</li>
+<li>all-success and all-failure intervals collapse; a Bernoulli(0.7) sample of 400 and the uniform 1..100 contain
+  their true means at seed 7; determinism under a seed;</li>
+<li>the paired difference is 0 for identical arms, keeps task pairs, and refuses different task sets;</li>
+<li>percentile edge cases for n = 1, 2 and 20 under both methods;</li>
+<li>stratified weights and pooling; the Wilson interval for violations, equal to the harness's <code>_wilson</code>;</li>
+<li>the report block next to the unchanged numbers; recomputation from the records; no prompt text or task id.</li>
+</ul>
+<p>Real-model statistics are <strong>NOT RUN</strong>. <!-- claim: EV13 --></p>
+<h2 id="strongest-single-model-baseline-wo-28">Strongest single-model baseline (WO 2.8)</h2>
+<p><strong>Selection, on the calib split only.</strong> <code>strongest_single</code> ranks every selected deployment by its pooled
+calibration success: strata are weighted by their share of scored tasks, which equals scored successes over
+scored tasks. Successes are compared as exact fractions. Ties are broken by lower calibration p95 latency (the
+<code>linear</code> method), then by deployment id. A deployment with no scored calibration task ranks last. The test split
+is never read. The report gives each candidate's scored count, successes, pooled success and p95 under
+<code>calibration.strongest_single</code>, and adds the policy <strong>strongest single model (calibrated)</strong> to <code>results</code> and
+<code>statistics</code>. It reuses the test-sweep records of the chosen deployment, so no extra request is sent. <!-- claim: EV10 --></p>
+<p>The existing <strong>fixed-strong</strong> rule is unchanged: best calibration success with ties broken by lower p50. It and the
+strongest single model usually pick the same deployment. <strong>Fixed-fast</strong> stays as the second baseline.</p>
+<p><strong>Comparison, on the test split.</strong> <code>baseline_comparison.comparisons</code> holds <code>auto vs strongest single model</code> and
+<code>auto vs fixed-fast</code>. Each covers the tasks scored in both arms (1/0 outcomes); tasks skipped or missing in either
+arm are counted as <code>excluded</code>.</p>
+<ul>
+<li><strong>Per stratum:</strong> the paired bootstrap difference (<code>auto</code> minus baseline) with its 95% interval.</li>
+<li><strong>Pooled:</strong> a stratified bootstrap of the per-task differences, strata weighted by their share of paired tasks,
+  with the weights stated.</li>
+</ul>
+<p>Each figure carries a label, decided on the shown interval (rounded to 3 places):</p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>label</th>
+<th>when</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>auto higher (CI excludes 0)</code></td>
+<td>the lower bound is above 0</td>
+</tr>
+<tr>
+<td><code>baseline higher (CI excludes 0)</code></td>
+<td>the upper bound is below 0</td>
+</tr>
+<tr>
+<td><code>not established (CI includes 0)</code></td>
+<td>the interval includes 0</td>
+</tr>
+<tr>
+<td><code>not established (no paired scored tasks)</code></td>
+<td>nothing to compare</td>
+</tr>
+</tbody>
+</table>
+<p>No other wording claims a difference. <!-- claim: EV10 --></p>
+<p><strong>No tuning on the test split.</strong> <code>baseline_comparison.tuning</code> records:</p>
+<ul>
+<li><code>routing_weights_tuned_on_test: false</code>. The evaluator changes no routing weight, the baselines are chosen on the
+  calib split, and the test split is only scored. Measurement evidence, when saved (<code>calibration_evidence_saved</code>),
+  comes from the calib split before the test split runs. <!-- claim: EV10 --></li>
+<li>The routing config hash at the start, just before the test sweep and just after the last test request, and
+  whether it stayed the same during the test split.</li>
+<li><code>config_identity</code> and <code>config_hash_method</code>, which say what the hash identifies:</li>
+<li><strong>Simulated runs</strong> (<code>run_simulated</code>): the gateway config is built in memory. Its <code>config_hash</code>, and so
+    <code>/admin/status</code>, decision records and <code>conditions.routing_config_hash</code>, is <code>simulated_config_sha256</code>: the full
+    SHA-256 of canonical JSON holding the effective config (without <code>config_path</code> and <code>config_hash</code>, with the free
+    server port and the fake backend's loopback URL replaced by fixed placeholders) and every fake model's
+    specification. The same inputs give the same hash in every run, and a change to the config or a fake model
+    changes it. <strong>A simulation hash identifies the fixture and effective simulated config only, not any live
+    deployment or GX10 state.</strong> Before WO 2.8 the simulated config carried the fixed label <code>eval-sim</code>, which was not
+    a hash. A simulated checkpoint written with that label is therefore re-run rather than resumed. <!-- claim: EV10 --></li>
+<li><strong>Live runs:</strong> the existing identity of the gateway config file: the first 16 hex characters of the SHA-256 of
+    its text (<code>load_config</code>). Live runs are <strong>NOT RUN</strong> in this work order. <!-- claim: EV12 --></li>
+</ul>
+<p><strong>Simulated evidence</strong> (<code>run_simulated</code>, legacy tasks without <code>coding</code> plus 3 calib and 4 test tasks each of
+<code>general_chat</code>, <code>strict_json</code> and <code>research</code>, seed 5; one run). Simulated scores measure routing mechanics, not
+model quality.</p>
+<pre tabindex="0"><code class="language-text">strongest single model (chosen on calib): sim/sim-large:27b; second baseline fixed-fast: sim/sim-large:27b
+  sim/sim-small:1b: success 0.227 over 22, p95 2.3 ms, sim/sim-code:7b: success 0.227 over 22, p95 2.3 ms, sim/sim-large:27b: success 0.455 over 22, p95 2.4 ms
+auto vs strongest single model: pooled difference 0.128 [-0.026, 0.282] over 39 paired task(s): not established (CI includes 0)
+  general_chat: 0.0 [0.0, 0.0] over 4: not established (CI includes 0)
+  legacy: 0.185 [-0.037, 0.407] over 27: not established (CI includes 0)
+  research: 0.0 [0.0, 0.0] over 4: not established (CI includes 0)
+  strict_json: 0.0 [0.0, 0.0] over 4: not established (CI includes 0)
+auto vs fixed-fast: pooled difference 0.128 [-0.026, 0.282] over 39 paired task(s): not established (CI includes 0)
+  general_chat: 0.0 [0.0, 0.0] over 4: not established (CI includes 0)
+  legacy: 0.185 [-0.037, 0.407] over 27: not established (CI includes 0)
+  research: 0.0 [0.0, 0.0] over 4: not established (CI includes 0)
+  strict_json: 0.0 [0.0, 0.0] over 4: not established (CI includes 0)
+routing weights tuned on test: no; routing config hash before/after test: 6a2f15d4203a1e5827613df9d8a1064b79478a11082b4657ba164e7b4c7e2e9a / 6a2f15d4203a1e5827613df9d8a1064b79478a11082b4657ba164e7b4c7e2e9a
+
+simulated_config_sha256: 6a2f15d4203a1e5827613df9d8a1064b79478a11082b4657ba164e7b4c7e2e9a
+</code></pre>
+<p><strong>Tests</strong> (<code>tests/test_suite2_baseline.py</code>; <code>pytest -rs -k "suite2 and baseline"</code>):</p>
+<ul>
+<li>the selection rule: highest success, the p95 tie-break (including 2/3 against 4/6), the id tie-break, skipped
+  tasks, and a deployment with nothing scored;</li>
+<li>the labels at and around 0;</li>
+<li>the per-stratum and pooled paired comparison with excluded tasks;</li>
+<li><code>evaluate</code> on a mocked gateway:</li>
+<li>calibration favours one deployment and the test split the other, and the calibration choice stays the
+    baseline;</li>
+<li><code>auto</code> higher with the interval excluding 0, or equal and "not established";</li>
+<li>a config change during the test split is caught;</li>
+<li>simulated mode: the selection equals a recomputation from the calibration records; the comparisons are present
+  per stratum, each label matches its interval, and at least one is "not established"; the deterministic config
+  SHA-256 is the routing hash before and after the test split and is the same across runs; the hash covers the
+  config and fake models but not ports or paths.</li>
+</ul>
+<h2 id="reproducible-markdown-and-html-report-wo-29">Reproducible Markdown and HTML report (WO 2.9)</h2>
+<pre tabindex="0"><code>modelsaar eval --mode simulated --suite suite2 --seed 7 --report-md /private/tmp/r1.md --report-html /private/tmp/r1.html
+</code></pre>
+<ul>
+<li><code>--suite suite2</code> runs all six suite 2 files in this order: general_chat, strict_json, coding_with_tools, vision,
+  long_context, research (360 tasks). It cannot be combined with <code>--tasks</code>. The conditions record <code>tasks_suite</code>,
+  each file's SHA-256 (<code>tasks_files_sha256</code>), one SHA-256 over the six files' bytes in that order
+  (<code>tasks_file_sha256</code>, with its method) and the SHA-256 of the tasks actually run (<code>tasks_run_sha256</code>). <!-- claim: EV03 --></li>
+<li><code>--report-md PATH</code> and <code>--report-html PATH</code> write the report in addition to the unchanged text report (and the
+  JSON report with <code>--out</code>). Nothing is published; the files are written only where you point them. <!-- claim: EV11 --></li>
+</ul>
+<p><strong>What is deterministic, and what is only observed.</strong> The renderers are deterministic: they are pure functions of a
+fixed projection of the JSON report (no clock, no randomness), so the same projection gives the same bytes. Whether
+two runs give the same projection is not enforced. The projection leaves out every value known to vary between runs
+or machines, and the report's last section, "Excluded from this report", names each one and why: <!-- claim: EV11 --></p>
+<ul>
+<li><strong>fixed-fast</strong> is the deployment with the lowest measured calibration p50, so it can differ between runs
+  (observed: <code>sim/sim-small:1b</code> in one same-seed suite 2 run, <code>sim/sim-code:7b</code> in others). <strong>rules</strong> sends some
+  categories to fixed-fast. Both are left out of every table, with the <code>auto vs fixed-fast</code> comparison.</li>
+<li><strong>fixed-strong</strong> (p50 tie-break) and <strong>the strongest single model</strong> (p95 tie-break) are shown only when the top
+  calibration success is held by one deployment; on a tie a measured latency decides them and they are left out.</li>
+<li><strong>Wall-clock values:</strong> <code>generated_at</code>, p50/p95 latency and routing overhead.</li>
+<li><strong>Machine-specific values:</strong> the checkpoint and task-file paths (the files are identified by their SHA-256), and
+  the deployment fingerprints, which hash the serving endpoint. In simulated mode that endpoint is a loopback port
+  chosen per run; <code>simulated_config_sha256</code> identifies the config with that port normalised.</li>
+</ul>
+<p>All of these stay in the JSON report (<code>--out</code>); the excluded policies and the latency figures also stay in the text
+report. The evaluator's semantics are unchanged: fixed-fast is still chosen by measured latency, and no timing is
+fixed or faked.</p>
+<p><strong>auto</strong> is included, with a caveat. Its ranking includes a latency cost from the measured calibration p50 (a
+quality-weighted score), so run timing could still change auto's choices. Nothing forces them. In a sample of seven
+same-seed (seed 7) simulated suite 2 runs measured for this work order, auto's per-task deployments, outcomes and
+statuses were identical, as were the test and calib sweeps, the task-label accuracy and the routing mistakes. That
+is a sample, not a guarantee: there is no universal fixed-seed byte-identity guarantee. The report states the caveat
+in its Routing section. The exact CLI pair below was byte-identical, and the strict two-run equality test passed on
+the final tree; either would fail if a run's timing changed auto. <!-- claim: EV11 --></p>
+<p><strong>Content: task ids and scores only.</strong> Per-task scores are <code>1</code>, <code>0</code> or <code>skipped</code>, by task id and stratum, for auto,
+the strongest single model and fixed-strong (when shown). The renderers read only outcome fields from the records:
+no prompt, completion, expected value, scorer detail or error text. The HTML is one document with an inline style
+sheet; it has no script, external asset or link. <!-- claim: EV11 --></p>
+<p><strong>Evidence (simulated, seed 7, source <code>feat/phase-2-eval</code> with this change, uncommitted at the time).</strong> The exact
+command above, run twice into <code>/private/tmp/r1.*</code> and <code>/private/tmp/r2.*</code> (<code>shasum -a 256</code>):</p>
+<pre tabindex="0"><code>75990f0abd15ea3ae73669653a3816e9bc7ffbbadcaa455a8e7c51ec7c29635c  /private/tmp/r1.md
+75990f0abd15ea3ae73669653a3816e9bc7ffbbadcaa455a8e7c51ec7c29635c  /private/tmp/r2.md
+dc59d826d4d80df5c07d47079518b59a7adb66d359374baf7641528863dfcedd  /private/tmp/r1.html
+dc59d826d4d80df5c07d47079518b59a7adb66d359374baf7641528863dfcedd  /private/tmp/r2.html
+</code></pre>
+<p>These hashes hold for this tree only: the report states <code>git_commit</code>, so the same command on another commit gives
+other bytes. The first version of the report listed deployment fingerprints and the two runs differed in exactly
+those three lines; that is why they are excluded. Excerpt (Results, test split):</p>
+<pre tabindex="0"><code>| policy | success | 95% CI | scored | skipped | completion | violations |
+|---|---|---|---|---|---|---|
+| auto (live routing) | 0.059 | [0.032, 0.105] | 170 | 10 | 0.956 | 8 |
+| strongest single model (calibrated) | 0.059 | [0.032, 0.105] | 170 | 10 | 0.767 | 42 |
+| fixed-strong (calibrated) | 0.059 | [0.032, 0.105] | 170 | 10 | 0.767 | 42 |
+| random (diagnostic) | 0.018 | [0.006, 0.051] | 170 | 10 | 0.811 | 34 |
+| oracle (offline upper bound, not available at runtime) | 0.059 | [0.032, 0.105] | 170 | 10 | 1.000 | 0 |
+</code></pre>
+<p>Simulated: fake backends with scripted correctness. These numbers check the harness and routing mechanics, not
+model quality. The 10 skipped tasks are suite 2 <code>code_exec</code> tasks, skipped because no sandbox backend exists on this
+host. A live suite 2 run (GX10) is NOT RUN. <!-- claim: EV12 --> <!-- claim: EV08 --></p>
+<p><strong>Tests</strong> (<code>tests/test_eval_report.py</code>, 8 tests; the eighth, on <code>--limit</code>, was added in WO 2.10):</p>
+<ul>
+<li>two real same-seed suite 2 runs through <code>run_eval_cli</code> give equal Markdown and HTML SHA-256s; the body holds every
+  suite file hash, the combined and run hashes, the simulated config hash and a score row for every test task, and
+  no timestamp;</li>
+<li>the exclusions are named in the body and absent from every table above them;</li>
+<li>the HTML has no script, <code>http:</code>/<code>https:</code>, <code>src=</code>, <code>href=</code>, <code>url(</code>, <code>@import</code>, <code>&lt;link</code>, <code>&lt;iframe</code>, <code>&lt;img</code> or
+  inline event handler;</li>
+<li>a unique canary planted in a calib and a test task prompt is absent from the Markdown, the HTML, the JSON report,
+  the checkpoint records and the printed output;</li>
+<li>the exclusion rule on a calibration tie; the renderers ignore record and condition text; <code>--suite</code> with <code>--tasks</code>
+  is refused;</li>
+<li><code>--limit N</code> with <code>--suite suite2</code> keeps the first <code>N</code> tasks in suite file order (WO 2.10).</li>
+</ul>
+<p>Generated files go to a fresh directory under <code>/private/tmp</code> (the platform temp directory where that does not
+exist) and are removed afterwards.</p>
 <h2 id="reporting-rules">Reporting rules</h2>
 <ul>
 <li>Report per-category results with uncertainty; never a single universal "% better".</li>
@@ -386,7 +701,7 @@ a real judge model.</p></article>
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/b5fa1907f0c120ac56d28167aabbe4e9e439e42a">b5fa1907f0c1</a> on 2026-12-06. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.2.0">v1.2.0</a> (commit 2dc41e7eb946), which the installer pins.</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/f19027a6a9029e02264ed307024e69eeff2a23af">f19027a6a902</a> on 2026-12-10. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.3.0">v1.3.0</a> (commit 85aa6b1927e7), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -398,6 +713,6 @@ a real judge model.</p></article>
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=b5fa1907" defer></script>
+<script src="/assets/site.js?v=f19027a6" defer></script>
 </body>
 </html>

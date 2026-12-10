@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=b5fa1907">
+<link rel="stylesheet" href="/assets/site.css?v=f19027a6">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Release process and readiness", "description": "How releases are built, published, verified and rolled back.", "url": "https://modelsaar.com/docs/release/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Release process and readiness", "item": "https://modelsaar.com/docs/release/"}]}</script>
 </head>
 <body>
@@ -49,7 +49,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 </header>
 <main id="main" class="docs">
 <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Release process and readiness</li></ol></nav>
-<article class="doc"><header class="doc-head"><h1>Release process and readiness</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/b5fa1907f0c120ac56d28167aabbe4e9e439e42a/docs/release.md"><code>docs/release.md</code></a> at commit <code>b5fa1907f0c1</code>. The repository file is authoritative.</p></header><p>Version 0.2.0 was released and deployed to the production GX10 on 2026-12-05. The <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0">release notes</a>, <a href="/docs/installation/">install guide</a> and <a href="/docs/roadmap-matrix/">acceptance matrix</a> record the published artifacts and live checks. The October readiness table below is historical.</p>
+<article class="doc"><header class="doc-head"><h1>Release process and readiness</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/f19027a6a9029e02264ed307024e69eeff2a23af/docs/release.md"><code>docs/release.md</code></a> at commit <code>f19027a6a902</code>. The repository file is authoritative.</p></header><p>Version 0.2.0 was released and deployed to the production GX10 on 2026-12-05. The <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v0.2.0">release notes</a>, <a href="/docs/installation/">install guide</a> and <a href="/docs/roadmap-matrix/">acceptance matrix</a> record the published artifacts and live checks. The October readiness table below is historical.</p>
 <ol>
 <li><code>python -m pytest</code> green locally; CI (<code>ci.yml</code>) green on <code>main</code> (lint, tests on 3.10/3.12/3.13,
    pip-audit of runtime dependencies, gitleaks secret scan, local Docker image build + smoke).</li>
@@ -63,14 +63,31 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
      <code>gopalasubramanium/modelsaar</code>, workflow <code>release.yml</code>, environment <code>pypi</code>; create the <code>pypi</code>
      environment in the GitHub repository settings (optionally with required reviewers). Do a dry run
      against TestPyPI first if desired (same workflow with the TestPyPI repository URL).
-   * GHCR: nothing to configure; <code>release.yml</code> pushes <code>ghcr.io/gopalasubramanium/modelsaar:&lt;tag&gt;</code>
-     with the workflow's <code>GITHUB_TOKEN</code> (<code>packages: write</code>). Make the package public in the GitHub
+   * GHCR: only when the repository variable <code>PUBLISH_CONTAINER_IMAGE</code> is <code>true</code> (unset since 1.3.0) does
+     <code>release.yml</code> push <code>ghcr.io/gopalasubramanium/modelsaar:&lt;tag&gt;</code>, with the workflow's <code>GITHUB_TOKEN</code> (<code>packages: write</code>). Make the package public in the GitHub
      package settings after the first push.</li>
-<li><code>git tag vX.Y.Z &amp;&amp; git push origin vX.Y.Z</code> → <code>release.yml</code> builds, tests, publishes to PyPI and GHCR.</li>
+<li><code>git tag vX.Y.Z &amp;&amp; git push origin vX.Y.Z</code> → <code>release.yml</code> builds, tests, publishes to PyPI and drafts the
+   GitHub release. Since 1.3.0 the container jobs (<code>image</code>, <code>image-manifest</code>) run only when the repository
+   variable <code>PUBLISH_CONTAINER_IMAGE</code> is <code>true</code>; it is unset, so 1.3.0 published no image and <code>v1.2.0</code> is the
+   latest one on GHCR.</li>
 <li>Update <code>docs/installation.md</code> to mention <code>pip install modelsaar</code> and the image once they exist.</li>
 </ol>
 <p>Publishing to PyPI/GHCR and creating the public repository are owner decisions; the repository was
 made public on 2026-10-11 with the owner's authorization.</p>
+<h2 id="packaging-templates-maintainer-steps-unpublished">Packaging templates (maintainer steps, unpublished)</h2>
+<p>Homebrew and winget are not supported ways to install ModelSaar. For a stable release, a maintainer can render
+the unpublished templates; nothing in the release workflow does it. <!-- claim: T05 --> <!-- claim: T07 --></p>
+<ul>
+<li>Homebrew: <code>scripts/render_homebrew.py --version X.Y.Z --sdist-sha256 &lt;hex&gt; --resources resources.json</code>
+  renders <code>packaging/homebrew/modelsaar.rb.template</code> (<code>packaging/homebrew/README.md</code>). The renderer is tested
+  with fixture values. <!-- claim: T05 --></li>
+<li><code>brew audit</code>, <code>brew install --build-from-source</code> and <code>brew test</code> against a rendered formula, and any tap:
+  NOT RUN. <!-- claim: T06 --></li>
+<li>winget: <code>scripts/render_winget.py</code> renders the three manifests in <code>packaging/winget/</code> (schema 1.6.0;
+  <code>packaging/winget/README.md</code>). The renderer is tested with fixture values. <!-- claim: T07 --></li>
+<li><code>winget validate</code>, <code>winget install</code> and a <code>winget-pkgs</code> submission: NOT RUN. They need a Windows installer
+  (MSI, MSIX or portable EXE), which ModelSaar does not produce. <!-- claim: T08 --></li>
+</ul>
 <h2 id="github-only-pre-releases-vxyz-rcn">GitHub-only pre-releases (<code>vX.Y.Z-rc.N</code>)</h2>
 <p>A release candidate is a <strong>GitHub prerelease</strong> and nothing else: a tag of the form <code>vX.Y.Z-rc.N</code> on a
 commit of <code>main</code> whose CI is green, plus a GitHub release marked <em>pre-release</em> whose notes say what is
@@ -139,7 +156,7 @@ ever moved, and a failed publication is followed by a new patch version, not by 
 </tr>
 <tr>
 <td>5</td>
-<td>GitHub release for <code>v0.2.0</code> from <code>docs/releases/v0.2.0.md</code>, with the built <code>dist/</code> attached and the publication results stated as they actually are</td>
+<td>GitHub release for <code>v0.2.0</code> from <code>docs/releases/v0.2.0.md</code>, with the built <code>dist/</code> attached and the publication results stated as they actually are. For later stable tags, the <code>github-release</code> job in <code>release.yml</code> creates this release automatically after <code>build</code>, as a <strong>draft</strong>: the built <code>dist/</code> files plus <code>SHA256SUMS</code> (<code>sha256sum -c SHA256SUMS</code> checks them from a directory holding <code>dist/</code>), titled <code>ModelSaar X.Y.Z</code>, with the notes from <code>docs/releases/&lt;tag&gt;.md</code>. A person reviews the draft and publishes it; relative links in the notes do not resolve in a release body and need fixing during that review. A release that already exists for the tag, made by hand for instance, makes the job fail, and nothing is overwritten. The job has not been run (NOT RUN). <!-- claim: T09 --> <!-- claim: T10 --></td>
 <td>GitHub release</td>
 <td><code>pip download modelsaar==0.2.0</code> hash equals the workflow's <code>sha256sum</code>; <code>docker buildx imagetools inspect</code> lists both architectures</td>
 </tr>
@@ -241,7 +258,7 @@ pin the tagged commit. The GX10 and the owner's service are not part of the rele
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/b5fa1907f0c120ac56d28167aabbe4e9e439e42a">b5fa1907f0c1</a> on 2026-12-06. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.2.0">v1.2.0</a> (commit 2dc41e7eb946), which the installer pins.</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/f19027a6a9029e02264ed307024e69eeff2a23af">f19027a6a902</a> on 2026-12-10. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.3.0">v1.3.0</a> (commit 85aa6b1927e7), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -253,6 +270,6 @@ pin the tagged commit. The GX10 and the owner's service are not part of the rele
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=b5fa1907" defer></script>
+<script src="/assets/site.js?v=f19027a6" defer></script>
 </body>
 </html>

@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=b5fa1907">
+<link rel="stylesheet" href="/assets/site.css?v=f19027a6">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Privacy and security of the gateway", "description": "Defaults and guarantees of the gateway: binding, keys, locality, payload handling, logging, code execution.", "url": "https://modelsaar.com/docs/privacy/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Privacy and security of the gateway", "item": "https://modelsaar.com/docs/privacy/"}]}</script>
 </head>
 <body>
@@ -49,7 +49,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 </header>
 <main id="main" class="docs">
 <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Privacy and security of the gateway</li></ol></nav>
-<article class="doc"><header class="doc-head"><h1>Privacy and security of the gateway</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/b5fa1907f0c120ac56d28167aabbe4e9e439e42a/docs/privacy.md"><code>docs/privacy.md</code></a> at commit <code>b5fa1907f0c1</code>. The repository file is authoritative.</p></header><p>ModelSaar implements security as product behaviour. Defaults, what they guarantee, and what they
+<article class="doc"><header class="doc-head"><h1>Privacy and security of the gateway</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/f19027a6a9029e02264ed307024e69eeff2a23af/docs/privacy.md"><code>docs/privacy.md</code></a> at commit <code>f19027a6a902</code>. The repository file is authoritative.</p></header><p>ModelSaar implements security as product behaviour. Defaults, what they guarantee, and what they
 cannot.</p>
 <h2 id="defaults">Defaults</h2>
 <table tabindex="0">
@@ -78,8 +78,13 @@ cannot.</p>
 </tr>
 <tr>
 <td>Execution locality</td>
-<td><code>local_only</code>: only deployments with locality <code>local</code> are eligible or advertised. Ollama cloud-forwarded models (<code>remote_model</code>/<code>remote_host</code>, <code>:cloud</code> names) are classified <code>remote</code> with the evidence recorded; generic endpoints carry the operator's declaration as a stated trust assumption</td>
+<td><code>local_only</code>: only deployments with locality <code>local</code> are eligible or advertised. A backend declared <code>locality: remote</code> is not contacted at all. Ollama cloud-forwarded models (<code>remote_model</code>/<code>remote_host</code>, <code>:cloud</code> names) are classified <code>remote</code> with the evidence recorded; generic endpoints carry the operator's declaration as a stated trust assumption</td>
 <td><code>security.locality_mode</code></td>
+</tr>
+<tr>
+<td>Cloud burst (opt-in)</td>
+<td>Off: <code>local_only</code> is the default, and outside burst mode a backend declared <code>locality: cloud</code> is refused when the configuration loads. With <code>security.locality_mode: local_first_burst</code> and a <code>burst:</code> section, a request may go to an allow-listed cloud provider only when every local candidate is hard-ineligible or over its time budget, or the alias names no local or remote member; any other local candidate keeps it local (<a href="#local-first-cloud-burst-opt-in">below</a>); hard caps, optional redaction and per-dispatch credential handling apply. The evidence is loopback fixtures only; use with a real cloud provider is NOT RUN <!-- claim: CB01 --> <!-- claim: CB02 --> <!-- claim: CB07 --></td>
+<td><code>security.locality_mode</code>, <code>burst</code></td>
 </tr>
 <tr>
 <td>Admin console</td>
@@ -100,6 +105,11 @@ cannot.</p>
 <td>Prompt logging</td>
 <td>Off. Decision records hold metadata only (task labels, token counts, capability flags) plus at most a short redacted upstream error excerpt (≤200 chars) when a backend fails. Error messages are redacted for key-like strings</td>
 <td><code>security.log_prompts</code>, <code>security.redact</code></td>
+</tr>
+<tr>
+<td>Caller pseudonym in decision records (since WO 5.2)</td>
+<td>Each decision record of a request made with a key holds <code>caller_hash</code>: a domain-separated SHA-256 of the key's SHA-256 digest, with no per-installation secret. It is stable per key and links that key's requests until the key is rotated. The key, its digest and the 12-character caller id are not stored. Loopback-trusted requests and records written before WO 5.2 have none (<a href="#audit-export-and-the-caller-pseudonym">below</a>)</td>
+<td><code>security.audit_caller_hash</code>, <code>observability.retention_days</code></td>
 </tr>
 <tr>
 <td>Caches</td>
@@ -189,6 +199,206 @@ have their own network behaviour. Changing the main model endpoint does not make
 offline. To check: run <code>modelsaar serve</code> and the client with outbound network blocked (macOS: a
 firewall rule or Little Snitch; Linux: <code>unshare -n</code> / nftables) and confirm the client still
 completes a chat through the gateway.</p>
+<h2 id="outbound-paths-under-local_only">Outbound paths under <code>local_only</code></h2>
+<p>Every path on which the gateway sends something to another host, and what keeps it on local deployments
+under <code>security.locality_mode: local_only</code> (the default). All evidence is fixture evidence: fake
+backends on loopback, either <em>declared</em> <code>locality: remote</code> or listing models that Ollama forwards to the
+cloud (<code>remote_model</code>). Every outbound HTTP request of the gateway process is observed in the control-plane
+tests, and non-loopback destinations are refused by the fixture. No real remote host was contacted.
+Tests marked new were added in WO 1.5; each fails when its guard is removed (mutation check recorded
+in <code>docs/progress.md</code>).</p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>path</th>
+<th>enforcing code</th>
+<th>test node id</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Inference: chat completions, aliases, explicit ids, load-aware moves, free-text ensembles</td>
+<td><code>routing/eligibility.py</code> <code>filter_deployments</code> (locality is a hard exclusion); <code>routing/router.py</code> <code>usable_generative</code>, <code>models_listing</code></td>
+<td><code>tests/test_acceptance.py::test_local_only_blocks_cloud_even_when_explicit</code>, <code>tests/test_acceptance.py::test_models_lists_only_advertisable_aliases_and_local_deployments</code>, <code>tests/test_load_aware_routing.py::test_capability_privacy_and_residency_are_not_overridden</code>, <code>tests/test_free_text_ensemble.py::test_local_only_never_dispatches_to_a_remote_candidate_or_synthesizer</code></td>
+</tr>
+<tr>
+<td>Inference: Responses, Messages, embeddings, decisions, guardrails, vote</td>
+<td>the same <code>filter_deployments</code>, reached through <code>route_chat</code>, <code>route_embeddings</code>, <code>route_decisions</code> and <code>route_role</code></td>
+<td>new: <code>tests/test_locality_paths.py::test_local_only_refuses_a_remote_deployment_on_every_routed_endpoint[responses]</code>, <code>[messages]</code>, <code>[embeddings]</code>, <code>[decisions]</code>, <code>[guardrails]</code>, <code>[vote]</code></td>
+</tr>
+<tr>
+<td>Tokenizer counts (<code>/tokenize</code>)</td>
+<td><code>routing/router.py</code>: counts are asked only of deployments that passed every other filter</td>
+<td><code>tests/test_hardening_2026_10_11.py::test_local_only_sends_no_message_text_to_remote_tokenizer</code></td>
+</tr>
+<tr>
+<td>Classifier</td>
+<td><code>routing/router.py</code> <code>_classifier_deployment</code> (local unless <code>routing.classifier.allow_remote</code> and <code>allow_remote</code> are both set)</td>
+<td><code>tests/test_hardening_2026_10_11.py::test_classifier_requires_local_deployment_under_local_only</code></td>
+</tr>
+<tr>
+<td>Probes: <code>/admin/probe</code> and <code>modelsaar probe --offline</code></td>
+<td><code>server.py</code> <code>admin_probe</code>; <code>cli.py</code> <code>_probe_offline</code></td>
+<td>new: <code>tests/test_locality_paths.py::test_local_only_admin_probe_refuses_a_remote_deployment</code>, <code>tests/test_locality_paths.py::test_local_only_offline_cli_probe_skips_a_remote_deployment</code></td>
+</tr>
+<tr>
+<td>Probes: <code>modelsaar probe</code> through a running gateway; the evaluation harness's probe pass</td>
+<td><code>cli.py</code> <code>_probe_via_gateway</code> filter, then <code>server.py</code> <code>admin_probe</code>; <code>evaluation/harness.py</code> <code>probe_all</code> filter</td>
+<td>new: <code>tests/test_locality_paths.py::test_local_only_cli_probe_through_the_gateway_never_asks_for_a_remote_deployment</code>, <code>tests/test_locality_paths.py::test_local_only_evaluation_probe_pass_skips_remote_deployments</code></td>
+</tr>
+<tr>
+<td>Judges: free-text ensemble judges; <code>modelsaar judge</code>; evaluation targets</td>
+<td><code>filter_deployments</code> (judges are routed requests; <code>modelsaar judge</code> calls the gateway with an explicit id); <code>evaluation/harness.py</code> <code>EvalRun.deployments</code></td>
+<td><code>tests/test_free_text_ensemble.py::test_local_only_never_dispatches_to_a_remote_candidate_or_synthesizer</code>; new: <code>tests/test_locality_paths.py::test_local_only_judge_run_cannot_use_a_remote_judge</code>, <code>tests/test_locality_paths.py::test_local_only_evaluation_lists_only_local_deployments</code></td>
+</tr>
+<tr>
+<td>Layout service (OCR <code>layout: true</code>)</td>
+<td><code>server.py</code> <code>ocr_endpoint</code>: a service declared remote is refused; the <code>builtin</code> and <code>onnx</code> engines make no network call</td>
+<td><code>tests/test_ocr_layout.py::test_a_remote_layout_service_is_refused_under_local_only</code></td>
+</tr>
+<tr>
+<td>OCR recognition</td>
+<td><code>routing/router.py</code> <code>route_role</code> → <code>filter_deployments</code></td>
+<td>new: <code>tests/test_locality_paths.py::test_local_only_refuses_a_remote_deployment_on_every_routed_endpoint[ocr]</code></td>
+</tr>
+<tr>
+<td>Hosted tools: model turns of the tool loop</td>
+<td><code>server.py</code> <code>_hosted_loop</code> → <code>_chat_core</code> → <code>route_chat</code> → <code>filter_deployments</code></td>
+<td>new: <code>tests/test_locality_paths.py::test_local_only_hosted_tool_loop_never_runs_on_a_remote_deployment</code></td>
+</tr>
+<tr>
+<td>Hosted tools: tool endpoints</td>
+<td><code>config.py</code> <code>McpTool</code> (loopback only); <code>Config</code> validation: under <code>local_only</code> every <code>http</code> tool URL must be a loopback address, or the configuration is refused (WO 1.5 fix); <code>HostedToolsConfig</code> (every URL on <code>hosted_tools.allowed_hosts</code>); <code>hosted_tools.py</code> (no redirects, proxy variables ignored)</td>
+<td>new: <code>tests/test_locality_paths.py::test_local_only_hosted_http_tool_targets_stay_on_loopback</code> (every outbound request observed; a non-loopback <code>http</code> tool is refused under <code>local_only</code> and accepted under <code>allow_remote</code>); <code>tests/test_hosted_tools.py::test_configuration_rejects_everything_off_the_allowlist</code>, <code>tests/test_hosted_tools.py::test_redirects_are_never_followed_and_tool_failures_go_to_the_model_as_data</code></td>
+</tr>
+<tr>
+<td>Remote media</td>
+<td><code>routing/eligibility.py</code> (remote image URL is a hard exclusion while <code>fetch_remote_media</code> is false); the gateway has no media-fetch code; other URL part types are refused</td>
+<td><code>tests/test_acceptance.py::test_remote_image_url_rejected_not_fetched</code>, <code>tests/test_hardening_2026_10_11.py::test_unsupported_content_part_types_rejected_before_any_dispatch</code>; new: <code>tests/test_locality_paths.py::test_local_only_remote_image_url_is_neither_fetched_nor_forwarded</code></td>
+</tr>
+<tr>
+<td>Model pulls</td>
+<td><code>pulls.py</code> <code>_guard</code>: a backend declared remote is refused under <code>local_only</code> (<code>422 locality</code>, WO 1.5 fix), before anything is sent; otherwise admin only, <code>lifecycle.managed</code>, <code>allow_pull</code> and an exact-name allowlist, sent to the backend's own runtime</td>
+<td>new: <code>tests/test_locality_paths.py::test_local_only_refuses_a_model_pull_on_a_remote_backend</code> (every outbound request observed); <code>tests/test_model_pull.py::test_off_by_default_admin_only_and_never_from_inference</code></td>
+</tr>
+<tr>
+<td>Discovery, health and residency</td>
+<td><code>routing/router.py</code> <code>not_contacted</code>: under <code>local_only</code> a backend declared remote is never contacted (no discovery, health or residency request; WO 1.5 fix). Its configured deployments are listed unhealthy and remote, so a request naming one is refused with its locality reason. For every other backend, <code>adapters/base.py</code>: hosts on <code>security.allowed_backend_hosts</code>, relative paths only, redirects not followed</td>
+<td>new: <code>tests/test_locality_paths.py::test_local_only_never_contacts_a_backend_declared_remote</code> (every outbound request observed); <code>tests/test_acceptance.py::test_backend_host_allowlist_enforced</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="local-first-cloud-burst-opt-in">Local-first cloud burst (opt-in)</h2>
+<p><code>local_only</code> is the default, and nothing is sent to a cloud provider unless the operator sets
+<code>security.locality_mode: local_first_burst</code> and adds a <code>burst:</code> section. Under <code>local_only</code> and <code>allow_remote</code> a
+backend declared <code>locality: cloud</code> is refused when the configuration loads, and a configuration that does not set
+burst mode loads exactly as before. <!-- claim: CB01 --></p>
+<ul>
+<li><strong>Configuration.</strong> The <code>burst:</code> section lists the allowed providers with their hosts, a credential <em>reference</em>
+  per provider (an environment-variable name or a file path; an inline secret is refused), a price per million
+  input and output tokens for each cloud model, and three required hard caps: <code>daily_spend_cap</code>,
+  <code>monthly_spend_cap</code> and <code>daily_request_cap</code>. A cloud host off the allow-list, a missing cap or a <code>burst:</code>
+  section outside burst mode is refused when the configuration loads. <!-- claim: CB01 --></li>
+<li>
+<p><strong>When a request may go to the cloud.</strong> Only after the local check recorded in the decision: every local
+  candidate of the requested alias is hard-ineligible (a required capability <code>unsupported</code> or <code>unknown</code>, or too
+  little context) or cannot answer within the request's remaining time budget by a measured estimate or an
+  admission wait that reached it, or the alias names no local or remote member. Any local candidate that qualifies, or that is excluded for
+  another reason (health, memory admission, a disabled deployment), keeps the request local; an unmeasured
+  estimate does not count. Only that alias's own cloud members are considered, each needing every required
+  capability <code>supported</code>. A request naming a cloud deployment id directly is refused with a 422. Tool follow-ups,
+  continuations and pinned sessions never go to the cloud, and a request already dispatched locally never
+  escalates after it fails. A cloud backend is not contacted for discovery, health
+  checks or <code>modelsaar doctor</code>. See <a href="/docs/routing/#cloud-escalation-local_first_burst-opt-in">routing</a>.
+  <!-- claim: CB02 --></p>
+</li>
+<li>
+<p><strong>Hard caps.</strong> Before a cloud dispatch the gateway reserves the request's maximum cost and one request in the
+  state database, atomically, so concurrent requests cannot exceed a cap; the reported usage then replaces the
+  reservation, and missing usage leaves it standing. When a cap would be exceeded and nothing else qualifies, the
+  answer is <code>422 burst_cap_exhausted</code>, naming the cap, its use and its reset time (UTC). <!-- claim: CB03 --></p>
+</li>
+<li><strong>Optional redaction</strong> (<code>burst.pii_redaction</code>, default <code>off</code>). <code>builtin</code> replaces email addresses, phone numbers,
+  payment-card numbers (Luhn-checked) and IBANs (mod-97-checked) in the text sent to a cloud deployment;
+  <code>engine</code> uses a pluggable engine from the optional <code>pii</code> extra, which the core package never imports. Local
+  requests are never redacted. Decision records keep only the mode and the counts per entity type, never the
+  matched text. Tool definitions and schemas pass unchanged, and images are never dropped. With
+  <code>require_redaction: true</code>, a missing engine, an engine error or a part that cannot be redacted (an image,
+  audio, video) is refused with <code>422 redaction_unavailable</code>, and nothing is sent. <!-- claim: CB04 --></li>
+<li><strong>Limits of redaction.</strong> <code>builtin</code> looks only for those four kinds of value; names, postal addresses and other
+  personal data are sent as written. Detection beyond the four tested kinds, and the Presidio-based engine
+  itself (tested only through a fake engine module), are NOT RUN. <!-- claim: CB08 --></li>
+<li><strong>Dispatch.</strong> Only through the OpenAI-compatible adapter, and only to a host on that provider's allow-list. The
+  credential is read from its reference for each dispatch, sent only as that request's <code>Authorization</code> header and
+  stored nowhere; a missing or unusable credential is refused with a 422 before anything is sent. The exact
+  value is removed from upstream error bodies, the gateway's own log lines and the <code>httpx</code>/<code>httpcore</code> log
+  records. A redirect is not followed: the answer is <code>502 upstream_redirect_refused</code>, and only the target host is
+  recorded. <!-- claim: CB05 --></li>
+<li><strong>What is recorded and shown.</strong> In burst mode every decision record keeps <code>escalated_to_cloud</code>, the escalation
+  reason, the local classification, the redaction counts and the cap use, never prompt or completion text, and
+  every chat answer carries <code>X-ModelSaar-Escalated-To-Cloud: true</code> or <code>false</code>. The admin console,
+  <code>modelsaar status</code> and <code>modelsaar decisions</code> show the escalation, its reason, the redaction counts and cap use
+  against each limit; caps change only in the configuration file. <!-- claim: CB06 --></li>
+<li><strong>Evidence.</strong> Every statement above rests on fixture tests: a fake backend declared <code>locality: cloud</code> on
+  loopback, with a synthetic credential. Use with a real cloud provider (real credentials, TLS to a real host, a
+  provider's own answers, usage reports and billing) is NOT RUN. Known limits: a successful cloud answer is
+  relayed as the provider sent it, and <code>httpcore</code>'s DEBUG trace can print a redirect's path and query (not the
+  credential). <!-- claim: CB07 --></li>
+</ul>
+<h2 id="audit-export-and-the-caller-pseudonym">Audit export and the caller pseudonym</h2>
+<p><code>modelsaar audit export</code> (or <code>GET /admin/audit/export</code>, admin key only) writes the retained decision records as a
+hash-chained JSON Lines or CSV file plus a manifest (<a href="/docs/audit-export/">specification</a>). Each record is reduced to an
+allow-list of 32 metadata fields. Prompt, completion, tool and reasoning content, media, session ids, the <code>user</code>
+field, upstream error text and unknown record keys are never exported. A requested model name that is not a
+configured name is exported only as its SHA-256. Canary strings sent in each of those places are absent from every
+byte of the data file and the manifest in <code>tests/test_audit_export.py</code> (fixture requests only).</p>
+<ul>
+<li><strong>What is captured.</strong> From WO 5.2, the decision record of a request made with a key holds <code>caller_hash</code>. The value is
+  <code>sha256("modelsaar.audit.caller.v1" || 0x00 || sha256-hex(key))</code>. It is computed when the key is checked and kept
+  only for that request; overlapping requests from different keys cannot exchange it (tested). The raw key, the
+  key's full digest and the 12-character caller id that scopes affinity are not stored in the record.</li>
+<li><strong>Linkability.</strong> <code>caller_hash</code> is a pseudonym, not an anonymous value. It is the same for every request made
+  with one key, in every export, until that key is rotated. Anyone who holds a key can compute its <code>caller_hash</code>
+  and find that key's requests in a record or an export. No per-installation secret is mixed in, so a short
+  operator-chosen key could be found by hashing guesses. Generated keys are 32 random bytes, so guessing cannot
+  recover them.</li>
+<li><strong>Who can see it.</strong> It is visible only to whoever holds the admin key. It appears wherever the stored record is
+  shown: <code>GET /admin/decisions</code> and <code>/admin/decisions/{id}</code>, <code>modelsaar decisions &lt;id&gt;</code>, the admin console's
+  request detail (its <code>record</code>), and audit exports. Inference keys cannot read decision records. The decision feed
+  (<code>GET /admin/decisions/feed</code>, <a href="/docs/tray/#7-feature-b-why-model-x-answered-wo-57">tray design</a>) does not carry it.</li>
+<li><strong>Retention.</strong> It is kept with the record for <code>observability.retention_days</code> (default 7) and deleted with it. An
+  export file is outside that retention: it keeps the pseudonyms it holds for as long as the file is kept.</li>
+<li><strong>Where it is absent.</strong> Records of loopback-trusted requests (no key) have no caller pseudonym and export
+  <code>loopback_trusted</code>. Keyed records written before WO 5.2 export <code>not_recorded</code>; nothing is back-filled.</li>
+</ul>
+<h2 id="request-content-in-records-logs-and-exports">Request content in records, logs and exports</h2>
+<p>From WO 5.4, <code>tests/test_no_content_leak.py</code> sends unique canary strings through the request and response content of
+every request path against fixture backends. The paths are Chat Completions, Responses and Messages, each also
+streamed; a tool call with its arguments, the follow-up turn with its result and reasoning text; an image with a text
+part; and the local-first burst path to a fixture cloud with PII redaction. It then checks four sinks, and the
+canaries are absent from all of them:</p>
+<ul>
+<li>every byte of the files in the gateway's data directory, including the SQLite database and its WAL;</li>
+<li>log records captured at DEBUG, including those from the gateway's server thread, and the process's stdout and stderr;</li>
+<li>the responses of every <code>GET /admin/*</code> route (the console's static assets excepted) and of the two admin explain
+  endpoints;</li>
+<li>JSON Lines and CSV audit exports and their manifests.</li>
+</ul>
+<p>From WO 5.7, <code>tests/test_decision_feed.py</code> sends the same kinds of canaries, plus client-chosen session ids and the
+<code>user</code> field, with <code>security.log_prompts</code> off and on, and checks that they are absent from the decision feed's JSON
+and from the tray's rendered feed text. It also plants canaries in an unknown record field, the free-text ranking
+reasons, blocker sentences, remedies and candidate text of a stored record, and checks that none reach the feed.</p>
+<p>A deliberate temporary leak, into the decision record or into a DEBUG log line, makes the test fail; it was run and
+then removed, and is not part of the code. The test covers fixture requests only. No live model or cloud provider was
+contacted.</p>
+<p>Identifiers are structure, not content, and this test does not cover them. A decision record holds the tool names a
+request offered or a model called (<code>response.tool_names</code>) and the ids of tool calls still awaiting a result
+(<code>requirements.outstanding_tool_call_ids</code>). These are chosen by the client. They are visible to the admin key in the
+record views, and audit exports omit them.</p>
+<p><strong><code>security.log_prompts</code></strong> (default <code>false</code>) has one effect: hosted-tool call audits then also store the call's
+arguments and result (<a href="/docs/hosted-tools/">hosted tools</a>). It does not put prompt or completion text into decision
+records, logs or audit exports. The same test runs with it on and finds none. Leave it off unless you are debugging a
+hosted tool.</p>
 <h2 id="reporting">Reporting</h2>
 <p>See <a href="/docs/security-policy/">SECURITY.md</a>.</p></article>
 </main>
@@ -197,7 +407,7 @@ completes a chat through the gateway.</p>
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/b5fa1907f0c120ac56d28167aabbe4e9e439e42a">b5fa1907f0c1</a> on 2026-12-06. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.2.0">v1.2.0</a> (commit 2dc41e7eb946), which the installer pins.</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/f19027a6a9029e02264ed307024e69eeff2a23af">f19027a6a902</a> on 2026-12-10. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.3.0">v1.3.0</a> (commit 85aa6b1927e7), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -209,6 +419,6 @@ completes a chat through the gateway.</p>
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=b5fa1907" defer></script>
+<script src="/assets/site.js?v=f19027a6" defer></script>
 </body>
 </html>

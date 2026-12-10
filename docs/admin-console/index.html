@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=b5fa1907">
+<link rel="stylesheet" href="/assets/site.css?v=f19027a6">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Admin console", "description": "The console at /admin/ui: dashboard, request explanations, and the routing settings that can be previewed, applied and undone.", "url": "https://modelsaar.com/docs/admin-console/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Admin console", "item": "https://modelsaar.com/docs/admin-console/"}]}</script>
 </head>
 <body>
@@ -49,7 +49,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 </header>
 <main id="main" class="docs">
 <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Admin console</li></ol></nav>
-<article class="doc"><header class="doc-head"><h1>Admin console</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/b5fa1907f0c120ac56d28167aabbe4e9e439e42a/docs/admin-console.md"><code>docs/admin-console.md</code></a> at commit <code>b5fa1907f0c1</code>. The repository file is authoritative.</p></header><p><code>http://&lt;gateway&gt;/admin/ui</code> is a console for the operator of one gateway. It has three views:</p>
+<article class="doc"><header class="doc-head"><h1>Admin console</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/f19027a6a9029e02264ed307024e69eeff2a23af/docs/admin-console.md"><code>docs/admin-console.md</code></a> at commit <code>f19027a6a902</code>. The repository file is authoritative.</p></header><p><code>http://&lt;gateway&gt;/admin/ui</code> is a console for the operator of one gateway. It has three views:</p>
 <table tabindex="0">
 <thead>
 <tr>
@@ -130,7 +130,25 @@ from the <code>X-ModelSaar-Request-Id</code> response header.</p>
   quality figure, one sentence says that quality did not decide and which operational estimates did
   (latency cost, loading cost, memory footprint, session affinity).</li>
 <li><strong>Alternatives</strong> and <strong>Not eligible</strong> — every candidate with its score and figures; every excluded
-  deployment with the reason it was excluded and the remedy.</li>
+  deployment with its blockers and its remedies, verbatim as the eligibility filter (or the route that
+  built the blocker: embedding contract members, dimensions and identity; images on the guardrail, OCR
+  and decision routes) gave them, its locality, and the evidence behind each capability the request
+  required. "No deployment-specific remedy" for a deployment means its exclusion has no deployment-specific remedy;
+  for example, unknown vision on an OCR or decision model has none, because <code>modelsaar probe</code> probes
+  only generative deployments. The de-duplicated list of all
+  remedies below the table is the one a refused request's 422 body carries (<code>error.modelsaar.remedies</code>,
+  next to <code>blockers</code>); that body is unchanged.</li>
+<li><strong>Memory and residency at decision time</strong> — for the chosen deployment (and each alternative): the
+  resident set, the pool's memory budget and how much was counted in use with and without this choice, the
+  estimated load cost, and whether the choice would evict (and which models). A figure the runtime does not
+  report reads "unknown", never 0. Records from before this was recorded say "not recorded". See
+  <a href="/docs/routing/#residency-and-the-memory-budget-in-each-explanation-wo-33">routing</a>.</li>
+<li><strong>Pins, moves and failures</strong> — whether failover to another model was allowed, the note that says why
+  not, and what pinned the request: a <strong>tool round trip</strong> (the turn carries results of tool calls that
+  deployment issued), a <strong>continuation</strong> (reasoning state only that deployment can use) or a <strong>session</strong>
+  pin. A tool follow-up is always pinned with failover not allowed, including when the deployment that
+  started the round trip no longer qualifies and the request is refused (outcome <code>affinity_broken</code>).
+  The locality mode in force (<code>security.locality_mode</code>) is shown here too.</li>
 <li><strong>What happened</strong> — the outcome, measured timings, failover, and what is known about the answer's form.</li>
 </ul>
 <p>Every number carries the kind of fact it is:</p>
@@ -168,6 +186,51 @@ from the <code>X-ModelSaar-Request-Id</code> response header.</p>
 </tr>
 </tbody>
 </table>
+<p>Each capability value of a candidate or excluded deployment carries the kind of evidence behind it
+(recorded with the decision, from the capability's provenance in the registry):</p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>Evidence</th>
+<th>Meaning</th>
+<th>Registry provenance</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>probe</td>
+<td>tested on this installation by a stored probe for the deployment's current fingerprint</td>
+<td><code>probe</code></td>
+</tr>
+<tr>
+<td>operator</td>
+<td>declared in config (<code>backends[].models</code> or <code>deployments[]</code>)</td>
+<td><code>operator</code></td>
+</tr>
+<tr>
+<td>catalogue</td>
+<td>the catalogue's model card; a claim, not a test</td>
+<td><code>source_claim</code> with a catalogue note</td>
+</tr>
+<tr>
+<td>unknown</td>
+<td>nothing known; an unknown capability never qualifies a deployment</td>
+<td><code>none</code>, or no value</td>
+</tr>
+<tr>
+<td>runtime claim</td>
+<td>the runtime's own metadata, such as the capabilities Ollama's <code>/api/show</code> lists</td>
+<td><code>source_claim</code> from the runtime</td>
+</tr>
+<tr>
+<td>adapter</td>
+<td>what the gateway's adapter for that runtime can carry, whatever the model can do</td>
+<td><code>adapter</code></td>
+</tr>
+</tbody>
+</table>
+<p>The last two are named rather than folded into "catalogue" or "operator", so that a runtime's report or
+an adapter limit is not presented as a model card or an operator's declaration.</p>
 <p>Things the console states only when they are true:</p>
 <ul>
 <li><strong>Research trial counts</strong> (searches executed, claims supported, joint score, age) appear only for a
@@ -179,7 +242,9 @@ from the <code>X-ModelSaar-Request-Id</code> response header.</p>
   or content). The page reports exactly that; that a tool was called says nothing about what it returned
   or whether the answer used it correctly. For older records it says the fact was not recorded.</li>
 <li>Records written by older versions lack newer fields and are shown with what they have. An outcome the
-  console has no description for is shown as recorded, under "Other".</li>
+  console has no description for is shown as recorded, under "Other". Per-deployment remedies, locality,
+  capability evidence, the pin reason and the locality mode are recorded since WO 1.6; for older records
+  each is shown as "not recorded", never inferred.</li>
 </ul>
 <h3 id="dry-run">Dry run</h3>
 <p><strong>Explain a request without sending it</strong> routes a body (or a plain message, sent as a user message to
@@ -197,7 +262,8 @@ from the <code>X-ModelSaar-Request-Id</code> response header.</p>
 and <code>POST /admin/explain</code> are unchanged: they do ask the tokenizer and the classifier.)</p>
 <h3 id="privacy">Privacy</h3>
 <p>The decision log holds routing metadata. Prompts, answers, tool arguments and tool results are not in it
-and therefore not in the console. Strings chosen by clients (model names, tool names) are shown as text.</p>
+and therefore not in the console. The pinning, locality and capability-evidence fields are policy
+metadata about deployments, read from the registry and config, never from the request. Strings chosen by clients (model names, tool names) are shown as text.</p>
 <h2 id="settings">Settings</h2>
 <h3 id="effective-configuration">Effective configuration</h3>
 <p>The configuration this process is running, defaults included, read-only. Values under <code>api_key</code>,
@@ -323,7 +389,7 @@ rewrites <code>Origin</code> or <code>Host</code>.</p></article>
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/b5fa1907f0c120ac56d28167aabbe4e9e439e42a">b5fa1907f0c1</a> on 2026-12-06. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.2.0">v1.2.0</a> (commit 2dc41e7eb946), which the installer pins.</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/f19027a6a9029e02264ed307024e69eeff2a23af">f19027a6a902</a> on 2026-12-10. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.3.0">v1.3.0</a> (commit 85aa6b1927e7), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -335,6 +401,6 @@ rewrites <code>Origin</code> or <code>Host</code>.</p></article>
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=b5fa1907" defer></script>
+<script src="/assets/site.js?v=f19027a6" defer></script>
 </body>
 </html>

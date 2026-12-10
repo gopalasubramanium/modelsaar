@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=b5fa1907">
+<link rel="stylesheet" href="/assets/site.css?v=f19027a6">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Changelog", "description": "What changed in each ModelSaar revision.", "url": "https://modelsaar.com/docs/changelog/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Changelog", "item": "https://modelsaar.com/docs/changelog/"}]}</script>
 </head>
 <body>
@@ -49,7 +49,48 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 </header>
 <main id="main" class="docs">
 <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Changelog</li></ol></nav>
-<article class="doc"><header class="doc-head"><h1>Changelog</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/b5fa1907f0c120ac56d28167aabbe4e9e439e42a/CHANGELOG.md"><code>CHANGELOG.md</code></a> at commit <code>b5fa1907f0c1</code>. The repository file is authoritative.</p></header><h2 id="120">1.2.0</h2>
+<article class="doc"><header class="doc-head"><h1>Changelog</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/f19027a6a9029e02264ed307024e69eeff2a23af/CHANGELOG.md"><code>CHANGELOG.md</code></a> at commit <code>f19027a6a902</code>. The repository file is authoritative.</p></header><h2 id="130">1.3.0</h2>
+<p>Additions only; a 1.2 configuration runs unchanged and every new behaviour is off or opt-in unless stated.
+<a href="/docs/releases/v1.3.0/">Release notes</a>. Fixture tests cover every item (1,890 passed, 33 skipped, 0 failed on
+the release-preparation commit <code>f24a004</code>; 1,902 passed, 33 skipped, 0 failed on the final pull-request head after
+portability and reproducibility fixes).</p>
+<p>Live check of the release candidate (owner-reported): Before release, the Phase 1–5 candidate at commit <code>1121d39</code> (its version string still read 1.2.0) ran side by side with production on a GX10 with Ollama. Owner-reported results, with no raw record in this repository: text chat, streaming, the Responses and Anthropic Messages APIs, a tool round trip and embeddings worked, and arithmetic questions through Open WebUI and Odysseus were answered correctly. Not passed or not shown: Hermes did not complete provider selection; a web-research request from Odysseus timed out; video frame sampling returned no answer; the audio input was a generated tone, which does not test transcription; low output-token budgets left Responses answers incomplete or empty; a strict JSON-schema request was refused as unsupported. This was not a run of the exact <code>v1.3.0</code> tag or of the release-preparation commit <code>f24a004</code>, and live results for the other 1.3.0 features (audit export of real history, the tray, cloud burst, <code>keep_alive_s</code>, the cold-load penalty and the new client setups) are not recorded: NOT RUN.</p>
+<ul>
+<li><strong>Audit export.</strong> <code>modelsaar audit export --from DATE --to DATE</code> writes a date range of decision records as
+  JSON or CSV through a fixed allow-list projection (never prompt, completion, tool or reasoning content), with
+  a SHA-256 hash chain and a manifest; <code>modelsaar audit verify</code> detects edited, deleted, inserted, reordered or
+  truncated records. Also <code>GET /admin/audit/export</code> (admin key). <a href="/docs/audit-export/">docs</a></li>
+<li><strong>Optional tray companion</strong> (<code>pip install 'modelsaar[tray]'</code>, command <code>modelsaar-tray</code>): gateway health from
+  <code>/admin/status</code> on loopback, a "why this model answered" feed built from sanitised decision metadata
+  (<code>GET /admin/decisions/feed</code>), and client app setup with a masked preview, explicit confirmation, a backup
+  and undo. The core never imports the tray dependencies. Running it on a real desktop: NOT RUN. <a href="/docs/tray/">docs</a></li>
+<li><strong>Opt-in local-first cloud burst</strong> (<code>security.locality_mode: local_first_burst</code>). <code>local_only</code> stays the
+  default. An allow-listed cloud deployment is considered only when every local candidate is ineligible or
+  cannot meet the request's remaining budget; tool follow-ups, continuations and pinned sessions never
+  escalate. Hard daily and monthly spend caps and a daily request cap (exhaustion returns <code>422
+  burst_cap_exhausted</code> with blockers and remedies), optional pre-dispatch PII redaction (<code>builtin</code>, or the
+  <code>pii</code> extra), and <code>escalated_to_cloud</code> in decision records. Fixture-only: a real cloud provider and the
+  Presidio engine are NOT RUN. <a href="https://github.com/gopalasubramanium/modelsaar/blob/f19027a6a9029e02264ed307024e69eeff2a23af/docs/decisions/ADR-002-local-first-burst.md">ADR-002</a> · <a href="/docs/privacy/">privacy</a></li>
+<li><strong>Model residency.</strong> Per-backend Ollama <code>keep_alive_s</code> on managed backends (sent through the native API after
+  an answer; a client's own <code>keep_alive</code> is still refused), a tunable <code>routing.cold_load_penalty</code> recorded per
+  candidate, and residency and memory in explanations. Real Ollama runs: NOT RUN. <a href="/docs/routing/">routing</a> ·
+  <a href="https://github.com/gopalasubramanium/modelsaar/blob/f19027a6a9029e02264ed307024e69eeff2a23af/docs/clients/ollama.md">Ollama</a></li>
+<li><strong>Client setup.</strong> <code>modelsaar client-config</code> gains <code>claude-code</code> (Anthropic Messages), <code>cursor</code> and <code>cline</code>,
+  and an updated OpenCode target; each has protocol tests. Real client sessions: NOT RUN.</li>
+<li><strong><code>modelsaar serve --trust-loopback</code></strong>: keyless requests from exactly <code>127.0.0.1</code> for one run, refused unless
+  the gateway binds <code>127.0.0.1</code>, <code>allow_lan</code> is false and no container is detected; admin endpoints still need
+  the admin key. <a href="/docs/installation/">installation</a></li>
+<li><strong>Evaluation suite 2</strong>: 360 synthetic tasks in six strata with calibration and test splits, seeded bootstrap
+  intervals, latency percentiles, a paired comparison against the strongest single model, and reproducible
+  Markdown and HTML reports (<code>modelsaar eval --suite suite2</code>). Simulated runs save fixture latencies as
+  routing evidence, so the same seed gives the same routes on any machine. Simulated runs only; live runs NOT RUN.
+  <a href="/docs/evaluation-suite2/">docs</a></li>
+<li>Every outbound path honours <code>local_only</code>; explanations name blockers, remedies, pin reasons and locality
+  exclusions; the site's claims are checked against an evidence registry at build time.</li>
+<li>Rolling back to 1.2.0: remove the new configuration keys first (<code>burst</code>, <code>backends[].keep_alive_s</code>, <code>deployments[].keep_alive_s</code>, <code>routing.cold_load_penalty</code>, <code>security.trust_loopback</code>), because 1.2.0 refuses unknown keys. The state
+  database gains a <code>burst_ledger</code> table when 1.3.0 opens it. A rollback has not been tested (NOT RUN).</li>
+</ul>
+<h2 id="120">1.2.0</h2>
 <ul>
 <li>Clients that can upload an MP4 can select a configured <code>auto-video-as-stills</code> alias to sample it
   with a vision model. A new <code>video_in</code> probe checks whether a deployment can identify three
@@ -645,7 +686,7 @@ served context, <code>eval --deployments</code> subset filter.</p></article>
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/b5fa1907f0c120ac56d28167aabbe4e9e439e42a">b5fa1907f0c1</a> on 2026-12-06. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.2.0">v1.2.0</a> (commit 2dc41e7eb946), which the installer pins.</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/f19027a6a9029e02264ed307024e69eeff2a23af">f19027a6a902</a> on 2026-12-10. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.3.0">v1.3.0</a> (commit 85aa6b1927e7), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -657,6 +698,6 @@ served context, <code>eval --deployments</code> subset filter.</p></article>
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=b5fa1907" defer></script>
+<script src="/assets/site.js?v=f19027a6" defer></script>
 </body>
 </html>

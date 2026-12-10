@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=b5fa1907">
+<link rel="stylesheet" href="/assets/site.css?v=f19027a6">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Routing: requirements, eligibility, ranking", "description": "How ModelSaar analyses a request, which hard filters apply, how candidates are ranked and how embeddings, memory budgets and failover behave.", "url": "https://modelsaar.com/docs/routing/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Routing: requirements, eligibility, ranking", "item": "https://modelsaar.com/docs/routing/"}]}</script>
 </head>
 <body>
@@ -49,7 +49,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 </header>
 <main id="main" class="docs">
 <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Routing: requirements, eligibility, ranking</li></ol></nav>
-<article class="doc"><header class="doc-head"><h1>Routing: requirements, eligibility, ranking</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/b5fa1907f0c120ac56d28167aabbe4e9e439e42a/docs/routing.md"><code>docs/routing.md</code></a> at commit <code>b5fa1907f0c1</code>. The repository file is authoritative.</p></header><h2 id="a-requirements">A. Requirements</h2>
+<article class="doc"><header class="doc-head"><h1>Routing: requirements, eligibility, ranking</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/f19027a6a9029e02264ed307024e69eeff2a23af/docs/routing.md"><code>docs/routing.md</code></a> at commit <code>f19027a6a902</code>. The repository file is authoritative.</p></header><h2 id="a-requirements">A. Requirements</h2>
 <p><code>routing/requirements.py</code> reads the whole request structurally (never the model's output, never
 instructions inside prompts):</p>
 <ul>
@@ -101,6 +101,43 @@ also refuses cross-model failover for it (<code>failover_note</code>). A context
 deployment is independent: raising <code>context_length</code>/<code>num_ctx</code> does not establish continuation, and
 probing continuation does not change the context limit.</p>
 <p>Explicit deployment selection goes through the same checks.</p>
+<h3 id="cloud-escalation-local_first_burst-opt-in">Cloud escalation (<code>local_first_burst</code>, opt-in)</h3>
+<p><code>local_only</code> is the default, and under it (and under <code>allow_remote</code>) nothing in this section applies: a backend
+declared <code>locality: cloud</code> is refused when the configuration loads. Burst mode is opt-in:
+<code>security.locality_mode: local_first_burst</code> plus a <code>burst:</code> section with allow-listed provider hosts, a
+credential reference, prices and three required hard caps (<a href="/docs/privacy/#local-first-cloud-burst-opt-in">privacy</a>).</p>
+<!-- claim: CB01 -->
+
+<p>In burst mode local deployments are filtered and ranked exactly as above, and cloud deployments are never ranked
+with them. A request is considered for the cloud only through the escalation check of
+<a href="https://github.com/gopalasubramanium/modelsaar/blob/f19027a6a9029e02264ed307024e69eeff2a23af/docs/decisions/ADR-002-local-first-burst.md">ADR-002</a> section 3. Each local candidate of the requested alias (or the
+explicitly requested local deployment) is classed as one of:</p>
+<ul>
+<li><strong>H</strong>, hard-ineligible: a required capability is <code>unsupported</code> or <code>unknown</code>, or the context is too small;</li>
+<li><strong>B</strong>, over budget: a measured estimate, or an admission wait that actually reached it, exceeds the request's
+  remaining time budget (an unknown or unmeasured estimate is not B);</li>
+<li><strong>O</strong>, otherwise excluded: for example unhealthy, circuit open, memory admission, disabled, or a non-cloud
+  <code>remote</code> deployment;</li>
+<li><strong>Q</strong>, qualifies.</li>
+</ul>
+<p>Cloud is considered only when every local candidate is H or B, or when the alias names no local or <code>remote</code>
+member (<code>no_local_candidate</code>). Any Q or O keeps the request local. Only the alias's own <code>cloud</code> members are
+considered, each needing every required capability <code>supported</code>, an allow-listed host and a price entry; a
+cloud deployment id requested directly is refused with <code>422 no_eligible_deployment</code>. Tool follow-ups,
+continuations and pinned sessions never escalate, and a request already dispatched locally never escalates
+after it fails. An escalated request is dispatched once: a refused redirect is not retried elsewhere.
+A cloud backend is never contacted for discovery or health checks. <!-- claim: CB02 --></p>
+<p>A cloud dispatch first reserves its maximum cost and one request against the hard caps; when a cap would be
+exceeded and nothing else qualifies, the answer is <code>422 burst_cap_exhausted</code> with the cap, its use and its reset
+time. <!-- claim: CB03 --></p>
+<p>In burst mode the decision record adds <code>escalated_to_cloud</code>, <code>escalation_reason</code>, <code>local_classification</code> (each
+local candidate's class with its blockers or budget numbers), <code>cloud</code> (each cloud candidate's provider, host,
+price, blockers and cap use) and <code>redaction</code> (mode and counts only), with no prompt or completion text; every chat
+answer carries <code>X-ModelSaar-Escalated-To-Cloud: true</code> or <code>false</code>. <code>modelsaar decisions</code>, <code>modelsaar status</code> and
+the admin console show the escalation, its reason, the redaction counts and cap use against each limit; a request
+row shows the cap use recorded when its cap was reserved or checked, not current use. <!-- claim: CB06 --></p>
+<p>All of this is fixture-tested against a fake backend declared <code>locality: cloud</code> on loopback; use with a real
+cloud provider is NOT RUN. <!-- claim: CB07 --></p>
 <h2 id="c-classification">C. Classification</h2>
 <p>Deterministic signals handle clear cases at ~0.3–0.6 ms overhead. The optional local classifier
 (<code>routing.classifier</code>) runs only when <code>enabled</code> and (by default) only when the deterministic result
@@ -148,8 +185,8 @@ is ambiguous. Contract:</p>
 </tr>
 <tr>
 <td><code>residency_cost</code></td>
-<td>0 if loaded, else normalised load-time estimate (measured or memory heuristic)</td>
-<td></td>
+<td>0 if loaded, else (load-time estimate + <code>routing.cold_load_penalty</code>) / the largest load-time estimate among candidates; the estimate is measured <code>load_ms</code> when one exists, else the memory heuristic, else a default</td>
+<td><code>load:measured</code> / <code>memory-heuristic</code> / <code>unknown-default</code>; <code>cold_load</code> per candidate</td>
 </tr>
 <tr>
 <td><code>overhead_cost</code></td>
@@ -170,6 +207,39 @@ fast (0.6, 1.0, 0.6, 0.2). When the quality of two candidates is within the evid
 measurements, <code>auto</code> prefers the cheaper of effectively-tied models. Run <code>modelsaar eval --mode live
 --save-measurements</code> to replace priors with measurements on your hardware.</p>
 <p>For ambiguous requests quality is blended across the candidate task labels weighted by confidence.</p>
+<h3 id="cold-load-penalty-routingcold_load_penalty">Cold-load penalty (<code>routing.cold_load_penalty</code>)</h3>
+<pre tabindex="0"><code class="language-yaml">routing:
+  cold_load_penalty: 20000   # ms added to a non-resident candidate's load estimate; default 0
+</code></pre>
+<ul>
+<li><strong>What it does.</strong> For a candidate whose model is not resident, the penalty is added to its estimated load
+  time before <code>residency_cost</code> is computed: <code>(load estimate + penalty) / largest load estimate</code>. The divisor is
+  the largest <em>unpenalised</em> estimate, so the penalty always counts, even when only one candidate is cold.
+  Resident candidates keep <code>residency_cost</code> 0. A higher penalty makes <code>auto</code> prefer a model that is already
+  loaded, even at slightly lower estimated quality; how much quality it outweighs depends on the profile's
+  <code>residency</code> weight. <!-- claim: VC02 --></li>
+<li><strong>Units and range.</strong> Milliseconds, a number from 0 to 600000 (10 minutes, the same ceiling as
+  <code>routing.load.min_gain_ms</code>). It is in milliseconds, not a multiplier, so that it adds to the load
+  estimate in that estimate's own units, and it still has an effect when the load estimate is a default.
+  Negative values would reward cold models and are refused, as are booleans and strings. The 600000 ms
+  ceiling matches <code>routing.load.min_gain_ms</code>, and bounds what an operator can configure.</li>
+<li><strong>Default 0.</strong> With 0 the formula is exactly the earlier one, and every existing choice is unchanged.</li>
+<li><strong>What it never changes.</strong> Hard filters run before ranking, so an ineligible resident model is never
+  chosen over the only eligible cold one. A pinned session, a tool round trip (<code>failover_allowed=false</code>) and
+  a reasoning continuation stay on their deployment whatever the penalty. The time-to-answer estimates
+  (<code>timing.load_ms</code>, <code>eta_ms</code>; <a href="#slow-and-saturated-deployments-routingload-time-budgets">below</a>) are
+  estimates of time and do not include it.</li>
+<li><strong>Where it shows.</strong> Every candidate in a decision record carries <code>cold_load</code>: whether the model was
+  resident, the load estimate in whole milliseconds, its source (<code>measured</code>, <code>memory-heuristic</code>,
+  <code>unknown-default</code>), its provenance (<code>measured</code> or <code>estimate</code>), and <code>penalty_ms</code> (0 for a resident
+  candidate). A penalised candidate also gets the note <code>cold-load penalty: +N ms on the measured|estimate
+  load</code>, and the admin console's explanation of <code>residency_cost</code> names the penalty. These are numbers and
+  fixed labels only. Fixture evidence: <code>tests/test_cold_load_penalty.py</code>; a live run with a penalty is NOT RUN.</li>
+</ul>
+<pre tabindex="0"><code class="language-json">{&quot;deployment&quot;: &quot;ollama/cold:8b&quot;, &quot;residency_cost&quot;: 1.35, &quot;notes&quot;: [&quot;latency:size-heuristic&quot;, &quot;load:memory-heuristic&quot;,
+ &quot;cold-load penalty: +20000 ms on the estimate load&quot;], &quot;cold_load&quot;: {&quot;resident&quot;: false, &quot;load_estimate_ms&quot;: 1600,
+ &quot;load_source&quot;: &quot;memory-heuristic&quot;, &quot;load_provenance&quot;: &quot;estimate&quot;, &quot;penalty_ms&quot;: 20000}}
+</code></pre>
 <p>Ranking's <code>latency_cost</code> is a property of the deployment (a probe measurement or a size heuristic). How
 long a deployment has actually been taking on your traffic, and whether its slot is busy right now, are
 handled by a separate step after ranking: see <a href="#slow-and-saturated-deployments-routingload-time-budgets">Slow and saturated deployments</a>.</p>
@@ -473,6 +543,44 @@ refuses admission whenever <em>any</em> counted member — the candidate, a resi
 unknown estimate, because one unknown model makes the budget unverifiable. The check runs atomically
 with the pool slot; <code>/admin/status</code> shows <code>memory_reserved_gb</code>, the holders and
 <code>memory_assumed_resident</code>.</p>
+<h3 id="residency-and-the-memory-budget-in-each-explanation-wo-33">Residency and the memory budget in each explanation (WO 3.3)</h3>
+<p>Every eligible candidate in a decision record carries <code>memory</code>: what the gateway knew about residency and
+the pool's memory budget when it ranked that candidate. <code>modelsaar explain</code> prints it for the chosen
+deployment as one <code>memory:</code> line, and the admin console's explanation shows it under "Memory and residency at
+decision time" (and for each alternative). It is read-only: it applies no admission rule and changes nothing.</p>
+<!-- claim: VC03 -->
+
+<ul>
+<li><strong>Resident set.</strong> The deployments resident in the candidate's pool (or its backend when it has no pool) as
+  the runtime last listed them. <code>resident</code> is <code>true</code>/<code>false</code> from a successful listing, the last good listing
+  when the latest one failed (<code>carried_forward</code>), or <code>"unknown"</code> when the runtime does not report residency
+  (<code>not_reported</code>, for example a vLLM server) or has not been listed yet. A runtime that does not report
+  residency is never read as "not resident"; such deployments are listed in <code>residency_not_reported</code>, and when
+  no member reports, the resident set is <code>"unknown"</code>.</li>
+<li><strong>Budget and use.</strong> <code>budget</code> is <code>null</code> without a <code>memory_gb</code> for the pool ("not configured" in the
+  explanation). Otherwise it has the pool's <code>memory_gb</code> and <code>margin_gb</code>, <code>in_use_gb</code> (what was counted
+  without this choice), <code>with_choice_gb</code> (with it; equal to <code>in_use_gb</code> when the model is already counted),
+  <code>this_model_gb</code> and its source, and <code>fits</code>. The figures are the <a href="#which-figure-is-counted-for-a-model-memory_evidence">counted figures above</a>.
+  <strong>Unknown memory is <code>"unknown"</code>, never 0.</strong> Admission under <code>unknown_memory_policy: allow</code> still counts an
+  unknown figure as 0; the explanation does not show that 0. Any unknown member makes <code>with_choice_gb</code>
+  unknown, and <code>in_use_gb</code> is unknown when an unknown figure is already in use: another member's, or the
+  candidate's own once it is counted (for example assumed resident after it answered on a runtime that reports
+  no memory).</li>
+<li><strong>Estimated load cost.</strong> 0 ms for a resident model; otherwise the candidate's <code>cold_load</code> estimate and its
+  provenance (<a href="#cold-load-penalty-routingcold_load_penalty">cold-load penalty</a>). When residency is unknown,
+  the estimate applies only if the model is not resident.</li>
+<li><strong>Would it evict.</strong> <code>would_evict</code> is <code>false</code> when there is no budget or the choice fits; <code>true</code>, with the
+  ids in <code>evict</code>, when it does not fit and opt-in <code>lifecycle.auto_evict</code> has a plan that frees enough
+  (<a href="/docs/lifecycle/">lifecycle</a>); <code>"unknown"</code> when a counted figure is unknown. The plan is asked, never
+  carried out at decision time: what was really unloaded is the record's <code>evictions</code>.</li>
+<li><strong>No prompt text.</strong> Ids, numbers and fixed labels only.</li>
+</ul>
+<p>Explanation excerpt (fixture: <code>hot:8b</code> resident at 6 GB by <code>/api/ps</code>, <code>cold:14b</code> declared 9 GB, pool budget
+24 GB with a 1 GB margin, then 12 GB with <code>auto_evict</code>; <code>tests/test_admin_console.py -k "memory or resident"</code>):</p>
+<pre tabindex="0"><code class="language-text">memory: ollama/cold:14b: resident no (the runtime's own list of resident models); resident in pool pool: ollama/hot:8b; memory budget 24.0 GB (margin 1.0 GB): in use 6.0 GB, 15.0 GB with this model (9.0 GB, operator override); estimated load 7200 ms (estimate, from memory-heuristic); would evict: no.
+memory: ollama/cold:14b: resident no (the runtime's own list of resident models); resident in pool pool: ollama/hot:8b; memory budget 12.0 GB (margin 1.0 GB): in use 6.0 GB, 15.0 GB with this model (9.0 GB, operator override); estimated load 7200 ms (estimate, from memory-heuristic); would evict: yes (ollama/hot:8b).
+</code></pre>
+<p>Fixture evidence only; a live run on real hardware is NOT RUN.</p>
 <h2 id="slow-and-saturated-deployments-routingload-time-budgets">Slow and saturated deployments (<code>routing.load</code>, time budgets)</h2>
 <p>Ranking (section D) decides which deployment is expected to answer <em>best</em>. Two things it does not see are
 how long a deployment has actually been taking on your traffic, and whether its slot is busy right now.
@@ -1116,7 +1224,7 @@ Ollama's adapter continues to exclude the multi-choice field.</p></article>
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/b5fa1907f0c120ac56d28167aabbe4e9e439e42a">b5fa1907f0c1</a> on 2026-12-06. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.2.0">v1.2.0</a> (commit 2dc41e7eb946), which the installer pins.</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/f19027a6a9029e02264ed307024e69eeff2a23af">f19027a6a902</a> on 2026-12-10. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.3.0">v1.3.0</a> (commit 85aa6b1927e7), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -1128,6 +1236,6 @@ Ollama's adapter continues to exclude the multi-choice field.</p></article>
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=b5fa1907" defer></script>
+<script src="/assets/site.js?v=f19027a6" defer></script>
 </body>
 </html>

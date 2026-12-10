@@ -1,0 +1,719 @@
+<!doctype html>
+<!--
+ModelSaar. Created by Gopala Subramanium: https://me.sgopala.com
+Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
+-->
+<html lang="en" data-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Audit export · ModelSaar</title>
+<meta name="description" content="Export decision records for a date range with a hash chain, and verify that nothing was edited, removed or reordered.">
+<meta name="author" content="Gopala Subramanium">
+<link rel="canonical" href="https://modelsaar.com/docs/audit-export/">
+
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="ModelSaar">
+<meta property="og:title" content="Audit export · ModelSaar">
+<meta property="og:description" content="Export decision records for a date range with a hash chain, and verify that nothing was edited, removed or reordered.">
+<meta property="og:url" content="https://modelsaar.com/docs/audit-export/">
+<meta property="og:image" content="https://modelsaar.com/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="ModelSaar — one address for your local AI">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Audit export · ModelSaar">
+<meta name="twitter:description" content="Export decision records for a date range with a hash chain, and verify that nothing was edited, removed or reordered.">
+<meta name="twitter:image" content="https://modelsaar.com/assets/og.png">
+<meta name="theme-color" content="#0f5c50">
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/assets/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="sitemap" type="application/xml" href="/sitemap.xml">
+<link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/site.css?v=f19027a6">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Audit export", "description": "Export decision records for a date range with a hash chain, and verify that nothing was edited, removed or reordered.", "url": "https://modelsaar.com/docs/audit-export/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Audit export", "item": "https://modelsaar.com/docs/audit-export/"}]}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <a class="wordmark" href="/" aria-label="ModelSaar home">
+    <svg class="mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" focusable="false"><path d="M3 6h7l4 8-4 8H3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="M14 14h11" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M10 6h5M10 22h5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" opacity=".45"/></svg>
+    <span>ModelSaar</span>
+  </a>
+  <nav class="main-nav" aria-label="Main">
+    <ul id="nav-list"><li><a href="/get-started/">Get started</a></li><li><a href="/how-it-works/">How it works</a></li><li><a href="/integrations/">Integrations</a></li><li><a href="/docs/" aria-current="page">Docs</a></li><li><a href="/benchmarks/">Benchmarks</a></li><li><a href="/privacy/">Privacy</a></li><li><a href="/roadmap/">Roadmap</a></li><li><a href="https://github.com/gopalasubramanium/modelsaar" rel="noopener">Source on GitHub</a></li></ul>
+  </nav>
+</header>
+<main id="main" class="docs">
+<nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Audit export</li></ol></nav>
+<article class="doc"><header class="doc-head"><h1>Audit export</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/f19027a6a9029e02264ed307024e69eeff2a23af/docs/audit-export.md"><code>docs/audit-export.md</code></a> at commit <code>f19027a6a902</code>. The repository file is authoritative.</p></header><p><strong>Status.</strong> Specified in WO 5.1. The export side, <code>modelsaar audit export</code> and <code>GET /admin/audit/export</code>, is
+implemented in WO 5.2 (<code>src/modelsaar/audit_export.py</code>) and tested with fixture data in <code>tests/test_audit_export.py</code>.
+<code>modelsaar audit verify</code> is implemented in WO 5.3 (<code>src/modelsaar/audit_verify.py</code>, section 6.4) and tested with
+fixture exports in <code>tests/test_audit_verify.py</code>. Format identifier: <code>modelsaar.audit.v1</code>; projection identifier:
+<code>projection.v1</code>.</p>
+<h2 id="using-it-phase-5-summary">Using it (Phase 5 summary)</h2>
+<pre tabindex="0"><code class="language-bash">modelsaar audit export --from 2026-12-01 --to 2026-12-08 --format json --out decisions.jsonl
+modelsaar audit verify decisions.jsonl          # exit 0: intact; exit 1: the first failure is named
+</code></pre>
+<ul>
+<li>
+<p><strong>Export.</strong> <code>modelsaar audit export</code> reads the retained decision records in <code>[--from, --to)</code> (UTC, inclusive
+  start, exclusive end) and writes a JSON Lines (<code>--format json</code>) or CSV (<code>--format csv</code>) data file plus
+  <code>PATH.manifest.json</code>. Each record is reduced to the 32 fields of the <code>projection.v1</code> allow-list (section 3) and
+  sealed into one SHA-256 chain that both formats share. An empty range gives <code>count: 0</code>. <code>--via gateway</code> reads
+  the same export from <code>GET /admin/audit/export</code>, which requires the admin key; an inference key gets 403.
+  <!-- claim: AE01 --></p>
+</li>
+<li>
+<p><strong>Verify.</strong> <code>modelsaar audit verify PATH</code> checks the manifest, the record format, the range, <code>seq</code> and every
+  link of the chain, and names the first failure: a modified field, a deleted, inserted or reordered record, a
+  truncated tail, a manifest mismatch or a bad <code>seq</code> are each detected, in JSON and in CSV. The chain is not a
+  signature: an export whose data and manifest were both rewritten consistently still verifies, so keep the
+  manifest's hashes apart from the data (section 5). <!-- claim: AE02 --></p>
+</li>
+<li><strong>No content.</strong> Canary strings in prompts, system and instruction text, reasoning, tool arguments, tool results,
+  image text parts and completions reach no decision record, log, admin response or export in either format, with
+  <code>security.log_prompts</code> off and on. The export test also plants canaries in tool definitions and names, a
+  session id, the <code>user</code> field and the <code>model</code> field, and finds none in the data file or the manifest
+  (section 7). <!-- claim: AE03 --></li>
+<li><strong>Evidence.</strong> These statements rest on fixture stores and fixture gateways only (<code>tests/test_audit_export.py</code>,
+  <code>tests/test_audit_verify.py</code>, <code>tests/test_no_content_leak.py</code>). An export and verification of a real gateway's
+  decision history on a real machine is NOT RUN. <!-- claim: AE04 --></li>
+</ul>
+<h2 id="1-scope-and-source">1. Scope and source</h2>
+<ul>
+<li><strong>Source of truth.</strong> The export reads only the <code>decisions</code> table of the gateway's SQLite state store
+  (<code>store.py</code>): one row per request, <code>(request_id TEXT PRIMARY KEY, created_at REAL, record TEXT)</code>, where
+  <code>record</code> is the JSON of <code>routing.decision.Decision.as_dict()</code>. It never reads another table, a log, a backend
+  or a client, and it never reconstructs or invents a record or a field that the row does not hold.</li>
+<li><strong>Retention.</strong> Rows are kept for <code>observability.retention_days</code> (default 7). <code>Store.save_decision</code> deletes rows
+  older than <code>now - retention_days * 86400</code> <strong>each time a decision is written</strong>, so pruning happens only on
+  writes: rows older than the nominal window can still be present if nothing has been written since. With
+  <code>observability.decision_log: false</code> no new decision rows are recorded, but rows already retained stay in the
+  database and are exported until they are pruned; since nothing is written while the log is off, nothing prunes
+  them either. The manifest's <code>warnings</code> say so. Without a state database nothing is retained and every export is
+  empty.</li>
+<li><strong>Snapshot semantics.</strong> <code>save_decision</code> uses <code>INSERT OR REPLACE</code> and stamps the row with <code>time.time()</code> at each
+  write, so a record written more than once for one request keeps only its last version, and the row's
+  <code>created_at</code> is the time of that last write. An export is a snapshot of the store at export time; the chain
+  proves that an export file was not altered after it was produced, not that the store was never changed before.</li>
+<li><strong>Dry runs</strong> leave no record (<code>Router._record</code> returns before saving), so they never appear in an export.</li>
+</ul>
+<h2 id="2-range-selection">2. Range selection</h2>
+<ul>
+<li><code>--from</code> and <code>--to</code> are UTC instants (ISO 8601; a bare date means <code>00:00:00Z</code> that day; a time with an offset is
+  converted to UTC; a time without an offset is read as UTC).</li>
+<li>A row is in range when <code>from &lt;= row.created_at &lt; to</code>: <strong>inclusive start, exclusive end</strong>, compared on the
+  store row's <code>created_at</code> (the last write time, indexed as <code>decisions_created</code>), not on the record's own
+  <code>created_at</code> (the decision's start).</li>
+<li>Rows are ordered by <code>(row.created_at ascending, request_id ascending)</code>; the tie-break makes the order total.</li>
+<li><code>to</code> must be later than <code>from</code>; otherwise the export is refused with a usage error and no file is written.</li>
+<li>An empty range is valid: it produces a manifest with <code>count: 0</code> and data files with no records (section 6).</li>
+<li><strong>Completeness.</strong> The export reads every row in the range, however many. It opens the state database
+  read-only (SQLite URI <code>mode=ro</code>: a missing database is never created and nothing is written through that
+  connection; SQLite may create the WAL sidecar files) in one read transaction, so every page and
+  <code>oldest_retained_at</code> see one snapshot and a gateway writing meanwhile is neither blocked nor half-seen. It pages
+  through the range with a keyset cursor on <code>(created_at, request_id)</code>, 500 rows a page; there is no row limit.
+  <code>modelsaar audit export</code> streams each projected record to the data file, so its memory is bounded by a page;
+  <code>GET /admin/audit/export</code> returns the whole projected export in one response body.</li>
+</ul>
+<h2 id="3-the-allow-list-projection-projectionv1">3. The allow-list projection (<code>projection.v1</code>)</h2>
+<p>The export never writes a stored record as it is. Each record is reduced to exactly the fields below, in this
+order; any other key in the stored record, including keys added by later versions, is dropped. A field whose
+source is missing, empty or of the wrong type is <code>null</code>: the projection never emits an empty string, so <code>null</code>
+and <code>""</code> cannot be confused.</p>
+<p>Types: <code>string</code>, <code>int</code> (JSON integer), <code>bool</code>, <code>json</code> (a JSON array or object). No field is a float (section 4).</p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>#</th>
+<th>field</th>
+<th>type</th>
+<th>source in the stored record</th>
+<th>why it is included</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td><code>request_id</code></td>
+<td>string</td>
+<td><code>request_id</code> (gateway-generated <code>req_</code> + 16 hex)</td>
+<td>Identifies the decision; joins the export to <code>/admin/decisions/{id}</code> and <code>modelsaar explain</code>. Never client-chosen.</td>
+</tr>
+<tr>
+<td>2</td>
+<td><code>created_at</code></td>
+<td>string</td>
+<td><code>created_at</code> (decision start, epoch seconds) as UTC ISO 8601 with microseconds and <code>Z</code></td>
+<td>When the request was routed.</td>
+</tr>
+<tr>
+<td>3</td>
+<td><code>recorded_at</code></td>
+<td>string</td>
+<td>the store row's <code>created_at</code> (last write), same format</td>
+<td>The instant the range is selected on; makes range membership checkable from the export itself.</td>
+</tr>
+<tr>
+<td>4</td>
+<td><code>endpoint</code></td>
+<td>string</td>
+<td><code>endpoint</code> (<code>chat</code>, <code>embeddings</code>, <code>decisions</code>, <code>vote</code>, <code>ensemble</code>, …; a fixed gateway set)</td>
+<td>Which API surface the decision belongs to.</td>
+</tr>
+<tr>
+<td>5</td>
+<td><code>caller_hash</code></td>
+<td>string or null</td>
+<td><code>caller_hash</code> (section 3.1): recorded for keyed requests since WO 5.2; <code>null</code> for loopback-trusted requests and every earlier record</td>
+<td>Which authenticated caller made the request, as a pseudonym.</td>
+</tr>
+<tr>
+<td>6</td>
+<td><code>caller_hash_status</code></td>
+<td>string</td>
+<td>see section 3.1: <code>recorded</code>, <code>not_recorded</code> or <code>loopback_trusted</code></td>
+<td>Says why <code>caller_hash</code> is null, so a missing identity is never read as an anonymous one.</td>
+</tr>
+<tr>
+<td>7</td>
+<td><code>requested_model</code></td>
+<td>string</td>
+<td><code>requested_model</code>, verbatim only when it is a recognised name (section 3.2); otherwise <code>"unrecognised:sha256:&lt;64 hex&gt;"</code></td>
+<td>What the caller asked for, without exporting client-chosen free text.</td>
+</tr>
+<tr>
+<td>8</td>
+<td><code>alias</code></td>
+<td>string or null</td>
+<td><code>alias</code> (resolved alias name from the configuration)</td>
+<td>Which routing policy applied.</td>
+</tr>
+<tr>
+<td>9</td>
+<td><code>explicit</code></td>
+<td>bool</td>
+<td><code>explicit</code></td>
+<td>Whether a deployment was named directly rather than chosen by an alias.</td>
+</tr>
+<tr>
+<td>10</td>
+<td><code>primary_task</code></td>
+<td>string or null</td>
+<td><code>requirements.primary_task</code> (a label from a fixed task set)</td>
+<td>The task the ranking used.</td>
+</tr>
+<tr>
+<td>11</td>
+<td><code>chosen</code></td>
+<td>string or null</td>
+<td><code>chosen</code> (a configured deployment id)</td>
+<td>The deployment that answered, or null when none did.</td>
+</tr>
+<tr>
+<td>12</td>
+<td><code>outcome</code></td>
+<td>string</td>
+<td><code>outcome</code> (a fixed gateway code: <code>ok</code>, <code>no_eligible</code>, <code>admission_rejected</code>, <code>burst_cap_exhausted</code>, …)</td>
+<td>How the request ended.</td>
+</tr>
+<tr>
+<td>13</td>
+<td><code>stream</code></td>
+<td>bool</td>
+<td><code>stream</code></td>
+<td>Whether the answer was streamed (affects latency fields).</td>
+</tr>
+<tr>
+<td>14</td>
+<td><code>failover_allowed</code></td>
+<td>bool</td>
+<td><code>failover_allowed</code></td>
+<td>Invariant 3: tool follow-ups, continuations and pinned sessions record <code>false</code>.</td>
+</tr>
+<tr>
+<td>15</td>
+<td><code>failover_note</code></td>
+<td>string or null</td>
+<td><code>failover_note</code>, sanitised (section 3.3)</td>
+<td>Why failover was or was not allowed.</td>
+</tr>
+<tr>
+<td>16</td>
+<td><code>pin_reason</code></td>
+<td>string or null</td>
+<td><code>pin_reason</code> (<code>tool_round_trip</code>, <code>continuation</code>, <code>session</code>)</td>
+<td>What tied the request to one deployment.</td>
+</tr>
+<tr>
+<td>17</td>
+<td><code>failover_attempts</code></td>
+<td>json</td>
+<td><code>failover[]</code>, each reduced to <code>{"deployment", "retryable"}</code></td>
+<td>Which deployments were tried before the answer; the upstream error text is excluded.</td>
+</tr>
+<tr>
+<td>18</td>
+<td><code>blockers</code></td>
+<td>json</td>
+<td><code>exclusions</code> (deployment id → list of reasons), each reason sanitised (section 3.3)</td>
+<td>Invariant 2: why each deployment could not serve the request.</td>
+</tr>
+<tr>
+<td>19</td>
+<td><code>remedies</code></td>
+<td>json</td>
+<td><code>remedies</code> (list), each sanitised (section 3.3)</td>
+<td>Invariant 2: what would make a deployment eligible.</td>
+</tr>
+<tr>
+<td>20</td>
+<td><code>locality_mode</code></td>
+<td>string or null</td>
+<td><code>locality_mode</code></td>
+<td>The policy in force when the decision was made.</td>
+</tr>
+<tr>
+<td>21</td>
+<td><code>escalated_to_cloud</code></td>
+<td>bool or null</td>
+<td><code>escalated_to_cloud</code>; <code>null</code> when absent (every mode but <code>local_first_burst</code>, and older records)</td>
+<td>Phase 4 provenance: whether the request went to a cloud deployment.</td>
+</tr>
+<tr>
+<td>22</td>
+<td><code>escalation_reason</code></td>
+<td>string or null</td>
+<td><code>escalation_reason</code> (a fixed code)</td>
+<td>Why it did or did not escalate.</td>
+</tr>
+<tr>
+<td>23</td>
+<td><code>redaction_mode</code></td>
+<td>string or null</td>
+<td><code>redaction.mode</code></td>
+<td>Which redaction applied to a cloud-bound body.</td>
+</tr>
+<tr>
+<td>24</td>
+<td><code>redaction_counts</code></td>
+<td>json or null</td>
+<td><code>redaction.counts</code> (entity type → int)</td>
+<td>What redaction did, as counts only; never matched text.</td>
+</tr>
+<tr>
+<td>25</td>
+<td><code>spend_micros</code></td>
+<td>int or null</td>
+<td>the chosen cloud deployment's <code>cloud[chosen].reservation</code>, by its <code>state</code> (section 3.4), times 1 000 000, rounded to the nearest integer</td>
+<td>Cloud spend counted against the caps, in integer micro-units of the operator's price-table currency (no conversion).</td>
+</tr>
+<tr>
+<td>26</td>
+<td><code>spend_state</code></td>
+<td>string or null</td>
+<td>the same reservation's <code>state</code> (<code>reserved</code>, <code>reconciled</code>, <code>stood</code>, <code>released</code>), or <code>null</code> when there is no reservation</td>
+<td>Says what <code>spend_micros</code> is: a reconciled cost, a reservation that stands as spent, or nothing (released).</td>
+</tr>
+<tr>
+<td>27</td>
+<td><code>cap_exhausted</code></td>
+<td>string or null</td>
+<td><code>cap_exhausted.name</code></td>
+<td>Which hard cap refused the request, if one did.</td>
+</tr>
+<tr>
+<td>28</td>
+<td><code>routing_ms</code></td>
+<td>int or null</td>
+<td><code>overhead_ms</code>, rounded</td>
+<td>Gateway routing overhead.</td>
+</tr>
+<tr>
+<td>29</td>
+<td><code>admission_wait_ms</code></td>
+<td>int or null</td>
+<td><code>timing.admission_wait_ms</code></td>
+<td>Time queued for admission.</td>
+</tr>
+<tr>
+<td>30</td>
+<td><code>service_ms</code></td>
+<td>int or null</td>
+<td><code>timing.service_ms</code></td>
+<td>Time the answering deployment took.</td>
+</tr>
+<tr>
+<td>31</td>
+<td><code>first_byte_ms</code></td>
+<td>int or null</td>
+<td><code>timing.ttft_ms</code></td>
+<td>Time to the first streamed byte.</td>
+</tr>
+<tr>
+<td>32</td>
+<td><code>config_hash</code></td>
+<td>string or null</td>
+<td><code>config_hash</code></td>
+<td>Which configuration made the decision.</td>
+</tr>
+</tbody>
+</table>
+<p>Rounding: a millisecond value is rounded to the nearest integer with ties to even (Python's <code>round</code>); a missing
+value stays <code>null</code> and is never 0. Latency fields come only from the record; nothing is measured at export time.</p>
+<h3 id="31-caller_hash">3.1 <code>caller_hash</code></h3>
+<ul>
+<li><strong>Definition.</strong> A nullable SHA-256 pseudonym of the authenticated caller:
+  <code>caller_hash = sha256("modelsaar.audit.caller.v1" || 0x00 || caller_digest)</code> as 64 lower-case hex, where
+  <code>caller_digest</code> is the full SHA-256 hex digest of the caller's key that <code>security.Auth.caller(full=True)</code>
+  computes. It is sourced only from that authenticated identity hash: never from a raw key, the 12-hex caller id
+  that scopes affinity and keys the feedback binding, an alias, a session id or any other client-chosen value.
+  The domain separation means the exported value is neither the caller id nor usable as the HMAC key of
+  <code>feedback_binding</code>.</li>
+<li><strong>Capture (WO 5.2).</strong> The value is computed once per request where the key is checked
+  (<code>server._require_caller</code>, and the cluster-job owner check) by <code>security.bind_audit_caller</code>, and taken by every
+  <code>Decision</code> created while that request runs; the record stores it as <code>caller_hash</code> and nothing else. The raw
+  key, its full digest and the 12-hex caller id never enter a record. The binding lives in a request-scoped
+  context variable that <code>security.AuditCallerScope</code> (ASGI middleware) clears when each request starts and resets in
+  <code>finally</code> when it ends, so overlapping requests from different keys cannot exchange it. A request accepted
+  without a key under <code>security.trust_loopback</code>, and any unauthenticated path, binds nothing.</li>
+<li><strong>Status.</strong> The export reports <code>caller_hash_status: "recorded"</code> when the record holds a 64-hex <code>caller_hash</code>;
+  otherwise <code>caller_hash: null</code> with <code>loopback_trusted</code> (the record says <code>caller: "loopback-trusted"</code>) or
+  <code>not_recorded</code> (a keyed request recorded before WO 5.2, or any record without the field). Records of keyed
+  requests written before WO 5.2 carry no caller field by design (WO 1.9, <code>security.recorded_caller</code>): no hash is
+  derived, guessed or back-filled for them.</li>
+<li><strong>Privacy implications of capturing it.</strong> <code>caller_hash</code> is a stable pseudonymous identifier: it links every
+  request made with the same key, inside one export and across exports, for as long as the records are retained
+  (<code>observability.retention_days</code>) and for as long as any export file is kept, which retention does not govern. It
+  changes when the key is rotated. It is not anonymous: anyone who holds a key can compute its <code>caller_hash</code> and
+  find that caller's requests in an export. Gateway keys are generated as 32 random bytes
+  (<code>secrets.token_urlsafe(32)</code>), so the hash cannot be reversed by guessing; a short operator-chosen key could be
+  guessed by hashing candidates. No per-installation secret is mixed into the derivation (section 9).
+  <code>docs/privacy.md</code> states the field, its linkability and its retention.</li>
+</ul>
+<h3 id="32-requested_model">3.2 <code>requested_model</code></h3>
+<p>The <code>model</code> field is client-chosen and can hold any text. It is exported verbatim only when it equals the
+record's <code>alias</code>, the record's <code>chosen</code>, a key of the record's <code>exclusions</code>, a <code>deployment</code> in its
+<code>candidates</code>, or <code>auto</code>: names that come from the configuration or the gateway. Any other value is exported as
+<code>unrecognised:sha256:</code> followed by the SHA-256 hex of its UTF-8 bytes, so a misdirected or deliberately crafted
+model name never reaches the export as text while identical values remain comparable.</p>
+<h3 id="33-sanitising-gateway-text-fields">3.3 Sanitising gateway text fields</h3>
+<p><code>failover_note</code>, every string in <code>blockers</code> and every string in <code>remedies</code> are gateway-generated sentences, but
+some quote request-derived values (for example <code>model '&lt;requested_model&gt;' is neither an alias nor a known
+deployment</code>). Each is, in order:</p>
+<ol>
+<li>stripped of every occurrence of the raw <code>requested_model</code> when that value is not recognised (section 3.2),
+   both as written and as quoted by Python's <code>repr</code> (the form gateway sentences use), replaced by
+   <code>[requested_model]</code>;</li>
+<li>passed through <code>admin_console.scrub_text</code> (URL credentials and query values removed);</li>
+<li>passed through <code>security.redact</code> (key-like strings removed);</li>
+<li>cut to 300 characters.</li>
+</ol>
+<p>WO 5.2 must prove the result with canary strings (section 8), not assume it.</p>
+<h3 id="34-spend_micros-by-reservation-state">3.4 <code>spend_micros</code> by reservation state</h3>
+<p>The reservation is the chosen cloud deployment's <code>cloud[chosen].reservation</code> in an escalated record
+(<code>routing/router.py</code>: <code>_burst_escalate</code> reserves, <code>burst_settle</code> reconciles or lets it stand, <code>burst_release</code>
+releases). <code>spend_micros</code> follows its <code>state</code>:</p>
+<table tabindex="0">
+<thead>
+<tr>
+<th><code>state</code></th>
+<th>what it means in the ledger</th>
+<th><code>spend_micros</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>reconciled</code></td>
+<td>the answer reported usage; its actual cost replaced the reservation</td>
+<td><code>reconciled_cost</code></td>
+</tr>
+<tr>
+<td><code>stood</code></td>
+<td>usage was missing; the maximum-cost reservation stands as spent</td>
+<td><code>cost</code> (the reserved maximum)</td>
+</tr>
+<tr>
+<td><code>reserved</code></td>
+<td>not normally stored: <code>Router._record</code> settles a still-reserved reservation as <code>stood</code> before it saves the record; if a stored record holds it anyway</td>
+<td><code>cost</code> (the reserved maximum, still counted against the caps)</td>
+</tr>
+<tr>
+<td><code>released</code></td>
+<td>nothing was sent (admission refused, connection failed, deadline, a refusal before dispatch); the reservation was freed</td>
+<td><code>null</code></td>
+</tr>
+<tr>
+<td>no reservation (not escalated, not burst mode, a dry run, an older record)</td>
+<td>nothing was reserved</td>
+<td><code>null</code></td>
+</tr>
+</tbody>
+</table>
+<p>If a stored state lacks its matching amount (<code>reconciled</code> without <code>reconciled_cost</code>; <code>stood</code> or <code>reserved</code> without
+<code>cost</code>), or the state is not one of the four above, <code>spend_micros</code> is <code>null</code>: the export never falls back to a
+different amount and never estimates one. <code>spend_state</code> is still exported as stored (<code>null</code> when there is no
+reservation), so a missing amount stays visible.</p>
+<h2 id="4-canonical-json">4. Canonical JSON</h2>
+<p><code>canonical(x)</code> is the UTF-8 encoding of <code>x</code> serialised with:</p>
+<ul>
+<li>object keys sorted by code point, at every level;</li>
+<li>no insignificant whitespace: separators <code>,</code> and <code>:</code> with no spaces, no trailing newline;</li>
+<li>strings as JSON strings with non-ASCII characters written as themselves (UTF-8), not <code>\u</code> escapes; control
+  characters, <code>"</code> and <code>\</code> escaped as JSON requires;</li>
+<li>integers in plain decimal; <code>true</code>, <code>false</code>, <code>null</code>;</li>
+<li>no floats, NaN or infinities (the projection has none; an implementation must refuse to serialise one rather
+  than pick a representation).</li>
+</ul>
+<p>In Python: <code>json.dumps(x, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8")</code>.</p>
+<h2 id="5-the-hash-chain">5. The hash chain</h2>
+<ul>
+<li><strong>Genesis.</strong> The export parameters, as a canonical JSON object:
+  <code>{"format":"modelsaar.audit.v1","from":&lt;from&gt;,"projection":"projection.v1","to":&lt;to&gt;}</code> with <code>from</code> and <code>to</code> as
+  UTC ISO 8601 strings with microseconds and <code>Z</code>. Then
+  <code>hash_0 = sha256("modelsaar.audit.genesis.v1" || 0x00 || canonical(params))</code>.
+  The genesis depends only on the format, the projection and the range: not on the output format, the export time
+  or the tool version, so the JSON and CSV exports of one range share one chain and a re-export of an unchanged
+  store reproduces it.</li>
+<li><strong>Links.</strong> For record <code>i</code> (1-based, in the order of section 2):
+  <code>hash_i = sha256(hash_{i-1} || canonical(record_i))</code>, where <code>hash_{i-1}</code> is the 32 raw digest bytes (not hex)
+  and <code>record_i</code> is the projected record (section 3). Hashes are written as 64 lower-case hex characters.</li>
+<li><strong>What it detects.</strong> A modified field, a deleted, inserted or reordered record, and a truncated tail (against the
+  manifest's <code>count</code> and <code>last_hash</code>) all change a hash that <code>modelsaar audit verify</code> (section 6.4) recomputes. It is
+  not a signature: anyone can recompute a consistent chain for altered records, so the manifest's hashes must be
+  kept or published separately from the data if they are to prove anything. Signatures and keys are out of scope
+  (WO 5.3 non-goal).</li>
+</ul>
+<h2 id="6-files">6. Files</h2>
+<p>One export writes a data file and a manifest next to it (<code>--out PATH</code> names the data file; the manifest is
+<code>PATH.manifest.json</code>). Each file is written to a temporary name and renamed into place; an existing file is
+replaced only with <code>--force</code>. <code>--via store</code> (the default) reads the state database directly; <code>--via gateway</code>
+calls <code>GET /admin/audit/export?from=…&amp;to=…&amp;format=json|csv</code> with the admin key, which answers
+<code>{"manifest": {…}, "data": "&lt;the data file&gt;"}</code> (an inference key gets 403; a missing or bad range 400). The CLI
+checks the data against the manifest's <code>data_file.sha256</code> and sets <code>data_file.name</code> to the file it writes.</p>
+<h3 id="60-seq-both-formats">6.0 <code>seq</code> (both formats)</h3>
+<p><code>seq</code> is an integer, exactly <code>1, 2, …, count</code> in chain order: the first record has <code>seq</code> 1, each next record adds
+1, and the last has <code>seq</code> equal to the manifest's <code>count</code>. It is envelope metadata, outside the projection and
+outside the hashed bytes (<code>canonical(record_i)</code> does not contain it), so the chain alone cannot catch a bad <code>seq</code>.
+<code>modelsaar audit verify</code> (section 6.4) therefore checks it explicitly and rejects, naming the first bad position:
+a <code>seq</code> that is not an integer, does not start at 1, has a gap, repeats, is out of order, or ends at a value other
+than <code>count</code>, even when every record hash still matches.</p>
+<h3 id="61-json-format-json-json-lines">6.1 JSON (<code>--format json</code>): JSON Lines</h3>
+<p>One line per record, in chain order, each line the canonical JSON of
+<code>{"hash": &lt;hash_i&gt;, "record": &lt;record_i&gt;, "seq": &lt;i&gt;}</code> followed by <code>\n</code> (LF). An empty export is an empty file.</p>
+<h3 id="62-csv-format-csv">6.2 CSV (<code>--format csv</code>)</h3>
+<ul>
+<li>RFC 4180: comma separator, <code>"</code> quoting only where needed, CRLF line ends, UTF-8 without a byte-order mark.</li>
+<li>A header row, then one row per record in chain order.</li>
+<li>Column order: <code>seq</code> (section 6.0), <code>hash</code>, then the 32 projection fields in the order of section 3 (<code>request_id</code> …
+  <code>config_hash</code>).</li>
+<li>Cells: <code>null</code> is an empty cell (the projection never emits <code>""</code>, so this is unambiguous); <code>bool</code> is <code>true</code> or
+  <code>false</code>; <code>int</code> is plain decimal; <code>json</code> fields are the canonical JSON of the value. A verifier rebuilds each
+  record from the cells using the column types of section 3 and recomputes the same chain as the JSON export.</li>
+<li>Spreadsheet formula injection: values are written verbatim (the chain requires it). Exported strings are
+  configuration names, fixed codes, hashes and sanitised gateway sentences, but a configured alias or deployment
+  name starting with <code>=</code>, <code>+</code>, <code>-</code> or <code>@</code> would be shown as a formula by some spreadsheet programs; open the CSV as
+  text or import it with that column typed as text.</li>
+</ul>
+<h3 id="63-manifest">6.3 Manifest</h3>
+<p>A canonical JSON object (one line, LF-terminated) with exactly these keys:</p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>key</th>
+<th>value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>format</code></td>
+<td><code>modelsaar.audit.v1</code></td>
+</tr>
+<tr>
+<td><code>projection</code></td>
+<td><code>projection.v1</code></td>
+</tr>
+<tr>
+<td><code>tool</code></td>
+<td><code>{"name":"modelsaar","version":&lt;package version&gt;}</code></td>
+</tr>
+<tr>
+<td><code>generated_at</code></td>
+<td>export time, UTC ISO 8601 with microseconds</td>
+</tr>
+<tr>
+<td><code>source</code></td>
+<td><code>store</code> (read directly) or <code>admin_endpoint</code> (through <code>GET /admin/audit/export</code>)</td>
+</tr>
+<tr>
+<td><code>range</code></td>
+<td><code>{"from":…,"to":…,"basis":"recorded_at","start":"inclusive","end":"exclusive","timezone":"UTC"}</code></td>
+</tr>
+<tr>
+<td><code>count</code></td>
+<td>number of records</td>
+</tr>
+<tr>
+<td><code>genesis_hash</code></td>
+<td><code>hash_0</code></td>
+</tr>
+<tr>
+<td><code>first_hash</code></td>
+<td><code>hash_1</code>, or <code>null</code> when <code>count</code> is 0</td>
+</tr>
+<tr>
+<td><code>last_hash</code></td>
+<td><code>hash_count</code>, or <code>null</code> when <code>count</code> is 0</td>
+</tr>
+<tr>
+<td><code>retention_days</code></td>
+<td><code>observability.retention_days</code> at export time</td>
+</tr>
+<tr>
+<td><code>retained_window_start</code></td>
+<td><code>generated_at - retention_days</code> days: the start of the nominal retained window</td>
+</tr>
+<tr>
+<td><code>oldest_retained_at</code></td>
+<td>the earliest <code>recorded_at</code> in the store at export time, or <code>null</code> if it is empty</td>
+</tr>
+<tr>
+<td><code>range_starts_before_retained_window</code></td>
+<td><code>true</code> when <code>from</code> is earlier than <code>retained_window_start</code></td>
+</tr>
+<tr>
+<td><code>warnings</code></td>
+<td>a list of plain sentences; empty when there is nothing to warn about</td>
+</tr>
+<tr>
+<td><code>data_file</code></td>
+<td><code>{"name":&lt;file name&gt;,"format":"json"|"csv","sha256":&lt;hex of the file's bytes&gt;}</code></td>
+</tr>
+</tbody>
+</table>
+<p>When <code>range_starts_before_retained_window</code> is true, the export also warns on standard error, and <code>warnings</code>
+says that records before <code>retained_window_start</code> may have been deleted by retention and that the export holds
+only what the store still retains. <code>generated_at</code>, <code>source</code> and <code>data_file</code> are not part of the chain, so two
+exports of an unchanged range agree on every hash.</p>
+<h3 id="64-verification-modelsaar-audit-verify-path">6.4 Verification (<code>modelsaar audit verify PATH</code>)</h3>
+<p><code>PATH</code> is the data file; the manifest is <code>PATH.manifest.json</code>. The exit status is 0 when the export is intact and 1
+otherwise; a failure is printed on standard error as <code>FAILED: &lt;kind&gt; at record &lt;index&gt;: &lt;detail&gt;</code> (<code>--json</code> prints
+<code>{"ok","count","kind","index","detail","last_hash","format"}</code> instead). <code>index</code> is the 1-based position of the first
+bad record in chain order, or absent for a file- or manifest-level failure. There are no signatures or keys
+(section 5): an intact result means the data file, its chain and its manifest agree, not who produced them.</p>
+<p>Checks, in this order; the first failure is reported:</p>
+<ol>
+<li><strong>The manifest</strong> exists (<code>manifest_missing</code>), is canonical JSON on one LF-terminated line with exactly the keys
+   and value types of section 6.3, and states <code>format</code>, <code>projection</code> and the <code>range</code> constants
+   (<code>manifest_invalid</code>). Its <code>genesis_hash</code> is recomputed from the range; that hash and the agreement of
+   <code>count</code>/<code>first_hash</code>/<code>last_hash</code> nullness and <code>range_starts_before_retained_window</code> (with a warning when it
+   is true) are checked (<code>manifest_mismatch</code>).</li>
+<li><strong>The data file</strong> exists (<code>data_missing</code>) and has the name <code>data_file.name</code> gives (<code>manifest_mismatch</code>).</li>
+<li><strong>Each record, in order:</strong>
+   * it parses: a JSON line is the canonical JSON of exactly <code>{hash, record, seq}</code> ending in LF; a CSV file has the
+     exact header and 34 cells a row (<code>format_error</code>);
+   * the record has exactly the 32 fields of section 3 with their types, never <code>""</code>; a CSV record is rebuilt from
+     its cells by the column types, with JSON cells in canonical form (<code>record_invalid</code>);
+   * its <code>recorded_at</code> lies in <code>[from, to)</code> (<code>out_of_range</code>);
+   * its <code>seq</code> is its position. Otherwise, in this order of precedence: not an integer (<code>seq_invalid_type</code>), not
+     1 at the first record (<code>seq_wrong_start</code>), a value already seen (<code>seq_duplicate</code>), a value that belongs
+     elsewhere because its position's value is earlier or later in the file (<code>seq_out_of_order</code>), the last record's
+     value is not its position (<code>seq_end_mismatch</code>), and otherwise a missing value (<code>seq_gap</code>). The seq column
+     alone is read ahead for this precedence;
+   * its <code>hash</code> is 64 lower-case hex (<code>format_error</code>) and equals <code>sha256(previous || canonical(record))</code>
+     (<code>hash_mismatch</code>: this record, or one before it, was changed, removed, added or moved);
+   * a record beyond the manifest's <code>count</code> is <code>extra_records</code>.</li>
+<li><strong>The end:</strong> fewer records than <code>count</code> is <code>truncated</code> (at the first missing position); <code>first_hash</code> and
+   <code>last_hash</code> must equal the recomputed chain, and <code>data_file.sha256</code> the file's bytes (<code>manifest_mismatch</code>).</li>
+</ol>
+<h2 id="7-excluded-field-classes">7. Excluded field classes</h2>
+<p>The projection is an allow-list, so everything not in section 3 is excluded. These classes are excluded by name,
+whatever <code>security.log_prompts</code> is set to:</p>
+<ul>
+<li><strong>Prompt content:</strong> messages, system prompts, instructions, any user, assistant or tool message text; the
+  decisions endpoint's <code>state</code> and <code>questions</code>.</li>
+<li><strong>Completion content:</strong> answer text, choices, decision answers.</li>
+<li><strong>Tool content:</strong> tool definitions and schemas, tool arguments, tool results, tool call ids
+  (<code>requirements.outstanding_tool_call_ids</code>) and called tool names (<code>response.tool_names</code>, which come from the
+  client's tool definitions).</li>
+<li><strong>Reasoning content:</strong> <code>reasoning_content</code> and any thinking or reasoning text or budget detail beyond the
+  fields of section 3.</li>
+<li><strong>Media:</strong> images, audio, video and any data URL.</li>
+<li><strong>Client-chosen identifiers and free text:</strong> session ids and affinity keys, an unrecognised <code>requested_model</code>
+  (hashed instead, section 3.2), the OpenAI <code>user</code> field, client metadata, and any header value.</li>
+<li><strong>Credentials and caller-derived secrets:</strong> API and admin keys, the caller id, provider credentials or their
+  references, and <code>feedback_binding</code> (a per-request HMAC keyed by the caller id).</li>
+<li><strong>Upstream and diagnostic free text:</strong> <code>outcome_detail</code>, <code>failover[].error</code>, <code>classifier.note</code>,
+  <code>translation_notes</code>, <code>requirements_note</code>, <code>compat</code> notes, cascade and research traces, and <code>reasons</code> (narrative
+  sentences that can quote the requested model; the structured fields carry the same facts).</li>
+<li><strong>Routing internals not needed for audit:</strong> <code>candidates</code> scores and estimates, <code>requirements.signals</code>,
+  <code>deployment_facts</code>, <code>exclusion_remedies</code>, <code>load</code>, <code>budget</code>, <code>scheduling</code>, <code>evictions</code>, <code>affinity</code>, <code>evidence</code>,
+  <code>served_fingerprint</code>, <code>local_classification</code> and the per-candidate <code>cloud</code> entries beyond the spend fields. They
+  remain available, metadata only, through <code>/admin/decisions/{id}</code> and the console for whoever holds the admin key.</li>
+<li><strong>Fields this projection does not know:</strong> any key added to records after <code>projection.v1</code>. A new field enters
+  the export only through a new projection version and an update to this document.</li>
+</ul>
+<h2 id="8-requirements-on-wo-52-and-wo-53-tests">8. Requirements on WO 5.2 and WO 5.3 tests</h2>
+<p>These are the checks that turn this specification into evidence. The WO 5.2 checks run in
+<code>tests/test_audit_export.py</code> and the WO 5.3 checks in <code>tests/test_audit_verify.py</code>, on fixture data only:</p>
+<ul>
+<li>Range boundaries in UTC: a row at exactly <code>from</code> is included, one at exactly <code>to</code> is excluded.</li>
+<li>An empty range produces <code>count: 0</code>, <code>first_hash: null</code>, <code>last_hash: null</code> and the genesis hash.</li>
+<li>The JSON and CSV exports of one range carry the same hashes, and both match the manifest.</li>
+<li>The admin key is required on <code>GET /admin/audit/export</code> (an inference key is refused).</li>
+<li>Every manifest key above is present with the documented value.</li>
+<li>Canary strings sent in the prompt, a system message, tool definitions, tool names, tool arguments, tool results,
+  a reasoning field, an image's text part, a session id header and body field, the <code>user</code> field and the <code>model</code>
+  field are absent from every byte of the data file and the manifest.</li>
+<li>An extra unknown key holding a canary, injected into a stored record, does not reach the export, and the
+  exported key set equals the 32 fields of section 3 exactly.</li>
+<li>Historical records export <code>caller_hash: null</code> with <code>not_recorded</code> or <code>loopback_trusted</code>; no test expects a
+  derived hash for a record that did not capture one.</li>
+<li><code>spend_micros</code> by state (section 3.4), with fixture cloud requests: a <code>reconciled</code> reservation exports
+  <code>reconciled_cost</code>; a <code>stood</code> reservation (usage missing) exports the reserved <code>cost</code>; a <code>released</code> reservation
+  (nothing sent, for example admission refused or a required-redaction refusal) exports <code>spend_micros: null</code> with
+  <code>spend_state: "released"</code>, never the estimated cost; a non-escalated record exports <code>null</code> for both; a stored
+  state without its matching amount exports <code>spend_micros: null</code>.</li>
+<li>WO 5.3: a modified field, a deleted row, an inserted row, reordered rows, a truncated tail and a manifest
+  mismatch are each detected, for JSON and for CSV, and an intact export verifies.</li>
+<li>WO 5.3, sequence tampering: with every record and hash left intact, a <code>seq</code> gap, a duplicated <code>seq</code>, swapped
+  <code>seq</code> values, a <code>seq</code> not starting at 1, a non-integer <code>seq</code> and a last <code>seq</code> different from <code>count</code> are each
+  rejected, for JSON and for CSV, naming the first bad position.</li>
+</ul>
+<h2 id="9-decisions-recorded-in-wo-52">9. Decisions (recorded in WO 5.2)</h2>
+<p>The orchestrator resolved the questions this specification left open:</p>
+<ul>
+<li><strong><code>caller_hash</code> is captured</strong> for keyed requests from WO 5.2 on (section 3.1), derived from the full
+  <code>Auth.caller(full=True)</code> digest with the domain separation of section 3.1.</li>
+<li><strong>No per-installation secret.</strong> The derivation has none. The consequences are accepted and stated: the value is
+  a stable pseudonym that links all requests made with one key, across exports, until the key is rotated, and a
+  weak operator-chosen key could be found by hashing guesses. Generated keys (32 random bytes) cannot.</li>
+<li><strong>Historical records stay null.</strong> Records written before WO 5.2 export <code>not_recorded</code> or <code>loopback_trusted</code>;
+  nothing is back-filled.</li>
+<li><strong>The 300-character cap on sanitised sentences stays</strong> (section 3.3).</li>
+</ul></article>
+</main>
+<footer class="foot">
+  <div class="foot-grid">
+    <div>
+      <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
+      <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/f19027a6a9029e02264ed307024e69eeff2a23af">f19027a6a902</a> on 2026-12-10. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.3.0">v1.3.0</a> (commit 85aa6b1927e7), which the installer pins.</p>
+    </div>
+    <ul class="foot-links">
+      <li><a href="/get-started/">Get started</a></li>
+      <li><a href="/docs/">Documentation</a></li>
+      <li><a href="/benchmarks/">Benchmarks and evidence</a></li>
+      <li><a href="/privacy/">Privacy</a></li>
+      <li><a href="https://github.com/gopalasubramanium/modelsaar/issues">Report a problem</a></li>
+      <li><a href="/llms.txt">llms.txt</a></li>
+    </ul>
+  </div>
+</footer>
+<script src="/assets/site.js?v=f19027a6" defer></script>
+</body>
+</html>

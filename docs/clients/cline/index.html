@@ -1,0 +1,188 @@
+<!doctype html>
+<!--
+ModelSaar. Created by Gopala Subramanium: https://me.sgopala.com
+Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
+-->
+<html lang="en" data-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cline · ModelSaar</title>
+<meta name="description" content="Settings for Cline&#x27;s OpenAI Compatible provider; real use NOT RUN.">
+<meta name="author" content="Gopala Subramanium">
+<link rel="canonical" href="https://modelsaar.com/docs/clients/cline/">
+
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="ModelSaar">
+<meta property="og:title" content="Cline · ModelSaar">
+<meta property="og:description" content="Settings for Cline&#x27;s OpenAI Compatible provider; real use NOT RUN.">
+<meta property="og:url" content="https://modelsaar.com/docs/clients/cline/">
+<meta property="og:image" content="https://modelsaar.com/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="ModelSaar — one address for your local AI">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Cline · ModelSaar">
+<meta name="twitter:description" content="Settings for Cline&#x27;s OpenAI Compatible provider; real use NOT RUN.">
+<meta name="twitter:image" content="https://modelsaar.com/assets/og.png">
+<meta name="theme-color" content="#0f5c50">
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/assets/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="sitemap" type="application/xml" href="/sitemap.xml">
+<link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/site.css?v=f19027a6">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Cline", "description": "Settings for Cline's OpenAI Compatible provider; real use NOT RUN.", "url": "https://modelsaar.com/docs/clients/cline/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "clients", "item": "https://modelsaar.com/docs/clients/"}, {"@type": "ListItem", "position": 4, "name": "Cline", "item": "https://modelsaar.com/docs/clients/cline/"}]}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <a class="wordmark" href="/" aria-label="ModelSaar home">
+    <svg class="mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" focusable="false"><path d="M3 6h7l4 8-4 8H3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="M14 14h11" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M10 6h5M10 22h5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" opacity=".45"/></svg>
+    <span>ModelSaar</span>
+  </a>
+  <nav class="main-nav" aria-label="Main">
+    <ul id="nav-list"><li><a href="/get-started/">Get started</a></li><li><a href="/how-it-works/">How it works</a></li><li><a href="/integrations/">Integrations</a></li><li><a href="/docs/" aria-current="page">Docs</a></li><li><a href="/benchmarks/">Benchmarks</a></li><li><a href="/privacy/">Privacy</a></li><li><a href="/roadmap/">Roadmap</a></li><li><a href="https://github.com/gopalasubramanium/modelsaar" rel="noopener">Source on GitHub</a></li></ul>
+  </nav>
+</header>
+<main id="main" class="docs">
+<nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Cline</li></ol></nav>
+<article class="doc"><header class="doc-head"><h1>Cline</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/f19027a6a9029e02264ed307024e69eeff2a23af/docs/clients/cline.md"><code>docs/clients/cline.md</code></a> at commit <code>f19027a6a902</code>. The repository file is authoritative.</p></header><p><code>modelsaar client-config cline</code> prints the settings for Cline's <strong>OpenAI Compatible</strong> provider: the base URL, where
+the key is, the model id and each alias's model configuration. It also explains why that provider type was chosen.
+Test status: fixture tests (<code>tests/test_client_config_cline.py</code> and <code>tests/test_protocol_cline.py</code>, <code>-k cline</code>).
+A real Cline run through ModelSaar is <strong>NOT RUN</strong>: no Cline release was configured or run against ModelSaar.</p>
+<!-- claim: E03 -->
+
+<h2 id="sources-all-read-2026-12-08">Sources (all read 2026-12-08)</h2>
+<h3 id="official-documentation-docsclinebot-no-last-updated-date-shown">Official documentation (docs.cline.bot, no "last updated" date shown)</h3>
+<ul>
+<li><a href="https://docs.cline.bot/provider-config/openai-compatible">https://docs.cline.bot/provider-config/openai-compatible</a>. The provider's settings are API Provider
+  ("OpenAI Compatible"), Base URL, API Key, Model, and Model Configuration. Model Configuration covers max output
+  tokens, context window size, image support, computer use, and input and output prices. The page's example base URL
+  includes <code>/v1</code>. It does not state the request path.</li>
+<li><a href="https://docs.cline.bot/provider-config/anthropic">https://docs.cline.bot/provider-config/anthropic</a>. "Use custom base URL", Anthropic API Key, Model, and
+  "Enable Extended Thinking".</li>
+<li><a href="https://docs.cline.bot/running-models-locally/overview">https://docs.cline.bot/running-models-locally/overview</a>. Local inference on your machine, with local servers on
+  <code>localhost</code> URLs (Ollama, LM Studio).</li>
+<li><a href="https://docs.cline.bot/getting-started/config">https://docs.cline.bot/getting-started/config</a>. API keys and provider configuration are kept in
+  <code>~/.cline/data/settings/providers.json</code>.</li>
+</ul>
+<p><strong>The docs do not state how tools are sent</strong>: native API tools or tool descriptions in the prompt. They also do not
+state whether requests are streamed. The docs' tool reference lists built-in tools, such as <code>read_files</code> and
+<code>editor</code>, without the wire format.</p>
+<h3 id="cline-source-githubcomclinecline-branch-main-no-commit-pinned">Cline source (github.com/cline/cline, branch <code>main</code>, no commit pinned)</h3>
+<p>Because the docs do not settle the wire format, the source was read. The repository now keeps its provider code in
+the SDK, which its README says runs the CLI, desktop app and VS Code extension.</p>
+<ul>
+<li><a href="https://github.com/cline/cline/blob/main/sdk/packages/llms/src/providers/vendors/openai-compatible.ts">https://github.com/cline/cline/blob/main/sdk/packages/llms/src/providers/vendors/openai-compatible.ts</a>. The
+  OpenAI-compatible provider is <code>@ai-sdk/openai-compatible</code>'s <code>createOpenAICompatible</code>, called with the configured
+  <code>baseURL</code> and <code>includeUsage: true</code>. <code>max_tokens</code> is renamed to <code>max_completion_tokens</code> only for OpenAI
+  reasoning-model ids. A comment there notes that tool messages travel as <code>role: "tool"</code>.</li>
+<li><a href="https://github.com/cline/cline/blob/main/sdk/packages/llms/src/providers/ai-sdk.ts">https://github.com/cline/cline/blob/main/sdk/packages/llms/src/providers/ai-sdk.ts</a>. Requests go through
+  <code>streamText</code>, so they are streamed. Tools are built as native AI SDK tools from their JSON schemas. Tool results
+  are returned as <code>tool-result</code> parts. No XML tool-tag path was found in the files read; the agent loop package was
+  not read.</li>
+<li><a href="https://github.com/cline/cline/blob/main/sdk/packages/llms/src/providers/vendors/anthropic.ts">https://github.com/cline/cline/blob/main/sdk/packages/llms/src/providers/vendors/anthropic.ts</a>. The Anthropic
+  provider is <code>@ai-sdk/anthropic</code> with a configurable <code>baseURL</code>. The shared code applies prompt caching, and carries
+  reasoning signatures in the Anthropic history.</li>
+</ul>
+<p>The request path <code>&lt;Base URL&gt;/chat/completions</code> and the <code>stream_options.include_usage</code> field are what
+<code>@ai-sdk/openai-compatible</code> sends. That package was not read here. Which optional fields a given Cline release
+sends is unverified, and that a real Cline works through ModelSaar is NOT RUN. <!-- claim: E03 --></p>
+<h2 id="why-the-openai-compatible-provider">Why the OpenAI Compatible provider</h2>
+<ul>
+<li><strong>Native tools on Chat Completions.</strong> Cline sends native <code>tools</code> and returns results as <code>role: "tool"</code> messages.
+  ModelSaar's <code>/v1/chat/completions</code> routes a request with tools only to tool-capable deployments. The tool-result
+  turn stays on the deployment that issued the call, with <code>failover_allowed=false</code>. <!-- claim: A03a --></li>
+<li><strong>Streaming with usage.</strong> Cline streams. ModelSaar relays the stream to <code>data: [DONE]</code> and passes the usage chunk
+  that <code>stream_options.include_usage</code> asks for. <!-- claim: A02 --></li>
+<li><strong>Images are not dropped.</strong> An inline <code>data:</code> image goes only to a vision deployment. <!-- claim: A04 --></li>
+<li><strong>The Anthropic provider is not used.</strong> On that path Cline's code applies prompt caching and carries reasoning
+  signatures, and its docs offer extended thinking. ModelSaar's Messages translation records <code>cache_control</code> as
+  advisory and refuses <code>thinking</code> budgets with a typed error. The Chat Completions path needs neither. That Cline's
+  Anthropic provider works or fails against ModelSaar is NOT RUN. <!-- claim: E03 --></li>
+</ul>
+<h2 id="what-it-prints">What it prints</h2>
+<pre tabindex="0"><code class="language-text">$ modelsaar client-config cline
+# Cline -&gt; ModelSaar  (sources checked 2026-12-08; a real Cline run is NOT RUN)
+...
+## Settings (Cline panel &gt; settings &gt; API Provider: &quot;OpenAI Compatible&quot;)
+Base URL:  http://127.0.0.1:8484/v1
+API Key:   &lt;your ModelSaar API key&gt;   (file: /home/me/.modelsaar/keys/api_keys; this command never reads or prints it)
+Model ID:  auto
+Model Configuration, per alias (enter the values for the alias you choose):
+  auto             context window   32768   image support no    Computer Use (tool/function calling) yes
+  auto-fast        context window    8192   image support no    Computer Use (tool/function calling) yes
+...
+</code></pre>
+<p>(The path and the numbers are illustrative.) The command also prints the sources, the reason for the provider type,
+and the notes below.</p>
+<ul>
+<li><strong>Base URL:</strong> the gateway with <code>/v1</code>. Cline's docs do not say whether <code>/v1</code> belongs there; their OpenAI-compatible
+  example includes it.</li>
+<li><strong>Key:</strong> a placeholder and the key file's path. The command does not read the key file and prints no key. Enter
+  the key in Cline's panel. Cline stores it in <code>~/.cline/data/settings/providers.json</code>, so keep it out of any
+  project folder.</li>
+<li><strong>Model ID and Model Configuration:</strong> an alias that currently has a usable deployment, or <code>auto</code> when none does.
+  The context window, image support and "Computer Use" (the label Cline's docs give tool/function calling) come
+  from that alias's current deployments. A capability shows "yes" only when it is verified as supported;
+  unsupported and unknown both show "no", because unknown never qualifies. Turn on "Image Support" only for an
+  alias that has it. ModelSaar refuses an image for an alias without a vision deployment instead of dropping it.</li>
+<li><strong>Nothing is applied.</strong> Cline is configured in its own panel, so <code>--apply</code> and <code>--dry-run</code> stop with "cline is
+  configured through its UI/env; nothing to apply" and write nothing.</li>
+<li><strong>Reachability:</strong> Cline's docs show local servers on <code>localhost</code>, so its requests leave from your machine, and a
+  ModelSaar on <code>127.0.0.1</code> should be reachable. This is inferred, not tested: NOT RUN. For a container or a remote
+  workspace use <code>--docker</code> or a reachable host. <!-- claim: E03 --></li>
+</ul>
+<h2 id="cline-shaped-traffic-fixture-tests">Cline-shaped traffic (fixture tests)</h2>
+<p><code>tests/test_protocol_cline.py</code> replays the requests described above against the fixture backend:</p>
+<ul>
+<li><strong>First turn:</strong> a system message, user text parts, three tools named after Cline's built-in tools, <code>stream: true</code>,
+  <code>stream_options.include_usage</code>, <code>max_tokens</code> and <code>temperature</code>.</li>
+<li><strong>Follow-up turn:</strong> the assistant's <code>tool_calls</code>, then one <code>role: "tool"</code> message per call.</li>
+</ul>
+<p>What the tests show:</p>
+<ul>
+<li><strong>Accepted as sent:</strong> every field is a forwardable Chat Completions field. The backend receives the tools, the
+  stream options, the token limit and the temperature. <!-- claim: A03 --></li>
+<li><strong>Streamed tool calls:</strong> two tool calls arrive as deltas that reassemble to the names and JSON arguments,
+  <code>finish_reason</code> is <code>tool_calls</code>, a usage chunk arrives, and the stream ends with <code>data: [DONE]</code>. <!-- claim: A02 --></li>
+<li><strong>Pinned follow-up:</strong> the follow-up turn goes to the deployment that issued the calls, with <code>failover_allowed:
+  false</code> and <code>pin_reason: tool_round_trip</code>. When that deployment fails with HTTP 500, the answer is <code>502</code> and no
+  other model is asked, while an ordinary turn at the same moment fails over. Once the deployment answers again,
+  the follow-up is served there, streamed, with the <code>tool_call_id</code> intact. <!-- claim: A03a --></li>
+<li>
+<p><strong>Images:</strong> an image part routes to the vision deployment, and the image is not copied into the decision record.
+  <!-- claim: A04 --></p>
+</li>
+<li>
+<p><strong>Nothing logged:</strong> a canary in every request reaches no log line and no decision record.</p>
+</li>
+</ul>
+<p>These are fixture results. A real Cline session is NOT RUN. <!-- claim: E03 --> <!-- claim: VC08 --></p>
+<!-- claim: VC10 -->
+
+<p>WO 3.7 adds no Cline plugin and changes no protocol translation.</p></article>
+</main>
+<footer class="foot">
+  <div class="foot-grid">
+    <div>
+      <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
+      <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/f19027a6a9029e02264ed307024e69eeff2a23af">f19027a6a902</a> on 2026-12-10. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.3.0">v1.3.0</a> (commit 85aa6b1927e7), which the installer pins.</p>
+    </div>
+    <ul class="foot-links">
+      <li><a href="/get-started/">Get started</a></li>
+      <li><a href="/docs/">Documentation</a></li>
+      <li><a href="/benchmarks/">Benchmarks and evidence</a></li>
+      <li><a href="/privacy/">Privacy</a></li>
+      <li><a href="https://github.com/gopalasubramanium/modelsaar/issues">Report a problem</a></li>
+      <li><a href="/llms.txt">llms.txt</a></li>
+    </ul>
+  </div>
+</footer>
+<script src="/assets/site.js?v=f19027a6" defer></script>
+</body>
+</html>

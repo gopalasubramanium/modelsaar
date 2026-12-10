@@ -32,7 +32,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=b5fa1907">
+<link rel="stylesheet" href="/assets/site.css?v=f19027a6">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Troubleshooting", "description": "Common failures when installing or running ModelSaar and what to do about them.", "url": "https://modelsaar.com/docs/troubleshooting/", "isPartOf": {"@type": "WebSite", "name": "ModelSaar", "url": "https://modelsaar.com"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://modelsaar.com/"}, {"@type": "ListItem", "position": 2, "name": "docs", "item": "https://modelsaar.com/docs/"}, {"@type": "ListItem", "position": 3, "name": "Troubleshooting", "item": "https://modelsaar.com/docs/troubleshooting/"}]}</script>
 </head>
 <body>
@@ -49,7 +49,7 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 </header>
 <main id="main" class="docs">
 <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs/">Docs</a></li><li aria-current="page">Troubleshooting</li></ol></nav>
-<article class="doc"><header class="doc-head"><h1>Troubleshooting</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/b5fa1907f0c120ac56d28167aabbe4e9e439e42a/docs/troubleshooting.md"><code>docs/troubleshooting.md</code></a> at commit <code>b5fa1907f0c1</code>. The repository file is authoritative.</p></header><p>Start with <code>modelsaar doctor</code> — it checks most of the items below and prints a remedy per finding.</p>
+<article class="doc"><header class="doc-head"><h1>Troubleshooting</h1><p class="small">Rendered from <a href="https://github.com/gopalasubramanium/modelsaar/blob/f19027a6a9029e02264ed307024e69eeff2a23af/docs/troubleshooting.md"><code>docs/troubleshooting.md</code></a> at commit <code>f19027a6a902</code>. The repository file is authoritative.</p></header><p>Start with <code>modelsaar doctor</code> — it checks most of the items below and prints a remedy per finding.</p>
 <table tabindex="0">
 <thead>
 <tr>
@@ -247,14 +247,15 @@ Source: https://github.com/gopalasubramanium/modelsaar. Licence: Apache-2.0.
 </tbody>
 </table>
 <p>Logs: <code>modelsaar serve</code> prints warnings only; set <code>observability.log_level: DEBUG</code> for more (still no
-prompt content unless <code>security.log_prompts: true</code>, which is for debugging only).</p></article>
+prompt or completion content, with or without <code>security.log_prompts</code>, which only adds hosted-tool arguments and
+results to the hosted-tool call audit; see <a href="/docs/privacy/">privacy</a>).</p></article>
 </main>
 <footer class="foot">
   <div class="foot-grid">
     <div>
       <p><strong>ModelSaar</strong> — one address for your local AI. Apache-2.0 licensed gateway; model weights keep their own licences.</p>
       <p class="small">Created by <a href="https://me.sgopala.com">Gopala Subramanium</a> · <a href="/thanks/">Say thanks</a></p>
-      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/b5fa1907f0c120ac56d28167aabbe4e9e439e42a">b5fa1907f0c1</a> on 2026-12-06. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.2.0">v1.2.0</a> (commit 2dc41e7eb946), which the installer pins.</p>
+      <p class="small">Site built from <a href="https://github.com/gopalasubramanium/modelsaar/commit/f19027a6a9029e02264ed307024e69eeff2a23af">f19027a6a902</a> on 2026-12-10. Stable release <a href="https://github.com/gopalasubramanium/modelsaar/releases/tag/v1.3.0">v1.3.0</a> (commit 85aa6b1927e7), which the installer pins.</p>
     </div>
     <ul class="foot-links">
       <li><a href="/get-started/">Get started</a></li>
@@ -266,6 +267,6 @@ prompt content unless <code>security.log_prompts: true</code>, which is for debu
     </ul>
   </div>
 </footer>
-<script src="/assets/site.js?v=b5fa1907" defer></script>
+<script src="/assets/site.js?v=f19027a6" defer></script>
 </body>
 </html>
